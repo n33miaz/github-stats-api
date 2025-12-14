@@ -1,6 +1,7 @@
 package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
+import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -55,5 +56,15 @@ public class WakaTimeService {
                     System.err.println("Erro WakaTime All Time: " + e.getMessage());
                     return Mono.empty();
                 });
+    }
+
+    public Mono<WakaTimeStatsResponse> getWeeklyStats(String username) {
+        return webClient.get()
+                .uri(uri -> uri.path("/users/{user}/stats/last_7_days")
+                        .queryParam("api_key", apiKey)
+                        .build(username))
+                .retrieve()
+                .bodyToMono(WakaTimeStatsResponse.class)
+                .onErrorResume(e -> Mono.empty());
     }
 }

@@ -492,6 +492,217 @@ public class SvgService {
                 timeBadgeSvg);
     }
 
+    // --- STATÍSTICAS DE LINGUAGENS (Github + Wakatime) ---
+    public String generateLanguageCard(
+            List<com.n33miaz.stats.service.GithubService.LanguageStat> ghLangs,
+            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
+            Map<String, String> colors,
+            boolean hideBorder) {
+
+        String titleColor = colors.getOrDefault("title_color", "762075");
+        String textColor = colors.getOrDefault("text_color", "c9d1d9");
+        String bgColor = colors.getOrDefault("bg_color", "0d1117");
+        String borderColor = colors.getOrDefault("border_color", "e4e2e2");
+
+        int width = 800;
+        int height = 215;
+
+        // --- LAYOUT ---
+        double radius = 50;
+        double strokeWidth = 22;
+        double centerY = (height / 2.0) + 10;
+
+        double halfWidth = width / 2.0;
+
+        double leftTitleX = halfWidth / 2.0;
+        double rightTitleX = halfWidth + (halfWidth / 2.0);
+
+        double donutOffset = 110;
+        
+        double leftDonutX = donutOffset;
+        double leftLegendX = 220;
+
+        double rightDonutX = halfWidth + donutOffset;
+        double rightLegendX = halfWidth + 190;
+
+        // --- FILTROS ---
+        var ignoredGh = java.util.Set.of("Jupyter Notebook", "CSS", "HTML", "SCSS", "Makefile");
+        var ignoredWaka = java.util.Set.of("JSON", "Bash", "YAML", "XML", "Text", "Other", "INI", "Git Config", "TOML");
+
+        // CSS
+        String styles = """
+                    .donut-segment { opacity: 0; animation: fadeIn 0.8s ease-out forwards; }
+                    .stat-txt { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
+                    .center-txt { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    .center-lbl { font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.8; }
+                    .title { font: 700 16px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+                """.formatted(textColor, textColor, titleColor, textColor, titleColor);
+
+        // ESQUERDA: GITHUB
+        
+        var filteredGh = ghLangs.stream()
+                .filter(l -> !ignoredGh.contains(l.name()))
+                .sorted((a, b) -> Long.compare(b.size(), a.size()))
+                .limit(6)
+                .toList();
+
+        long totalSizeGh = filteredGh.stream().mapToLong(com.n33miaz.stats.service.GithubService.LanguageStat::size).sum();
+        if (totalSizeGh == 0) totalSizeGh = 1;
+
+        StringBuilder ghDonutSvg = new StringBuilder();
+        StringBuilder ghLegendSvg = new StringBuilder();
+        double startAngleGh = 0;
+        int delayGh = 0;
+        int legendY_Gh = (int) (centerY - ((filteredGh.size() * 22) / 2)) + 5;
+
+        for (var lang : filteredGh) {
+            double percent = (lang.size() * 100.0) / totalSizeGh;
+            double segmentAngle = (percent / 100.0) * 360.0;
+
+            if (segmentAngle > 0) {
+                String path = describeArc(leftDonutX, centerY, radius, startAngleGh, startAngleGh + segmentAngle);
+                ghDonutSvg.append(String.format(java.util.Locale.US,
+                        "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
+                        path, lang.color(), strokeWidth, delayGh));
+                startAngleGh += segmentAngle;
+                delayGh += 100;
+            }
+
+            ghLegendSvg.append(String.format(java.util.Locale.US, """
+                        <g transform="translate(%.1f, %d)">
+                            <rect width="10" height="10" rx="3" fill="%s" />
+                            <text x="18" y="9" class="stat-txt">%s</text>
+                            <text x="130" y="9" class="stat-sub" text-anchor="end">%.1f%%</text>
+                        </g>
+                    """, leftLegendX, legendY_Gh, lang.color(), truncate(lang.name(), 12), percent));
+            legendY_Gh += 22;
+        }
+
+        // DIREITA: WAKATIME
+        
+        StringBuilder wakaDonutSvg = new StringBuilder();
+        StringBuilder wakaLegendSvg = new StringBuilder();
+        
+        List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka = new ArrayList<>();
+        
+        if (wakaData != null && wakaData.languages() != null) {
+            java.util.Map<String, com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> mergedMap = new java.util.HashMap<>();
+
+            for (var item : wakaData.languages()) {
+                if (ignoredWaka.contains(item.name())) continue;
+
+                String name = "Java Properties".equals(item.name()) ? "Java" : item.name();
+
+                mergedMap.compute(name, (k, v) -> {
+                    if (v == null) {
+                        if (!name.equals(item.name())) {
+                            return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(name, item.percent(), item.text());
+                        }
+                        return item;
+                    } else {
+                        return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
+                                name, 
+                                v.percent() + item.percent(), 
+                                v.text() 
+                        );
+                    }
+                });
+            }
+
+            filteredWaka = mergedMap.values().stream()
+                    .sorted((a, b) -> Double.compare(b.percent(), a.percent()))
+                    .limit(6)
+                    .toList();
+        }
+
+        double totalPercentWaka = filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum();
+        if (totalPercentWaka == 0) totalPercentWaka = 1;
+
+        double startAngleWaka = 0;
+        int delayWaka = 0;
+        int legendY_Waka = (int) (centerY - ((filteredWaka.size() * 22) / 2)) + 5;
+
+        for (var item : filteredWaka) {
+            double normalizedPercent = (item.percent() / totalPercentWaka) * 100.0;
+            double segmentAngle = (normalizedPercent / 100.0) * 360.0;
+            String color = "#" + getLangColor(item.name());
+
+            if (segmentAngle > 0) {
+                String path = describeArc(rightDonutX, centerY, radius, startAngleWaka, startAngleWaka + segmentAngle);
+                wakaDonutSvg.append(String.format(java.util.Locale.US,
+                        "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
+                        path, color, strokeWidth, delayWaka));
+                startAngleWaka += segmentAngle;
+                delayWaka += 100;
+            }
+
+            wakaLegendSvg.append(String.format(java.util.Locale.US, """
+                        <g transform="translate(%.1f, %d)">
+                            <rect width="10" height="10" rx="3" fill="%s" />
+                            <text x="18" y="9" class="stat-txt">%s</text>
+                            <text x="160" y="9" class="stat-sub" text-anchor="end">%s</text>
+                        </g>
+                    """, rightLegendX, legendY_Waka, color, truncate(item.name(), 12), item.text()));
+            legendY_Waka += 22;
+        }
+        
+        if (filteredWaka.isEmpty()) {
+             wakaLegendSvg.append(String.format("<text x='%.1f' y='%.1f' text-anchor='middle' class='stat-sub'>No Data</text>", rightLegendX + 50, centerY));
+        }
+
+        return String.format(java.util.Locale.US,
+                """
+                        <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <style>
+                                %s
+                            </style>
+
+                            <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+
+                            <!-- Títulos -->
+                            <text x="%.1f" y="30" text-anchor="middle" class="title">Most Used</text>
+                            <text x="%.1f" y="30" text-anchor="middle" class="title">Weekly Focus</text>
+
+                            <!-- Divisor -->
+                            <line x1="%.1f" y1="45" x2="%.1f" y2="%d" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
+
+                            <!-- ESQUERDA -->
+                            <g>
+                                %s <!-- gráfico -->
+                                <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" class="center-txt">%d</text>
+                                <text x="%.1f" y="%.1f" text-anchor="middle" class="center-lbl">Langs</text>
+                                %s <!-- legenda -->
+                            </g>
+
+                            <!-- DIREITA -->
+                            <g>
+                                %s <!-- gráfico -->
+                                <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" class="center-txt">%d</text>
+                                <text x="%.1f" y="%.1f" text-anchor="middle" class="center-lbl">Langs</text>
+                                %s <!-- legenda -->
+                            </g>
+
+                        </svg>
+                        """,
+                width, height, width, height,
+                styles,
+                width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                leftTitleX, 
+                rightTitleX,
+                halfWidth, halfWidth, height - 25, textColor,
+                ghDonutSvg.toString(),
+                leftDonutX, centerY - 5, filteredGh.size(),
+                leftDonutX, centerY + 12,
+                ghLegendSvg.toString(),
+                wakaDonutSvg.toString(),
+                rightDonutX, centerY - 5, filteredWaka.size(),
+                rightDonutX, centerY + 12,
+                wakaLegendSvg.toString()
+        );
+    }
+
     // --- GRÁFICO DE CONTRIBUIÇÃO (GitHub + WakaTime) ---
     public String generateContributionGraph(
             com.n33miaz.stats.dto.GithubContributionResponse githubData,
@@ -844,6 +1055,62 @@ public class SvgService {
     }
 
     // --- HELPERS ---
+    private String describeArc(double x, double y, double radius, double startAngle, double endAngle) {
+        double startRad = Math.toRadians(startAngle);
+        double endRad = Math.toRadians(endAngle);
+
+        // Ajuste para começar do topo (rotação -90deg, pois 0 é na direita no SVG)
+        startRad -= Math.PI / 2;
+        endRad -= Math.PI / 2;
+
+        double startX = x + Math.cos(startRad) * radius;
+        double startY = y + Math.sin(startRad) * radius;
+        double endX = x + Math.cos(endRad) * radius;
+        double endY = y + Math.sin(endRad) * radius;
+
+        // Flag para arco maior que 180 graus (necessário para o SVG desenhar o caminho
+        // longo)
+        int largeArc = (endAngle - startAngle) > 180 ? 1 : 0;
+
+        // Formata usando Locale.US para garantir ponto em vez de vírgula nos decimais
+        return String.format(java.util.Locale.US, "M %.2f %.2f A %.2f %.2f 0 %d 1 %.2f %.2f",
+                startX, startY, radius, radius, largeArc, endX, endY);
+    }
+
+    /**
+     * Retorna a cor hexadecimal da linguagem.
+     * Idealmente, isso leria um arquivo JSON grande, mas aqui temos um mapa básico.
+     */
+    private String getLangColor(String lang) {
+        if (lang == null)
+            return "858585";
+
+        // Mapa rápido de cores comuns
+        java.util.Map<String, String> colors = new java.util.HashMap<>();
+        colors.put("Java", "b07219");
+        colors.put("TypeScript", "3178c6");
+        colors.put("JavaScript", "f1e05a");
+        colors.put("Python", "3572A5");
+        colors.put("HTML", "e34c26");
+        colors.put("CSS", "563d7c");
+        colors.put("Vue", "41b883");
+        colors.put("React", "61dafb");
+        colors.put("C", "555555");
+        colors.put("C++", "f34b7d");
+        colors.put("C#", "178600");
+        colors.put("Go", "00ADD8");
+        colors.put("Rust", "dea584");
+        colors.put("PHP", "4F5D95");
+        colors.put("Ruby", "701516");
+        colors.put("Kotlin", "A97BFF");
+        colors.put("Swift", "F05138");
+        colors.put("Dart", "00B4AB");
+        colors.put("Shell", "89e051");
+
+        // Retorna a cor mapeada ou um cinza padrão se não encontrar
+        return colors.getOrDefault(lang, "858585");
+    }
+
     private List<DailyStat> mergeData(
             com.n33miaz.stats.dto.GithubContributionResponse gh,
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wk,

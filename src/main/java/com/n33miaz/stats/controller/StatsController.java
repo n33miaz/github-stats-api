@@ -107,30 +107,27 @@ public class StatsController {
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
-        // CORREÇÃO AQUI: Tratamento de nulos seguro
         return Mono.zip(
                 githubService.fetchUserStats(username),
                 wakaTimeService.getAllTimeStats(finalWakaUser)
                         .map(res -> {
-                            // Verifica se data ou text são nulos antes de retornar
                             if (res.data() != null && res.data().text() != null) {
                                 return res.data().text();
                             }
-                            return ""; // Retorna string vazia em vez de null
+                            return "";
                         })
-                        .defaultIfEmpty("") // Se o serviço retornar Mono.empty() (erro de API)
-        ).map(tuple -> {
-            var stats = tuple.getT1();
-            var timeText = tuple.getT2();
+                        .defaultIfEmpty(""))
+                .map(tuple -> {
+                    var stats = tuple.getT1();
+                    var timeText = tuple.getT2();
 
-            // Passamos o timeText para o gerador de SVG
-            String svg = svgService.generateStatsCard(stats, colors, hide_border, timeText);
-            return createSvgResponse(svg, 3600);
-        }).onErrorResume(e -> {
-            e.printStackTrace();
-            String errorSvg = svgService.generateTestSvg("Stats Error: " + e.getMessage());
-            return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
-        });
+                    String svg = svgService.generateStatsCard(stats, colors, hide_border, timeText);
+                    return createSvgResponse(svg, 3600);
+                }).onErrorResume(e -> {
+                    e.printStackTrace();
+                    String errorSvg = svgService.generateTestSvg("Stats Error: " + e.getMessage());
+                    return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
+                });
     }
 
     @GetMapping("/streak")
@@ -219,6 +216,52 @@ public class StatsController {
                 .onErrorResume(e -> {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Streak Error: " + e.getMessage());
+                    return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
+                });
+    }
+
+    @GetMapping("/langs")
+    public Mono<ResponseEntity<String>> getLanguagesCard(
+            @RequestParam String username,
+            @RequestParam(required = false) String waka_user,
+            @RequestParam(required = false) String title_color,
+            @RequestParam(required = false) String icon_color,
+            @RequestParam(required = false) String text_color,
+            @RequestParam(required = false) String bg_color,
+            @RequestParam(required = false) String border_color,
+            @RequestParam(defaultValue = "false") boolean hide_border) {
+
+        Map<String, String> colors = new HashMap<>();
+        if (title_color != null)
+            colors.put("title_color", title_color);
+        if (icon_color != null)
+            colors.put("icon_color", icon_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+        if (bg_color != null)
+            colors.put("bg_color", bg_color);
+        if (border_color != null)
+            colors.put("border_color", border_color);
+
+        String finalWakaUser = waka_user != null ? waka_user : username;
+
+        return Mono.zip(
+                githubService.fetchTopLanguages(username),
+                wakaTimeService.getWeeklyStats(finalWakaUser)
+                        .map(response -> response.data())
+                        .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
+                                Collections.emptyList(),
+                                Collections.emptyList(),
+                                null)))
+                .map(tuple -> {
+                    var ghLangs = tuple.getT1();
+                    var wakaData = tuple.getT2();
+
+                    String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border);
+                    return createSvgResponse(svg, 3600 * 24);
+                }).onErrorResume(e -> {
+                    e.printStackTrace();
+                    String errorSvg = svgService.generateTestSvg("Lang Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
     }

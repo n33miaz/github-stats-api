@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -293,8 +294,7 @@ public class GithubService {
 
       if ((lastDate.isEqual(today) || lastDate.isEqual(today.minusDays(1))) && lastDay.contributionCount() > 0) {
         streakActive = true;
-      }
-      else if (size > 1) {
+      } else if (size > 1) {
         var yesterday = allDays.get(size - 2);
         if (LocalDate.parse(yesterday.date()).isEqual(today.minusDays(1)) && yesterday.contributionCount() > 0) {
           streakActive = true;
@@ -331,5 +331,68 @@ public class GithubService {
     if (start.isEqual(end))
       return start.format(fmt);
     return start.format(fmt) + " - " + end.format(fmt);
+  }
+
+  public Mono<List<LanguageStat>> fetchTopLanguages(String username) {
+    String query = """
+        query($login: String!) {
+          user(login: $login) {
+            repositories(ownerAffiliations: [OWNER, ORGANIZATION_MEMBER, COLLABORATOR], isFork: false, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+              nodes {
+                name
+                languages(first: 10, orderBy: {field: SIZE, direction: DESC}) {
+                  edges {
+                    size
+                    node {
+                      name
+                      color
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """;
+
+    return webClient.post()
+        .bodyValue(Map.of("query", query, "variables", Map.of("login", username)))
+        .retrieve()
+        .bodyToMono(com.n33miaz.stats.dto.TopLanguageResponse.class)
+        .map(this::aggregateLanguages);
+  }
+
+  public record LanguageStat(String name, String color, long size, double percent) {
+  }
+
+  private List<LanguageStat> aggregateLanguages(com.n33miaz.stats.dto.TopLanguageResponse response) {
+    Map<String, Long> sizes = new HashMap<>();
+    Map<String, String> colors = new HashMap<>();
+    long totalSize = 0;
+
+    if (response.data() != null && response.data().user() != null) {
+      for (var repo : response.data().user().repositories().nodes()) {
+        if (repo.languages() != null) {
+          for (var edge : repo.languages().edges()) {
+            String name = edge.node().name();
+            long size = edge.size();
+            sizes.merge(name, size, Long::sum);
+            colors.putIfAbsent(name, edge.node().color());
+            totalSize += size;
+          }
+        }
+      }
+    }
+
+    long finalTotal = totalSize > 0 ? totalSize : 1;
+    return sizes.entrySet().stream()
+        .map(entry -> new LanguageStat(
+            entry.getKey(),
+            colors.getOrDefault(entry.getKey(), "#ccc"),
+            entry.getValue(),
+            (entry.getValue() * 100.0) / finalTotal))
+        .sorted((a, b) -> Long.compare(b.size(), a.size()))
+        .limit(20)
+        .toList();
   }
 }
