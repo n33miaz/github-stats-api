@@ -12,10 +12,6 @@ import java.util.Map;
 @Service
 public class SvgService {
 
-    private static final int REPO_CARD_WIDTH = 400;
-    private static final int REPO_MAX_DESC_LINES = 2;
-    private static final int REPO_MAX_CHARS_PER_LINE = 55;
-
     // --- TESTE ---
     public String generateTestSvg(String text) {
         return """
@@ -30,10 +26,19 @@ public class SvgService {
                 .formatted(escapeHtml(text));
     }
 
+    private static final int REPO_MAX_DESC_LINES = 2;
+
     // --- CARD DE REPOSITÓRIO (PIN) ---
-    public String generateRepoCard(GithubResponse.Repository repo, Map<String, String> colors,
+    public String generateRepoCard(
+            GithubResponse.Repository repo,
+            Map<String, String> colors,
             boolean hideBorder,
-            boolean showDescription) {
+            boolean showDescription,
+            String customTitle,
+            Integer customTitleSize,
+            int minWidth,
+            int maxWidth) {
+
         // cores
         String titleColor = colors.getOrDefault("title_color", "2f80ed");
         String iconColor = colors.getOrDefault("icon_color", "586069");
@@ -46,56 +51,66 @@ public class SvgService {
         String langColor = repo.primaryLanguage() != null ? repo.primaryLanguage().color() : "#ccc";
         String stars = kFormatter(repo.stargazerCount());
         String forks = kFormatter(repo.forkCount());
-
         int commitCount = (repo.object() != null && repo.object().history() != null)
                 ? repo.object().history().totalCount()
                 : 0;
         String commits = kFormatter(commitCount);
 
-        // descrição
+        // --- LÓGICA DE TÍTULO E TAMANHO ---
+
+        String displayTitle = (customTitle != null && !customTitle.isEmpty()) ? customTitle : repo.name();
+
+        int headerFontSize = (customTitleSize != null) ? customTitleSize : (showDescription ? 18 : 22);
+
+        int paddingX = 40;
+        double charWidth = headerFontSize * 0.6;
+        int estimatedTitleWidth = (int) (displayTitle.length() * charWidth) + (paddingX * 2);
+
+        int cardWidth = Math.max(minWidth, estimatedTitleWidth);
+        cardWidth = Math.min(cardWidth, maxWidth);
+
+        int centerX = cardWidth / 2;
+
+        // --- LÓGICA DESCRIÇÃO ---
         String rawDescription = repo.description();
         boolean hasDescriptionText = rawDescription != null && !rawDescription.isEmpty();
         boolean shouldRenderDesc = showDescription && hasDescriptionText;
 
         List<String> descLines = new ArrayList<>();
         if (shouldRenderDesc) {
-            descLines = wrapText(rawDescription, REPO_MAX_CHARS_PER_LINE, REPO_MAX_DESC_LINES);
+            int charsPerLine = (cardWidth - 50) / 7;
+            descLines = wrapText(rawDescription, charsPerLine, REPO_MAX_DESC_LINES);
         }
 
-        int headerFontSize = shouldRenderDesc ? 18 : 22;
         int paddingTop = 40;
-        int headerHeight = 25;
+        int headerHeight = (int) (headerFontSize * 1.5);
         int descLineHeight = 22;
-
         int descBlockHeight = shouldRenderDesc ? Math.max(descLines.size() * descLineHeight, 20) : 0;
-
         int footerHeight = 40;
         int paddingBottom = 15;
-
-        int extraSpacing = shouldRenderDesc ? 0 : 25;
+        int extraSpacing = shouldRenderDesc ? 10 : 25;
 
         int totalHeight = paddingTop + headerHeight + descBlockHeight + footerHeight + paddingBottom + extraSpacing;
 
-        int headerY = shouldRenderDesc ? 35 : (totalHeight - footerHeight) / 2 - 5;
-
-        int descStartY = headerY + 30;
+        int headerY = shouldRenderDesc ? 35 + (headerFontSize / 2) : (totalHeight - footerHeight) / 2 - 5;
+        int descStartY = headerY + (headerFontSize / 2) + 15;
         int footerY = totalHeight - 20;
 
-        int titleWidth = estimateTextWidth(repo.name());
-        if (!shouldRenderDesc)
-            titleWidth = (int) (titleWidth * 1.2);
-
-        // descrição
+        // --- MONTAGEM DESCRIÇÃO ---
         StringBuilder descSvg = new StringBuilder();
         if (shouldRenderDesc) {
             for (int i = 0; i < descLines.size(); i++) {
                 int lineY = descStartY + (i * descLineHeight);
                 descSvg.append(String.format(
-                        "<text x=\"200\" y=\"%d\" text-anchor=\"middle\" class=\"desc\">%s</text>",
+                        "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" class=\"desc\">%s</text>",
+                        centerX,
                         lineY,
                         escapeHtml(descLines.get(i))));
             }
         }
+
+        // --- FOOTER ---
+        int rightMargin = cardWidth - 35;
 
         return """
                 <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -120,7 +135,7 @@ public class SvgService {
 
                     <!-- HEADER -->
                     <g class="fade-in d-1">
-                        <text x="200" y="%d" text-anchor="middle" class="header">%s</text>
+                        <text x="%d" y="%d" text-anchor="middle" class="header">%s</text>
                     </g>
 
                     <!-- DESCRIÇÃO -->
@@ -130,28 +145,31 @@ public class SvgService {
 
                     <!-- FOOTER -->
                     <g class="fade-in d-3">
-                        <!-- ESQUERDA -->
+                        <!-- ESQUERDA (Linguagem e Commits) -->
                         <circle cx="30" cy="%d" r="5" fill="%s" />
                         <text x="40" y="%d" class="stat">%s</text>
 
+                        <!-- Commits -->
                         <g transform="translate(%d, %d)">
-                            <svg class="icon" y="-11" viewBox="0 0 16 16" width="14" height="14">
+                           <svg class="icon" y="-11" viewBox="0 0 16 16" width="14" height="14">
                                 <path fill-rule="evenodd" d="M10.5 7.75a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zm1.43.75a4.002 4.002 0 01-7.86 0H.75a.75.75 0 110-1.5h3.32a4.001 4.001 0 017.86 0h3.32a.75.75 0 110 1.5h-3.32z"/>
-                            </svg>
-                            <text x="18" class="stat">%s</text>
+                           </svg>
+                           <text x="18" class="stat">%s</text>
                         </g>
 
                         <!-- DIREITA -->
-                        <g transform="translate(365, %d)">
+                        <g transform="translate(%d, %d)">
+                            <!-- Stars -->
                             <text x="10" text-anchor="end" class="stat">%s</text>
                             <svg class="icon" x="-15" y="-11" viewBox="0 0 16 16" width="14" height="14">
-                                <path fill-rule="evenodd" d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v.878A2.25 2.25 0 005.75 8.5h1.5v2.128a2.251 2.251 0 101.5 0V8.5h1.5a2.25 2.25 0 002.25-2.25v-.878a2.25 2.25 0 10-1.5 0v.878a.75.75 0 01-.75.75h-4.5A.75.75 0 015 6.25v-.878zm3.75 7.378a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm3-8.75a.75.75 0 100-1.5.75.75 0 000 1.5z"/>
+                                <path fill-rule="evenodd" d="M8 .25a.75.75 0 01.673.418l1.882 3.815 4.21.612a.75.75 0 01.416 1.279l-3.046 2.97.719 4.192a.75.75 0 01-1.088.791L8 12.347l-3.766 1.98a.75.75 0 01-1.088-.79l.72-4.194L.818 6.374a.75.75 0 01.416-1.28l4.21-.611L7.327.668A.75.75 0 018 .25z"/>
                             </svg>
 
+                            <!-- Forks -->
                             <g transform="translate(-45, 0)">
                                 <text x="12" text-anchor="end" class="stat">%s</text>
                                 <svg class="icon" x="-14" y="-11" viewBox="0 0 16 16" width="14" height="14">
-                                    <path fill-rule="evenodd" d="M8 .25a.75.75 0 01.673.418l1.882 3.815 4.21.612a.75.75 0 01.416 1.279l-3.046 2.97.719 4.192a.75.75 0 01-1.088.791L8 12.347l-3.766 1.98a.75.75 0 01-1.088-.79l.72-4.194L.818 6.374a.75.75 0 01.416-1.28l4.21-.611L7.327.668A.75.75 0 018 .25z"/>
+                                    <path fill-rule="evenodd" d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v.878A2.25 2.25 0 005.75 8.5h1.5v2.128a2.251 2.251 0 101.5 0V8.5h1.5a2.25 2.25 0 002.25-2.25v-.878a2.25 2.25 0 10-1.5 0v.878a.75.75 0 01-.75.75h-4.5A.75.75 0 015 6.25v-.878zm3.75 7.378a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm3-8.75a.75.75 0 100-1.5.75.75 0 000 1.5z"/>
                                 </svg>
                             </g>
                         </g>
@@ -159,15 +177,16 @@ public class SvgService {
                 </svg>
                 """
                 .formatted(
-                        REPO_CARD_WIDTH, totalHeight, REPO_CARD_WIDTH, totalHeight,
+                        cardWidth, totalHeight, cardWidth, totalHeight,
                         headerFontSize, titleColor, textColor, textColor, iconColor,
-                        REPO_CARD_WIDTH - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                        headerY,
-                        escapeHtml(repo.name()),
+                        cardWidth - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                        centerX, headerY, escapeHtml(displayTitle),
                         descSvg.toString(),
                         footerY - 5, langColor, footerY, escapeHtml(langName),
                         40 + estimateTextWidth(langName) + 15, footerY, commits,
-                        footerY, forks, stars);
+                        rightMargin, footerY,
+                        stars,
+                        forks);
     }
 
     // --- CARD DE ESTATÍSTICAS ---

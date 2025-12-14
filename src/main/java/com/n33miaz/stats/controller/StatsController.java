@@ -44,6 +44,10 @@ public class StatsController {
     public Mono<ResponseEntity<String>> getRepoPin(
             @RequestParam String username,
             @RequestParam String repo,
+            @RequestParam(required = false) String custom_title,
+            @RequestParam(required = false) Integer title_size,
+            @RequestParam(defaultValue = "400") int min_width,
+            @RequestParam(defaultValue = "800") int max_width,
             @RequestParam(required = false) String title_color,
             @RequestParam(required = false) String icon_color,
             @RequestParam(required = false) String text_color,
@@ -51,6 +55,7 @@ public class StatsController {
             @RequestParam(required = false) String border_color,
             @RequestParam(defaultValue = "false") boolean hide_border,
             @RequestParam(defaultValue = "true") boolean show_description) {
+
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
             colors.put("title_color", title_color);
@@ -65,7 +70,9 @@ public class StatsController {
 
         return githubService.fetchRepository(username, repo)
                 .map(repository -> {
-                    String svg = svgService.generateRepoCard(repository, colors, hide_border, show_description);
+                    String svg = svgService.generateRepoCard(
+                            repository, colors, hide_border, show_description,
+                            custom_title, title_size, min_width, max_width);
                     return createSvgResponse(svg, 1800);
                 })
                 .onErrorResume(e -> {
