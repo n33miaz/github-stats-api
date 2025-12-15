@@ -518,7 +518,7 @@ public class SvgService {
         double rightTitleX = halfWidth + (halfWidth / 2.0);
 
         double donutOffset = 110;
-        
+
         double leftDonutX = donutOffset;
         double leftLegendX = 220;
 
@@ -541,15 +541,17 @@ public class SvgService {
                 """.formatted(textColor, textColor, titleColor, textColor, titleColor);
 
         // ESQUERDA: GITHUB
-        
+
         var filteredGh = ghLangs.stream()
                 .filter(l -> !ignoredGh.contains(l.name()))
                 .sorted((a, b) -> Long.compare(b.size(), a.size()))
                 .limit(6)
                 .toList();
 
-        long totalSizeGh = filteredGh.stream().mapToLong(com.n33miaz.stats.service.GithubService.LanguageStat::size).sum();
-        if (totalSizeGh == 0) totalSizeGh = 1;
+        long totalSizeGh = filteredGh.stream().mapToLong(com.n33miaz.stats.service.GithubService.LanguageStat::size)
+                .sum();
+        if (totalSizeGh == 0)
+            totalSizeGh = 1;
 
         StringBuilder ghDonutSvg = new StringBuilder();
         StringBuilder ghLegendSvg = new StringBuilder();
@@ -581,32 +583,33 @@ public class SvgService {
         }
 
         // DIREITA: WAKATIME
-        
+
         StringBuilder wakaDonutSvg = new StringBuilder();
         StringBuilder wakaLegendSvg = new StringBuilder();
-        
+
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka = new ArrayList<>();
-        
+
         if (wakaData != null && wakaData.languages() != null) {
             java.util.Map<String, com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> mergedMap = new java.util.HashMap<>();
 
             for (var item : wakaData.languages()) {
-                if (ignoredWaka.contains(item.name())) continue;
+                if (ignoredWaka.contains(item.name()))
+                    continue;
 
                 String name = "Java Properties".equals(item.name()) ? "Java" : item.name();
 
                 mergedMap.compute(name, (k, v) -> {
                     if (v == null) {
                         if (!name.equals(item.name())) {
-                            return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(name, item.percent(), item.text());
+                            return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(name, item.percent(),
+                                    item.text());
                         }
                         return item;
                     } else {
                         return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
-                                name, 
-                                v.percent() + item.percent(), 
-                                v.text() 
-                        );
+                                name,
+                                v.percent() + item.percent(),
+                                v.text());
                     }
                 });
             }
@@ -617,8 +620,10 @@ public class SvgService {
                     .toList();
         }
 
-        double totalPercentWaka = filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum();
-        if (totalPercentWaka == 0) totalPercentWaka = 1;
+        double totalPercentWaka = filteredWaka.stream()
+                .mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum();
+        if (totalPercentWaka == 0)
+            totalPercentWaka = 1;
 
         double startAngleWaka = 0;
         int delayWaka = 0;
@@ -647,9 +652,11 @@ public class SvgService {
                     """, rightLegendX, legendY_Waka, color, truncate(item.name(), 12), item.text()));
             legendY_Waka += 22;
         }
-        
+
         if (filteredWaka.isEmpty()) {
-             wakaLegendSvg.append(String.format("<text x='%.1f' y='%.1f' text-anchor='middle' class='stat-sub'>No Data</text>", rightLegendX + 50, centerY));
+            wakaLegendSvg.append(
+                    String.format("<text x='%.1f' y='%.1f' text-anchor='middle' class='stat-sub'>No Data</text>",
+                            rightLegendX + 50, centerY));
         }
 
         return String.format(java.util.Locale.US,
@@ -689,7 +696,7 @@ public class SvgService {
                 width, height, width, height,
                 styles,
                 width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                leftTitleX, 
+                leftTitleX,
                 rightTitleX,
                 halfWidth, halfWidth, height - 25, textColor,
                 ghDonutSvg.toString(),
@@ -699,8 +706,7 @@ public class SvgService {
                 wakaDonutSvg.toString(),
                 rightDonutX, centerY - 5, filteredWaka.size(),
                 rightDonutX, centerY + 12,
-                wakaLegendSvg.toString()
-        );
+                wakaLegendSvg.toString());
     }
 
     // --- GRÁFICO DE CONTRIBUIÇÃO (GitHub + WakaTime) ---
@@ -880,8 +886,8 @@ public class SvgService {
 
                             <!-- Legenda -->
                             <g transform="translate(%d, 40)">
-                                <rect x="0" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                <text x="15" y="1" class="legend" fill="#%s">Commits</text>
+                                <rect x="-55" y="-8" width="10" height="10" rx="2" fill="#%s" />
+                                <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>
                                 <rect x="80" y="-8" width="10" height="10" rx="2" fill="#%s" />
                                 <text x="95" y="1" class="legend" fill="#%s">Coding Time</text>
                             </g>
@@ -930,6 +936,7 @@ public class SvgService {
         String iconColor = colors.getOrDefault("icon_color", "1DB954");
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
+        String badgeColor = "39d353";
 
         int dividerX = 340;
         int col1X = dividerX + 30;
@@ -963,7 +970,7 @@ public class SvgService {
                                       <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="bold" fill="#%s">%d plays</text>
                                   </g>
                                 """,
-                        leftCenter, bottomY, titleColor, titleColor, data.currentTrack().userPlayCount())
+                        leftCenter, bottomY, badgeColor, badgeColor, data.currentTrack().userPlayCount())
                 : "";
 
         // Listas
@@ -977,7 +984,7 @@ public class SvgService {
                         <rect x="-40" y="0" width="80" height="20" rx="10" fill="#%s" fill-opacity="0.15"/>
                         <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="600" fill="#%s">%s</text>
                     </g>
-                """, rightCenter, bottomY, titleColor, titleColor, periodText);
+                """, rightCenter, bottomY, badgeColor, badgeColor, periodText);
 
         return """
                     <svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
