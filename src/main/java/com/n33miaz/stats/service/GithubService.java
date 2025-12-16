@@ -50,11 +50,7 @@ public class GithubService {
       }
     }
 
-    fetchRepositoryFromApi(owner, name, cacheKey).subscribe(
-        success -> System.out.println("Cache updated (Repo): " + cacheKey),
-        error -> System.err.println("Background fetch failed (Repo) " + name + ": " + error.getMessage()));
-
-    return Mono.empty();
+    return fetchRepositoryFromApi(owner, name, cacheKey);
   }
 
   private Mono<GithubResponse.Repository> fetchRepositoryFromApi(String owner, String name, String cacheKey) {
@@ -74,7 +70,7 @@ public class GithubService {
         """;
 
     return webClient.post()
-        .bodyValue(java.util.Map.of("query", query, "variables", java.util.Map.of("owner", owner, "name", name)))
+        .bodyValue(Map.of("query", query, "variables", Map.of("owner", owner, "name", name)))
         .retrieve()
         .bodyToMono(GithubResponse.class)
         .map(response -> {
@@ -84,7 +80,6 @@ public class GithubService {
           return response.data().repository();
         })
         .doOnNext(repo -> {
-          // cache para o futuro
           Cache cache = cacheManager.getCache(CacheConfig.GITHUB_REPO);
           if (cache != null)
             cache.put(cacheKey, repo);
@@ -94,18 +89,12 @@ public class GithubService {
   // --- Fetch Contributions ---
   public Mono<GithubContributionResponse> fetchContributions(String username) {
     Cache cache = cacheManager.getCache(CacheConfig.GITHUB_CONTRIB);
-
     if (cache != null) {
       var cached = cache.get(username, GithubContributionResponse.class);
       if (cached != null)
         return Mono.just(cached);
     }
-
-    fetchContributionsFromApi(username).subscribe(
-        success -> System.out.println("Cache updated (Contrib): " + username),
-        error -> System.err.println("Background fetch failed (Contrib): " + error.getMessage()));
-
-    return Mono.empty();
+    return fetchContributionsFromApi(username);
   }
 
   private Mono<GithubContributionResponse> fetchContributionsFromApi(String username) {
@@ -115,11 +104,7 @@ public class GithubService {
             contributionsCollection {
               contributionCalendar {
                 weeks {
-                  contributionDays {
-                    date
-                    contributionCount
-                    color
-                  }
+                  contributionDays { date contributionCount color }
                 }
               }
             }
@@ -127,15 +112,11 @@ public class GithubService {
         }
         """;
 
-    Map<String, Object> variables = Map.of("username", username);
-    Map<String, Object> body = Map.of("query", query, "variables", variables);
-
     return webClient.post()
-        .bodyValue(body)
+        .bodyValue(Map.of("query", query, "variables", Map.of("username", username)))
         .retrieve()
         .bodyToMono(GithubContributionResponse.class)
         .doOnNext(response -> {
-          // salva
           Cache cache = cacheManager.getCache(CacheConfig.GITHUB_CONTRIB);
           if (cache != null)
             cache.put(username, response);
@@ -145,18 +126,12 @@ public class GithubService {
   // --- User Stats ---
   public Mono<StatsData> fetchUserStats(String username) {
     Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
-
     if (cache != null) {
       StatsData cachedStats = cache.get(username, StatsData.class);
       if (cachedStats != null)
         return Mono.just(cachedStats);
     }
-
-    fetchUserStatsFromApi(username).subscribe(
-        success -> System.out.println("Cache updated (Stats): " + username),
-        error -> System.err.println("Background fetch failed (Stats): " + error.getMessage()));
-
-    return Mono.empty();
+    return fetchUserStatsFromApi(username);
   }
 
   private Mono<StatsData> fetchUserStatsFromApi(String username) {
@@ -177,7 +152,6 @@ public class GithubService {
               user.pullRequests().totalCount(), user.issues().totalCount(), rank);
         })
         .doOnNext(stats -> {
-          // salva
           Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
           if (cache != null)
             cache.put(username, stats);
@@ -213,8 +187,7 @@ public class GithubService {
         .onErrorReturn(0);
   }
 
-  // --- LÓGICA DE RANK ---
-
+  // --- LÓGICA DE RANK E RECORDS ---
   public record StatsData(int commits, int contributedTo, int prs, int issues, Rank rank) {
   }
 
@@ -223,6 +196,7 @@ public class GithubService {
 
   private Rank calculateRank(boolean allCommits, int commits, int prs, int issues, int reviews, int repos, int stars,
       int followers) {
+
     double COMMITS_MEDIAN = allCommits ? 100 : 50;
     double COMMITS_WEIGHT = 2;
     double PRS_MEDIAN = 5;
@@ -282,25 +256,18 @@ public class GithubService {
   // --- Fetch Streak Stats ---
   public Mono<StreakStatsDto> fetchStreakStats(String username) {
     Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STREAK);
-
     if (cache != null) {
       var cached = cache.get(username, StreakStatsDto.class);
       if (cached != null)
         return Mono.just(cached);
     }
-
-    fetchStreakStatsFromApi(username).subscribe(
-        success -> System.out.println("Cache updated (Streak): " + username),
-        error -> System.err.println("Background fetch failed (Streak): " + error.getMessage()));
-
-    return Mono.empty();
+    return fetchStreakStatsFromApi(username);
   }
 
   private Mono<StreakStatsDto> fetchStreakStatsFromApi(String username) {
     return fetchContributionsFromApi(username)
         .map(this::calculateStreak)
         .doOnNext(stats -> {
-          // salva
           Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STREAK);
           if (cache != null)
             cache.put(username, stats);
@@ -309,12 +276,10 @@ public class GithubService {
 
   private StreakStatsDto calculateStreak(GithubContributionResponse response) {
     List<GithubContributionResponse.ContributionDay> allDays = new ArrayList<>();
-
     if (response.data() != null && response.data().user() != null) {
       response.data().user().contributionsCollection().contributionCalendar().weeks()
           .forEach(week -> allDays.addAll(week.contributionDays()));
     }
-
     allDays.sort(Comparator.comparing(GithubContributionResponse.ContributionDay::date));
 
     LocalDate today = LocalDate.now();
@@ -323,27 +288,22 @@ public class GithubService {
 
     int totalCommitsYear = allDays.stream()
         .filter(d -> LocalDate.parse(d.date()).getYear() == currentYear)
-        .mapToInt(GithubContributionResponse.ContributionDay::contributionCount)
-        .sum();
+        .mapToInt(GithubContributionResponse.ContributionDay::contributionCount).sum();
 
     int currentStreak = 0;
     int longestStreak = 0;
     int tempStreak = 0;
-
     LocalDate currentStreakStart = null;
     LocalDate currentStreakEnd = null;
-
     LocalDate longestStreakStart = null;
     LocalDate longestStreakEnd = null;
     LocalDate tempStart = null;
 
     for (GithubContributionResponse.ContributionDay day : allDays) {
       if (day.contributionCount() > 0) {
-        if (tempStreak == 0) {
+        if (tempStreak == 0)
           tempStart = LocalDate.parse(day.date());
-        }
         tempStreak++;
-
         if (tempStreak > longestStreak) {
           longestStreak = tempStreak;
           longestStreakStart = tempStart;
@@ -357,11 +317,9 @@ public class GithubService {
 
     boolean streakActive = false;
     int size = allDays.size();
-
     if (size > 0) {
       var lastDay = allDays.get(size - 1);
       LocalDate lastDate = LocalDate.parse(lastDay.date());
-
       if ((lastDate.isEqual(today) || lastDate.isEqual(today.minusDays(1))) && lastDay.contributionCount() > 0) {
         streakActive = true;
       } else if (size > 1) {
@@ -381,10 +339,8 @@ public class GithubService {
           if (currentStreakEnd == null)
             currentStreakEnd = LocalDate.parse(day.date());
         } else {
-          LocalDate d = LocalDate.parse(day.date());
-          if (!d.isEqual(today)) {
+          if (!LocalDate.parse(day.date()).isEqual(today))
             break;
-          }
         }
       }
     }
@@ -406,9 +362,7 @@ public class GithubService {
   // --- Fetch Top Languages ---
   public Mono<List<LanguageStat>> fetchTopLanguages(String username) {
     Cache cache = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
-
     if (cache != null) {
-      // valor genérico do wrapper do cache
       var wrapper = cache.get(username);
       if (wrapper != null && wrapper.get() instanceof List) {
         @SuppressWarnings("unchecked")
@@ -416,12 +370,7 @@ public class GithubService {
         return Mono.just(cached);
       }
     }
-
-    fetchTopLanguagesFromApi(username).subscribe(
-        success -> System.out.println("Cache updated (Langs): " + username),
-        error -> System.err.println("Background fetch failed (Langs): " + error.getMessage()));
-
-    return Mono.empty();
+    return fetchTopLanguagesFromApi(username);
   }
 
   private Mono<List<LanguageStat>> fetchTopLanguagesFromApi(String username) {
@@ -432,13 +381,7 @@ public class GithubService {
               nodes {
                 name
                 languages(first: 10, orderBy: {field: SIZE, direction: DESC}) {
-                  edges {
-                    size
-                    node {
-                      name
-                      color
-                    }
-                  }
+                  edges { size node { name color } }
                 }
               }
             }
@@ -452,7 +395,6 @@ public class GithubService {
         .bodyToMono(com.n33miaz.stats.dto.TopLanguageResponse.class)
         .map(this::aggregateLanguages)
         .doOnNext(stats -> {
-          // salva
           Cache cache = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
           if (cache != null)
             cache.put(username, stats);

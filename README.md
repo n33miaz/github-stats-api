@@ -2,64 +2,86 @@
 
 API em Java/Spring Boot para gerar métricas, dashboards e cards SVG dinâmicos para perfis do GitHub.
 
+## ⚠️ Restrição de Uso
+
+Como esta API está hospedada no **plano gratuito do Render**, os recursos de infraestrutura (CPU/RAM) são limitados. Para garantir a estabilidade do serviço e evitar que a aplicação fique indisponível por excesso de uso, implementei um **filtro de segurança**.
+
+**Atualmente, a API está restrita exclusivamente para o uso no perfil `@n33miaz`.**
+
+Qualquer requisição feita com um `username` diferente retornará um card SVG informativo sobre essa limitação. Se você gostou do projeto e deseja usá-lo, entre em contato comigo para conversarmos.
+
 ## 😡 Motivação
 
-Cansei de depender de ferramentas de terceiros (como `github-readme-stats`, `metrics`, etc.) que frequentemente ficam offline, atingem o rate-limit e quebram o layout, deixando o perfil com imagens de "erro".
+Cansei de depender de ferramentas de terceiros que frequentemente ficam offline, atingem o _rate-limit_ do GitHub e quebram o layout, deixando o perfil com imagens de "erro" ou demorando para carregar.
 
-O objetivo foi criar uma solução própria, onde eu tenho controle total sobre o design, as cores e a disponibilidade, integrando dados do **GitHub**, **WakaTime** e **Last.fm**.
+O objetivo foi criar uma solução própria, onde eu tenho controle total sobre o design, as cores, o cache e a disponibilidade, integrando dados do **GitHub**, **WakaTime** e **Last.fm**.
+
+## 💡 Inspirações
+
+Este projeto foi construído com base em ideias e conceitos visuais de grandes projetos da comunidade Open Source. Meus agradecimentos aos criadores de:
+
+- [**github-readme-stats**](https://github.com/anuraghazra/github-readme-stats) por _@anuraghazra_ (Referência para os cards de estatísticas e linguagens).
+- [**github-readme-streak-stats**](https://github.com/DenverCoder1/github-readme-streak-stats) por _@DenverCoder1_ (Inspiração para a lógica de cálculo de _streaks_).
+- [**github-readme-activity-graph**](https://github.com/Ashutosh00710/github-readme-activity-graph) por _@Ashutosh00710_ (Base para o gráfico de contribuição).
 
 ## 🛠️ Tech Stack
 
-*   **Java 17**
-*   **Spring Boot 3.4** (WebFlux/Reactor)
-*   **Project Reactor** (Programação Reativa para chamadas assíncronas)
-*   **Caffeine Cache** (Gerenciamento de cache em memória)
-*   **GraphQL** (Consumo da API do GitHub)
-*   **Docker** (Containerização)
-*   **Render** (Hospedagem Free Tier)
+- **Java 17**
+- **Spring Boot 3.4** (WebFlux/Reactor)
+- **Project Reactor** (Programação Reativa para chamadas assíncronas não-bloqueantes)
+- **Caffeine Cache** (Gerenciamento de cache em memória de alta performance)
+- **GraphQL** (Consumo otimizado da API do GitHub)
+- **Docker** (Containerização para deploy simples)
+- **Render** (Hospedagem Free Tier)
 
 ## ⚙️ Como Funciona
 
-A API não usa bibliotecas de processamento de imagem (como AWT ou Java2D) para não pesar o container. **Ela gera XML (SVG) puro via manipulação de Strings.**
+A API não usa bibliotecas pesadas de processamento de imagem (como AWT ou Java2D) para manter o container leve. **Ela gera XML (SVG) puro via manipulação de Strings.**
 
 1.  **Request:** O cliente (GitHub Profile) pede uma imagem (ex: `/api/stats`).
-2.  **Cache Check:** Verifica se já existe esse SVG gerado no Caffeine Cache.
-3.  **Data Fetching:** Se não houver cache, faz chamadas paralelas (usando `Mono.zip`) para:
-    *   GitHub GraphQL API (para dados precisos de repositórios e contribuições).
-    *   WakaTime API (para tempo de codificação).
-    *   Last.fm API (para música atual).
-4.  **SVG Assembly:** Os dados são injetados em templates de Strings que formam o SVG.
-    *   *Nota:* Imagens externas (capas de álbum, ícones) são baixadas e convertidas para **Base64** para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
-5.  **Response:** Retorna o SVG com headers de cache apropriados.
+2.  **Filter Check:** O `UserRestrictionFilter` verifica se o usuário é permitido.
+3.  **Cache Check:** Verifica se já existe esse SVG gerado e válido no Caffeine Cache.
+4.  **Data Fetching:** Se não houver cache, faz chamadas paralelas (usando `Mono.zip`) para:
+    - GitHub GraphQL API (para dados precisos de repositórios e contribuições).
+    - WakaTime API (para tempo de codificação).
+    - Last.fm API (para música atual).
+5.  **SVG Assembly:** Os dados são injetados em templates de Strings que formam o SVG.
+    - _Nota:_ Imagens externas (capas de álbum, ícones) são baixadas e convertidas para **Base64** no backend para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
+6.  **Response:** Retorna o SVG com headers de cache apropriados.
 
-## 🚧 Desafios e Problemáticas
+## 🚧 Desafios e Soluções
 
-Durante o desenvolvimento, enfrentei alguns problemas técnicos chatos:
+Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:
 
-1.  **Cálculo de Largura de Texto:**
-    *   Como o SVG é gerado no backend sem uma engine de renderização de fonte, centralizar textos ou calcular o tamanho do background de um badge é difícil.
-    *   *Solução:* Criei um algoritmo heurístico (`estimateTextWidth`) que "chuta" a largura baseada nos caracteres (maiúsculas ocupam mais, 'i' ocupa menos, etc.). Não é perfeito, mas funciona para 99% dos casos.
+1.  **Cálculo de Largura de Texto sem Fontes:**
+
+    - _Problema:_ Como o SVG é gerado no backend sem uma engine gráfica instalada no OS, centralizar textos ou calcular o tamanho do background de um badge é difícil.
+    - _Solução:_ Criei um algoritmo heurístico (`estimateTextWidth`) que "chuta" a largura baseada na largura média dos caracteres da fonte Segoe UI (maiúsculas ocupam mais, 'i' ocupa menos, etc.).
 
 2.  **Rate Limiting do GitHub:**
-    *   A API do GitHub é restrita. Fazer requisições a cada *page load* do perfil derrubaria a API rápido.
-    *   *Solução:* Implementação agressiva de Cache (Caffeine). Dados pesados expiram em horas/dias, dados voláteis (música tocando) expiram em segundos.
 
-3.  **Imagens Externas no GitHub:**
-    *   O GitHub usa um proxy (Camo) para imagens. Se o SVG linkar uma imagem externa (ex: capa do álbum do Last.fm), muitas vezes o Camo bloqueia ou falha em carregar.
-    *   *Solução:* A API baixa a imagem no backend, converte para Base64 e embuti direto no SVG. Isso aumentou o tamanho do payload, mas garantiu a renderização.
+    - _Problema:_ A API do GitHub é restrita. Fazer requisições a cada _page load_ do perfil derrubaria a API rapidamente.
+    - _Solução:_ Implementação agressiva de Cache (Caffeine). Dados pesados expiram em dias, dados voláteis (música tocando) expiram em segundos ou minutos.
 
-4.  **Hospedagem Gratuita (Render):**
-    *   O plano free do Render "hiberna" após inatividade. O primeiro request demora ~50 segundos.
-    *   *Solução:* Otimizei o startup do Spring Boot removendo dependências desnecessárias, mas o "cold start" é inevitável no free tier. O cache ajuda nas requisições subsequentes.
+3.  **Imagens Externas no GitHub (Camo Proxy):**
+
+    - _Problema:_ O GitHub usa um proxy (Camo) para anonimizar imagens. Se o SVG linkar uma imagem externa (ex: capa do álbum do Last.fm via URL http), muitas vezes o Camo bloqueia ou falha.
+    - _Solução:_ A API baixa a imagem no backend, converte para Base64 e embuti a string da imagem direto no SVG. Isso aumentou o tamanho do payload, mas garantiu a renderização 100% das vezes.
+
+4.  **Hospedagem Gratuita (Cold Start):**
+    - _Problema:_ O plano free do Render "hiberna" após inatividade. O primeiro request pode demorar ~50 segundos.
+    - _Solução:_ Otimizei o startup do Spring Boot removendo dependências desnecessárias, mas o "cold start" é inevitável no free tier. O cache ajuda nas requisições subsequentes.
 
 ## 🚀 Endpoints Principais
 
-A documentação completa (Swagger) está disponível `http://localhost:8080/swagger-ui.html`.
+A documentação interativa (Swagger) está disponível em: 
+<br>
+https://github-stats-api-fmwm.onrender.com/swagger-ui/index.html#/.
 
-*   `/api/stats`: Card geral com commits, PRs, Issues e Rank.
-*   `/api/streak`: Contador de dias consecutivos codando.
-*   `/api/langs`: Gráfico de rosca com linguagens mais usadas.
-*   `/api/graph`: Gráfico de área (estilo stock market) de contribuições.
-*   `/api/music`: Dashboard do Last.fm (Música atual + Top Artistas).
-*   `/api/pin`: Card customizado para repositórios.
-*   `/api/layout/*`: Endpoints que combinam múltiplos cards em uma única imagem.
+- `/api/stats`: Card geral com commits, PRs, Issues e Rank.
+- `/api/streak`: Contador de dias consecutivos codando.
+- `/api/langs`: Gráfico de rosca com linguagens mais usadas (GitHub + WakaTime).
+- `/api/graph`: Gráfico de área (estilo stock market) de contribuições.
+- `/api/music`: Dashboard do Last.fm (Música atual + Top Artistas).
+- `/api/pin`: Card customizado para repositórios.
+- `/api/layout/*`: Endpoints que combinam múltiplos cards em uma única imagem horizontal.
