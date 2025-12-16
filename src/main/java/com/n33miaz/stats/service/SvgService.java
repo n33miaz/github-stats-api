@@ -26,6 +26,39 @@ public class SvgService {
                 .formatted(escapeHtml(text));
     }
 
+    // --- LOADING CARD ---
+    public String generateLoadingCard(String message, int width, int height, Map<String, String> colors,
+            boolean hideBorder) {
+        String textColor = colors.getOrDefault("text_color", "434d58");
+        String bgColor = colors.getOrDefault("bg_color", "fffefe");
+        String borderColor = colors.getOrDefault("border_color", "e4e2e2");
+        String titleColor = colors.getOrDefault("title_color", "2f80ed");
+
+        return """
+                <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <style>
+                        .text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                        .pulse { animation: pulse 1.5s infinite ease-in-out; }
+                        @keyframes pulse { 0%% { opacity: 0.5; } 50%% { opacity: 1; } 100%% { opacity: 0.5; } }
+                    </style>
+                    <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+                    <g class="pulse">
+                        <text x="50%%" y="50%%" text-anchor="middle" dominant-baseline="middle" class="text">
+                            ⌛ %s
+                        </text>
+                        <text x="50%%" y="65%%" text-anchor="middle" font-size="10" fill="#%s" opacity="0.7">
+                            Processing... Refresh later.
+                        </text>
+                    </g>
+                </svg>
+                """
+                .formatted(
+                        width, height, width, height,
+                        titleColor,
+                        width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                        message, textColor);
+    }
+
     private static final int REPO_MAX_DESC_LINES = 2;
 
     // --- CARD DE REPOSITÓRIO (PIN) ---

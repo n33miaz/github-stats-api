@@ -75,6 +75,11 @@ public class StatsController {
                             custom_title, title_size, min_width, max_width);
                     return createSvgResponse(svg, 1800);
                 })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Repo...", 400, 120, colors,
+                            hide_border);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }))
                 .onErrorResume(e -> {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Error: " + e.getMessage());
@@ -110,12 +115,7 @@ public class StatsController {
         return Mono.zip(
                 githubService.fetchUserStats(username),
                 wakaTimeService.getAllTimeStats(finalWakaUser)
-                        .map(res -> {
-                            if (res.data() != null && res.data().text() != null) {
-                                return res.data().text();
-                            }
-                            return "";
-                        })
+                        .map(res -> (res.data() != null && res.data().text() != null) ? res.data().text() : "")
                         .defaultIfEmpty(""))
                 .map(tuple -> {
                     var stats = tuple.getT1();
@@ -123,7 +123,13 @@ public class StatsController {
 
                     String svg = svgService.generateStatsCard(stats, colors, hide_border, timeText);
                     return createSvgResponse(svg, 3600);
-                }).onErrorResume(e -> {
+                })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 450, 220, colors,
+                            hide_border);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }))
+                .onErrorResume(e -> {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Stats Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
@@ -149,7 +155,6 @@ public class StatsController {
             @RequestParam(defaultValue = "false") boolean hide_border) {
 
         Map<String, String> colors = new HashMap<>();
-
         if (title_color != null)
             colors.put("title_color", title_color);
         if (text_color != null)
@@ -158,27 +163,22 @@ public class StatsController {
             colors.put("bg_color", bg_color);
         if (border_color != null)
             colors.put("border_color", border_color);
-
         if (ring != null)
             colors.put("ring", ring);
         else if (title_color != null)
             colors.put("ring", title_color);
-
         if (fire != null)
             colors.put("fire", fire);
         else if (title_color != null)
             colors.put("fire", title_color);
-
         if (currStreakNum != null)
             colors.put("currStreakNum", currStreakNum);
         else if (text_color != null)
             colors.put("currStreakNum", text_color);
-
         if (sideNums != null)
             colors.put("sideNums", sideNums);
         else if (text_color != null)
             colors.put("sideNums", text_color);
-
         if (sideLabels != null)
             colors.put("sideLabels", sideLabels);
         if (dates != null)
@@ -187,7 +187,6 @@ public class StatsController {
         String finalWakaUser = waka_user != null ? waka_user : username;
 
         Mono<String> wakaTimeMono;
-
         if (timeCoded != null && !timeCoded.isEmpty()) {
             wakaTimeMono = Mono.just(timeCoded);
         } else {
@@ -201,18 +200,21 @@ public class StatsController {
                         }
                         return "";
                     })
-                    .defaultIfEmpty("")
-                    .onErrorResume(e -> Mono.just(""));
+                    .defaultIfEmpty("");
         }
 
         return Mono.zip(githubService.fetchStreakStats(username), wakaTimeMono)
                 .map(tuple -> {
                     var stats = tuple.getT1();
                     var timeText = tuple.getT2();
-
                     String svg = svgService.generateStreakCard(stats, colors, hide_border, timeText);
                     return createSvgResponse(svg, 3600);
                 })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Streak...", 450, 220, colors,
+                            hide_border);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }))
                 .onErrorResume(e -> {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Streak Error: " + e.getMessage());
@@ -250,16 +252,19 @@ public class StatsController {
                 wakaTimeService.getWeeklyStats(finalWakaUser)
                         .map(response -> response.data())
                         .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
-                                Collections.emptyList(),
-                                Collections.emptyList(),
-                                null)))
+                                Collections.emptyList(), Collections.emptyList(), null)))
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
                     var wakaData = tuple.getT2();
-
                     String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border);
                     return createSvgResponse(svg, 3600 * 24);
-                }).onErrorResume(e -> {
+                })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Langs...", 800, 215, colors,
+                            hide_border);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }))
+                .onErrorResume(e -> {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Lang Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
@@ -297,21 +302,21 @@ public class StatsController {
                 .map(tuple -> {
                     var githubData = tuple.getT1();
                     var wakaData = tuple.getT2();
-
                     String svg = svgService.generateContributionGraph(githubData, wakaData, colors, hide_border,
                             username);
-
-                    HttpHeaders headers = new HttpHeaders();
-                    headers.add("Content-Type", "image/svg+xml");
-                    headers.add("Cache-Control", "public, max-age=3600"); // 1 hora
-                    return new ResponseEntity<>(svg, headers, HttpStatus.OK);
-                });
+                    return createSvgResponse(svg, 3600);
+                })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Graph...", 800, 300, colors,
+                            hide_border);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }));
     }
 
     @GetMapping("/music")
     public Mono<ResponseEntity<String>> getMusicCard(
             @RequestParam String user,
-            @RequestParam(required = false, defaultValue = "7day") String period, // PERIODO
+            @RequestParam(required = false, defaultValue = "7day") String period,
             @RequestParam(required = false) String title_color,
             @RequestParam(required = false) String icon_color,
             @RequestParam(required = false) String text_color,
@@ -342,11 +347,13 @@ public class StatsController {
         return lastFmService.getDashboardData(user, period)
                 .map(data -> {
                     String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText);
-                    HttpHeaders headers = new HttpHeaders();
-                    headers.add("Content-Type", "image/svg+xml");
-                    headers.add("Cache-Control", "public, max-age=60"); // Cache de 1 min
-                    return new ResponseEntity<>(svg, headers, HttpStatus.OK);
+                    return createSvgResponse(svg, 60);
                 })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Music...", 800, 215, colors,
+                            hide_border);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }))
                 .onErrorResume(e -> {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Music Error: " + e.getMessage());
