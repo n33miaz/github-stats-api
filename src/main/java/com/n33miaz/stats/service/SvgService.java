@@ -176,7 +176,7 @@ public class SvgService {
         }
 
         StringBuilder content = new StringBuilder();
-        int currentY = 1; 
+        int currentY = 1;
         int rowHeight = 45;
         int delay = 0;
 
@@ -448,6 +448,89 @@ public class SvgService {
                         footerY,
                         commits,
                         cardWidth - 35, footerY, stars, forks);
+    }
+
+    // --- PROJECT BANNER (LumiLivre Style) ---
+    public String generateProjectBanner(
+            String title,
+            String subtitle,
+            String tag,
+            Map<String, String> colors) {
+
+        String titleColor = colors.getOrDefault("title_color", "762075");
+        String textColor = colors.getOrDefault("text_color", "c9d1d9");
+        // Usamos a cor do título para o ícone também, para manter consistência
+        String iconColor = titleColor;
+
+        int width = 800;
+        int height = 280; // Altura ajustada para o conteúdo
+
+        // Ícone (Caminhos fornecidos)
+        // O SVG original é 216x216. Vamos escalar para ficar com aprox 100px de altura
+        // Scale 0.5 reduz para 108px.
+        // Para centralizar: (800 - 108) / 2 = 346 no eixo X.
+        double scale = 0.5;
+        int iconOriginalSize = 216;
+        double iconSize = iconOriginalSize * scale;
+        double iconX = (width - iconSize) / 2;
+        double iconY = 20;
+
+        String iconPaths = """
+                    <g fill="#%s">
+                        <path d="M27.5 28c-2 2.2-2 3.6-2 63.2v61l2.6 2.2c2.3 2 4.2 2.4 13.5 2.9 22.5 1.2 43.8 9.3 56.7 21.5l3.7 3.6v-123l-2.8-4.5C88.8 38.7 66.1 27.5 41 26.3c-11-.5-11.6-.5-13.5 1.7m137.2-1c-20.2 3.4-39.4 14.6-47.9 27.9l-2.8 4.5v122.8l3.8-3.4c14-12.6 33.9-20.2 56.6-21.5 9.3-.5 11.2-.9 13.5-2.9l2.6-2.2v-61c0-71.9 1.3-65.3-12.4-65.1-4.7.1-10.8.5-13.4.9"/>
+                        <path d="M4.4 53.2c-1.2.5-2.7 2.1-3.3 3.4C.3 58.4 0 77.9 0 121.9c0 62 0 62.9 2.1 65.5 2.5 3.2 4.4 3.3 19.7.4 9.8-1.9 15.3-2.2 33.7-2.3 14.9 0 23.9.4 27.8 1.3 3.2.8 6.1 1.2 6.3.9.3-.3-2.9-2.7-7.1-5.5-12-7.9-30.8-13.2-47.3-13.2-10-.1-18.8-6.2-21.1-14.7-.7-2.4-1.1-21.8-1.1-53.1V52l-3.2.1c-1.8 0-4.3.5-5.4 1.1m198.6 48c0 31.3-.4 50.7-1.1 53.1-2.3 8.5-11.1 14.6-21.1 14.7-16.5 0-35.3 5.3-47.3 13.2-4.2 2.8-7.4 5.2-7.1 5.5.2.3 3.1-.1 6.3-.9 3.9-.9 12.9-1.3 27.8-1.3 18.4.1 23.9.4 33.7 2.3 15.3 2.9 17.2 2.8 19.7-.4 2.1-2.6 2.1-3.5 2.1-65.5 0-43.9-.3-63.5-1.1-65.2-1.3-2.9-4.8-4.7-8.9-4.7h-3z"/>
+                    </g>
+                """
+                .formatted(iconColor);
+
+        // Layout de Texto
+        int titleY = (int) (iconY + iconSize + 40);
+        int subY = titleY + 25;
+        int tagY = subY + 35;
+
+        // Tag (TCC)
+        int tagWidth = estimateTextWidthBold(tag) + 40;
+        int tagX = (width - tagWidth) / 2;
+
+        return String.format(java.util.Locale.US,
+                """
+                        <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <style>
+                                .banner-title { font: 700 32px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; letter-spacing: -0.5px; }
+                                .banner-sub { font: 400 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.9; }
+                                .banner-tag { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; letter-spacing: 1.5px; text-transform: uppercase; }
+
+                                /* Animação suave de entrada */
+                                .fade-in { animation: fadeIn 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; opacity: 0; }
+                                @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+                            </style>
+
+                            <g class="fade-in">
+                                <!-- Ícone Centralizado -->
+                                <g transform="translate(%.1f, %.1f) scale(%.1f)">
+                                    %s
+                                </g>
+
+                                <!-- Título -->
+                                <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
+
+                                <!-- Subtítulo -->
+                                <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
+
+                                <!-- Tag (TCC) -->
+                                <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
+                                <text x="50%%" y="%d" text-anchor="middle" dominant-baseline="middle" class="banner-tag">%s</text>
+                            </g>
+                        </svg>
+                        """,
+                width, height, width, height,
+                titleColor, textColor, titleColor, // CSS Colors
+                iconX, iconY, scale, iconPaths, // Icon transform & paths
+                titleY, escapeHtml(title),
+                subY, escapeHtml(subtitle),
+                tagX, tagY, tagWidth, titleColor, titleColor, // Tag Rect
+                tagY + 14, escapeHtml(tag) // Tag Text
+        );
     }
 
     // --- CARD DE ESTATÍSTICAS ---

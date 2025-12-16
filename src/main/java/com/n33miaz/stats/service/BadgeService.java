@@ -68,4 +68,20 @@ public class BadgeService {
                     return base64;
                 });
     }
+
+    public Mono<String> fetchImageBase64(String url) {
+        if (url == null || url.isEmpty()) return Mono.just("");
+        
+        if (ETERNAL_ICON_CACHE.containsKey(url)) {
+            return Mono.just(ETERNAL_ICON_CACHE.get(url));
+        }
+
+        return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
+                .map(bytes -> {
+                    String base64 = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
+                    ETERNAL_ICON_CACHE.put(url, base64); 
+                    return base64;
+                })
+                .onErrorReturn("");
+    }
 }

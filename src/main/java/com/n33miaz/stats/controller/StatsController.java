@@ -151,6 +151,24 @@ public class StatsController {
                 });
     }
 
+    @GetMapping("/banner")
+    public ResponseEntity<String> getProjectBanner(
+            @RequestParam(defaultValue = "LumiLivre") String title,
+            @RequestParam(defaultValue = "Sistema de Gerenciamento Bibliotecário") String subtitle,
+            @RequestParam(defaultValue = "Bachelor's Thesis (TCC)") String tag,
+            @RequestParam(required = false) String title_color,
+            @RequestParam(required = false) String text_color) {
+
+        Map<String, String> colors = new HashMap<>();
+        if (title_color != null)
+            colors.put("title_color", title_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+
+        String svg = svgService.generateProjectBanner(title, subtitle, tag, colors);
+        return createSvgResponse(svg, 86400);
+    }
+
     @GetMapping("/stats")
     public Mono<ResponseEntity<String>> getGithubStats(
             @RequestParam String username,
@@ -357,7 +375,7 @@ public class StatsController {
 
     @GetMapping("/badge")
     public Mono<ResponseEntity<String>> getSingleBadge(
-            @RequestParam String icon, 
+            @RequestParam String icon,
             @RequestParam(required = false) String label,
             @RequestParam(required = false) String bg_color,
             @RequestParam(required = false) String border_color,
@@ -374,10 +392,10 @@ public class StatsController {
         String finalLabel = (label != null) ? label : icon.substring(0, 1).toUpperCase() + icon.substring(1);
 
         return badgeService.getIconBase64(icon)
-                .defaultIfEmpty("") 
+                .defaultIfEmpty("")
                 .map(base64 -> {
                     String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors);
-                    return createSvgResponse(svg, 86400); 
+                    return createSvgResponse(svg, 86400);
                 });
     }
 
