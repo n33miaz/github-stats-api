@@ -29,8 +29,8 @@ public class LastFmService {
 
     private static final String PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
 
-    public LastFmService() {
-        this.webClient = WebClient.builder()
+    public LastFmService(WebClient.Builder webClientBuilder) {
+        this.webClient = webClientBuilder
                 .baseUrl("http://ws.audioscrobbler.com/2.0/")
                 .build();
     }
@@ -38,36 +38,35 @@ public class LastFmService {
     // --- MÉTODO PRINCIPAL ---
     public Mono<MusicDashboardData> getDashboardData(String username, String period) {
         String cacheKey = username + "_" + period;
+        Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
 
-        // busca
-        Mono<MusicDashboardData> freshFetch = Mono.defer(() -> {
-            Mono<TrackInfo> recentTrackMono = getRecentTrack(username)
-                    .flatMap(track -> getTrackPlayCount(username, track));
+        if (cache != null) {
+            var cached = cache.get(cacheKey, MusicDashboardData.class);
+            if (cached != null)
+                return Mono.just(cached);
+        }
 
-            Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
-            Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
+        fetchDashboardDataFromApi(username, period, cacheKey).subscribe(
+                success -> System.out.println("Cache updated (LastFM): " + cacheKey),
+                error -> System.err.println("Background fetch failed (LastFM): " + error.getMessage()));
 
-            return Mono.zip(recentTrackMono, topArtistsMono, topAlbumsMono)
-                    .map(tuple -> new MusicDashboardData(tuple.getT1(), tuple.getT2(), tuple.getT3()));
-        });
+        return Mono.empty();
+    }
 
-        return freshFetch
+    private Mono<MusicDashboardData> fetchDashboardDataFromApi(String username, String period, String cacheKey) {
+        Mono<TrackInfo> recentTrackMono = getRecentTrack(username)
+                .flatMap(track -> getTrackPlayCount(username, track));
+
+        Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
+        Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
+
+        return Mono.zip(recentTrackMono, topArtistsMono, topAlbumsMono)
+                .map(tuple -> new MusicDashboardData(tuple.getT1(), tuple.getT2(), tuple.getT3()))
                 .doOnNext(data -> {
                     // salva
                     Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
                     if (cache != null)
                         cache.put(cacheKey, data);
-                })
-                .onErrorResume(e -> {
-                    // recupera
-                    System.err.println("Erro Last.fm Dashboard: " + e.getMessage() + ". Tentando cache...");
-                    Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
-                    if (cache != null) {
-                        var cached = cache.get(cacheKey, MusicDashboardData.class);
-                        if (cached != null)
-                            return Mono.just(cached);
-                    }
-                    return Mono.error(e);
                 });
     }
 

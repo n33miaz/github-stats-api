@@ -26,18 +26,33 @@ public class WakaTimeService {
 
     private final WebClient webClient;
 
-    public WakaTimeService() {
-        this.webClient = WebClient.builder()
+    public WakaTimeService(WebClient.Builder webClientBuilder) {
+        this.webClient = webClientBuilder
                 .baseUrl("https://wakatime.com/api/v1")
                 .build();
     }
 
     public Mono<WakaTimeSummaryResponse> getDailySummaries(String username, int days) {
+        String cacheKey = username + "_" + days;
+        Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
+
+        if (cache != null) {
+            var cached = cache.get(cacheKey, WakaTimeSummaryResponse.class);
+            if (cached != null)
+                return Mono.just(cached);
+        }
+
+        fetchDailySummariesFromApi(username, days, cacheKey).subscribe(
+                success -> System.out.println("Cache updated (Waka Summary): " + cacheKey),
+                error -> System.err.println("Background fetch failed (Waka Summary): " + error.getMessage()));
+
+        return Mono.empty();
+    }
+
+    private Mono<WakaTimeSummaryResponse> fetchDailySummariesFromApi(String username, int days, String cacheKey) {
         LocalDate end = LocalDate.now();
         LocalDate start = end.minusDays(days);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-
-        String cacheKey = username + "_" + days;
 
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/summaries")
@@ -51,20 +66,26 @@ public class WakaTimeService {
                     Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
                     if (cache != null)
                         cache.put(cacheKey, response);
-                })
-                .onErrorResume(e -> {
-                    System.err.println("Erro WakaTime Summary: " + e.getMessage());
-                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
-                    if (cache != null) {
-                        var cached = cache.get(cacheKey, WakaTimeSummaryResponse.class);
-                        if (cached != null)
-                            return Mono.just(cached);
-                    }
-                    return Mono.empty();
                 });
     }
 
     public Mono<WakaTimeAllTimeResponse> getAllTimeStats(String username) {
+        Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
+
+        if (cache != null) {
+            var cached = cache.get(username, WakaTimeAllTimeResponse.class);
+            if (cached != null)
+                return Mono.just(cached);
+        }
+
+        fetchAllTimeStatsFromApi(username).subscribe(
+                success -> System.out.println("Cache updated (Waka AllTime): " + username),
+                error -> System.err.println("Background fetch failed (Waka AllTime): " + error.getMessage()));
+
+        return Mono.empty();
+    }
+
+    private Mono<WakaTimeAllTimeResponse> fetchAllTimeStatsFromApi(String username) {
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/all_time_since_today")
                         .queryParam("api_key", apiKey)
@@ -75,20 +96,26 @@ public class WakaTimeService {
                     Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
                     if (cache != null)
                         cache.put(username, response);
-                })
-                .onErrorResume(e -> {
-                    System.err.println("Erro WakaTime All Time: " + e.getMessage());
-                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
-                    if (cache != null) {
-                        var cached = cache.get(username, WakaTimeAllTimeResponse.class);
-                        if (cached != null)
-                            return Mono.just(cached);
-                    }
-                    return Mono.empty();
                 });
     }
 
     public Mono<WakaTimeStatsResponse> getWeeklyStats(String username) {
+        Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
+
+        if (cache != null) {
+            var cached = cache.get(username, WakaTimeStatsResponse.class);
+            if (cached != null)
+                return Mono.just(cached);
+        }
+
+        fetchWeeklyStatsFromApi(username).subscribe(
+                success -> System.out.println("Cache updated (Waka Weekly): " + username),
+                error -> System.err.println("Background fetch failed (Waka Weekly): " + error.getMessage()));
+
+        return Mono.empty();
+    }
+
+    private Mono<WakaTimeStatsResponse> fetchWeeklyStatsFromApi(String username) {
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/stats/last_7_days")
                         .queryParam("api_key", apiKey)
@@ -99,16 +126,6 @@ public class WakaTimeService {
                     Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
                     if (cache != null)
                         cache.put(username, response);
-                })
-                .onErrorResume(e -> {
-                    System.err.println("Erro WakaTime Weekly: " + e.getMessage());
-                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
-                    if (cache != null) {
-                        var cached = cache.get(username, WakaTimeStatsResponse.class);
-                        if (cached != null)
-                            return Mono.just(cached);
-                    }
-                    return Mono.empty();
                 });
     }
 }
