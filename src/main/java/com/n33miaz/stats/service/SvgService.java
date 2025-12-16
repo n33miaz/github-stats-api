@@ -155,39 +155,52 @@ public class SvgService {
         String borderColor = colors.getOrDefault("border_color", "30363d");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
 
-        int startX = 1;
-        int startY = 1;
-        int currentX = startX;
-        int currentY = startY;
-        int rowHeight = 45;
-
-        StringBuilder content = new StringBuilder();
-        int delay = 0;
+        List<List<BadgeItem>> rows = new ArrayList<>();
+        List<BadgeItem> currentRow = new ArrayList<>();
+        int currentRowWidth = 0;
 
         for (BadgeItem badge : badges) {
-            boolean hasIcon = badge.iconBase64 != null && !badge.iconBase64.isEmpty();
+            int badgeWidth = calculateBadgeWidth(badge);
 
-            // CÁLCULO DE LARGURA
-            int textWidth = estimateTextWidthBold(badge.label);
-            int paddingLeft = 12;
-            int paddingRight = 12;
-            int iconSpace = hasIcon ? (20 + 8) : 0; 
-
-            int badgeWidth = paddingLeft + iconSpace + textWidth + paddingRight;
-
-            if (currentX + badgeWidth > maxWidth && currentX > startX) {
-                currentX = startX;
-                currentY += rowHeight;
+            if (currentRowWidth + badgeWidth > maxWidth && !currentRow.isEmpty()) {
+                rows.add(new ArrayList<>(currentRow));
+                currentRow.clear();
+                currentRowWidth = 0;
             }
 
-            content.append(generateSingleBadgeGroup(currentX, currentY, badgeWidth, 35, badge, bgColor, borderColor,
-                    textColor, delay));
-
-            currentX += badgeWidth + gap;
-            delay += 100;
+            currentRow.add(badge);
+            currentRowWidth += badgeWidth + gap;
+        }
+        if (!currentRow.isEmpty()) {
+            rows.add(currentRow);
         }
 
-        int totalHeight = currentY + 40;
+        StringBuilder content = new StringBuilder();
+        int currentY = 1; 
+        int rowHeight = 45;
+        int delay = 0;
+
+        for (List<BadgeItem> row : rows) {
+            int rowContentWidth = 0;
+            for (BadgeItem b : row) {
+                rowContentWidth += calculateBadgeWidth(b);
+            }
+            rowContentWidth += (row.size() - 1) * gap;
+
+            int startX = (maxWidth - rowContentWidth) / 2;
+            int currentX = startX;
+
+            for (BadgeItem badge : row) {
+                int w = calculateBadgeWidth(badge);
+                content.append(generateSingleBadgeGroup(currentX, currentY, w, 35, badge, bgColor, borderColor,
+                        textColor, delay));
+                currentX += w + gap;
+                delay += 100;
+            }
+            currentY += rowHeight;
+        }
+
+        int totalHeight = currentY + 5;
 
         return String.format(java.util.Locale.US,
                 """
@@ -205,10 +218,18 @@ public class SvgService {
                 content.toString());
     }
 
+    private int calculateBadgeWidth(BadgeItem badge) {
+        boolean hasIcon = badge.iconBase64 != null && !badge.iconBase64.isEmpty();
+        int textWidth = estimateTextWidthBold(badge.label);
+        int padding = 24;
+        int iconSpace = hasIcon ? 28 : 0;
+        return padding + iconSpace + textWidth;
+    }
+
     private String generateSingleBadgeGroup(int x, int y, int w, int h, BadgeItem item, String bg, String border,
             String text, int delay) {
         String iconContent = "";
-        int textX = x + 12; 
+        int textX = x + 12;
 
         if (item.iconBase64 != null && !item.iconBase64.isEmpty()) {
             iconContent = String.format("<image x=\"%d\" y=\"%d\" width=\"20\" height=\"20\" href=\"%s\" />",
