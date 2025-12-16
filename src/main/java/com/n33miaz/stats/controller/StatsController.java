@@ -4,6 +4,13 @@ import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.WakaTimeService;
+import com.n33miaz.stats.service.LastFmService;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +30,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
+@Tag(name = "Stats Generator", description = "Endpoints para geração de SVGs dinâmicos")
 public class StatsController {
 
     @Autowired
@@ -35,32 +43,36 @@ public class StatsController {
     private WakaTimeService wakaTimeService;
 
     @Autowired
-    private com.n33miaz.stats.service.LastFmService lastFmService;
+    private LastFmService lastFmService;
 
     @Autowired
     private BadgeService badgeService;
 
+    @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
-    public ResponseEntity<String> getTestSvg(@RequestParam(defaultValue = "Hello n33miaz") String text) {
+    public ResponseEntity<String> getTestSvg(
+            @Parameter(description = "Texto a ser exibido no SVG") @RequestParam(defaultValue = "Hello n33miaz") String text) {
         String svg = svgService.generateTestSvg(text);
         return createSvgResponse(svg, 0);
     }
 
+    @Operation(summary = "Card de Repositório (Pin)", description = "Gera um card estilo 'Pin' para um repositório específico.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/pin")
     public Mono<ResponseEntity<String>> getRepoPin(
-            @RequestParam String username,
-            @RequestParam String repo,
-            @RequestParam(required = false) String custom_title,
-            @RequestParam(required = false) Integer title_size,
-            @RequestParam(defaultValue = "400") int min_width,
-            @RequestParam(defaultValue = "800") int max_width,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border,
-            @RequestParam(defaultValue = "true") boolean show_description) {
+            @Parameter(description = "Usuário dono do repositório", example = "n33miaz") @RequestParam String username,
+            @Parameter(description = "Nome do repositório", example = "github-stats-api") @RequestParam String repo,
+            @Parameter(description = "Título customizado (opcional)") @RequestParam(required = false) String custom_title,
+            @Parameter(description = "Tamanho da fonte do título") @RequestParam(required = false) Integer title_size,
+            @Parameter(description = "Largura mínima") @RequestParam(defaultValue = "400") int min_width,
+            @Parameter(description = "Largura máxima") @RequestParam(defaultValue = "800") int max_width,
+            @Parameter(description = "Cor do título (hex)") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones (hex)") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto (hex)") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo (hex)") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda (hex)") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Mostrar descrição") @RequestParam(defaultValue = "true") boolean show_description) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -93,21 +105,23 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Layout de Pins Combinados", description = "Gera uma imagem única contendo 3 cards de repositórios lado a lado.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/layout/pins")
     public Mono<ResponseEntity<String>> getCombinedPins(
-            @RequestParam String username,
-            @RequestParam String repo1,
-            @RequestParam String repo2,
-            @RequestParam String repo3,
-            @RequestParam(required = false) String custom_title1,
-            @RequestParam(required = false) String custom_title2,
-            @RequestParam(required = false) String custom_title3,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário dono dos repositórios") @RequestParam String username,
+            @Parameter(description = "Nome do repositório 1") @RequestParam String repo1,
+            @Parameter(description = "Nome do repositório 2") @RequestParam String repo2,
+            @Parameter(description = "Nome do repositório 3") @RequestParam String repo3,
+            @Parameter(description = "Título customizado repo 1") @RequestParam(required = false) String custom_title1,
+            @Parameter(description = "Título customizado repo 2") @RequestParam(required = false) String custom_title2,
+            @Parameter(description = "Título customizado repo 3") @RequestParam(required = false) String custom_title3,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -121,7 +135,6 @@ public class StatsController {
         if (border_color != null)
             colors.put("border_color", border_color);
 
-        // redirect para a URL do repositório
         var fetchRepo = new java.util.function.BiFunction<String, String, Mono<com.n33miaz.stats.service.SvgService.SvgMergeItem>>() {
             @Override
             public Mono<com.n33miaz.stats.service.SvgService.SvgMergeItem> apply(String repoName, String customTitle) {
@@ -151,13 +164,15 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Banner do Projeto", description = "Gera um banner largo com título, subtítulo e tag (estilo LumiLivre).")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/banner")
     public ResponseEntity<String> getProjectBanner(
-            @RequestParam(defaultValue = "LumiLivre") String title,
-            @RequestParam(defaultValue = "Sistema de Gerenciamento Bibliotecário") String subtitle,
-            @RequestParam(defaultValue = "Bachelor's Thesis (TCC)") String tag,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String text_color) {
+            @Parameter(description = "Título principal") @RequestParam(defaultValue = "LumiLivre") String title,
+            @Parameter(description = "Subtítulo") @RequestParam(defaultValue = "Sistema de Gerenciamento Bibliotecário") String subtitle,
+            @Parameter(description = "Tag pequena (ex: TCC)") @RequestParam(defaultValue = "Bachelor's Thesis (TCC)") String tag,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -169,16 +184,18 @@ public class StatsController {
         return createSvgResponse(svg, 86400);
     }
 
+    @Operation(summary = "Estatísticas Gerais", description = "Card com total de commits, PRs, Issues, Contribuições e Rank (GitHub + WakaTime).")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/stats")
     public Mono<ResponseEntity<String>> getGithubStats(
-            @RequestParam String username,
-            @RequestParam(required = false) String waka_user,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário GitHub") @RequestParam String username,
+            @Parameter(description = "Usuário WakaTime (opcional, usa o mesmo do GitHub se omitido)") @RequestParam(required = false) String waka_user,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -218,23 +235,25 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Streak Stats", description = "Card com sequência de dias codando (Streak) e total de commits do ano.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/streak")
     public Mono<ResponseEntity<String>> getStreakStats(
-            @RequestParam String username,
-            @RequestParam(required = false) String waka_user,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(required = false) String ring,
-            @RequestParam(required = false) String fire,
-            @RequestParam(required = false) String currStreakNum,
-            @RequestParam(required = false) String sideNums,
-            @RequestParam(required = false) String sideLabels,
-            @RequestParam(required = false) String dates,
-            @RequestParam(required = false) String timeCoded,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário GitHub") @RequestParam String username,
+            @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Cor do anel de progresso") @RequestParam(required = false) String ring,
+            @Parameter(description = "Cor do ícone de fogo") @RequestParam(required = false) String fire,
+            @Parameter(description = "Cor do número do streak atual") @RequestParam(required = false) String currStreakNum,
+            @Parameter(description = "Cor dos números laterais") @RequestParam(required = false) String sideNums,
+            @Parameter(description = "Cor dos labels laterais") @RequestParam(required = false) String sideLabels,
+            @Parameter(description = "Cor das datas") @RequestParam(required = false) String dates,
+            @Parameter(description = "Tempo codado (override manual)") @RequestParam(required = false) String timeCoded,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -304,16 +323,18 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Layout Stats + Streak", description = "Combina o card de Stats e o card de Streak em uma única imagem horizontal.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/layout/stats")
     public Mono<ResponseEntity<String>> getCombinedStats(
-            @RequestParam String username,
-            @RequestParam(required = false) String waka_user,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário GitHub") @RequestParam String username,
+            @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -373,13 +394,15 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Badge Único", description = "Gera um badge (escudo) com ícone e texto.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/badge")
     public Mono<ResponseEntity<String>> getSingleBadge(
-            @RequestParam String icon,
-            @RequestParam(required = false) String label,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(required = false) String text_color) {
+            @Parameter(description = "Nome do ícone (ex: java, docker, gmail)") @RequestParam String icon,
+            @Parameter(description = "Texto do badge (opcional)") @RequestParam(required = false) String label,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
 
         Map<String, String> colors = new HashMap<>();
         if (bg_color != null)
@@ -399,15 +422,17 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Layout de Badges (Grid)", description = "Gera uma grade de badges para tecnologias ou ferramentas.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/layout/badges")
     public Mono<ResponseEntity<String>> getBadgesLayout(
-            @RequestParam String icons,
-            @RequestParam(required = false) String labels,
-            @RequestParam(defaultValue = "800") int width,
-            @RequestParam(defaultValue = "10") int gap,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(required = false) String text_color) {
+            @Parameter(description = "Lista de ícones separados por vírgula") @RequestParam String icons,
+            @Parameter(description = "Lista de labels separados por vírgula (opcional)") @RequestParam(required = false) String labels,
+            @Parameter(description = "Largura total da imagem") @RequestParam(defaultValue = "800") int width,
+            @Parameter(description = "Espaço entre badges") @RequestParam(defaultValue = "10") int gap,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
 
         Map<String, String> colors = new HashMap<>();
         if (bg_color != null)
@@ -448,16 +473,18 @@ public class StatsController {
         });
     }
 
+    @Operation(summary = "Top Linguagens", description = "Gráfico de rosca mostrando linguagens mais usadas (GitHub) e foco semanal (WakaTime).")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/langs")
     public Mono<ResponseEntity<String>> getLanguagesCard(
-            @RequestParam String username,
-            @RequestParam(required = false) String waka_user,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário GitHub") @RequestParam String username,
+            @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
 
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
@@ -477,8 +504,8 @@ public class StatsController {
                 githubService.fetchTopLanguages(username),
                 wakaTimeService.getWeeklyStats(finalWakaUser)
                         .map(response -> response.data())
-                        .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
-                                Collections.emptyList(), Collections.emptyList(), null)))
+                        .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(Collections.emptyList(),
+                                Collections.emptyList(), null)))
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
                     var wakaData = tuple.getT2();
@@ -497,16 +524,18 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Gráfico de Contribuição", description = "Gráfico de área mostrando commits e tempo de código nos últimos 7 dias.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/graph")
     public Mono<ResponseEntity<String>> getContributionGraph(
-            @RequestParam String username,
-            @RequestParam(required = false) String waka_user,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário GitHub") @RequestParam String username,
+            @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
             colors.put("title_color", title_color);
@@ -539,16 +568,18 @@ public class StatsController {
                 }));
     }
 
+    @Operation(summary = "Dashboard de Música (LastFM)", description = "Mostra a música tocando agora (ou última), top artistas e top álbuns.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/music")
     public Mono<ResponseEntity<String>> getMusicCard(
-            @RequestParam String user,
-            @RequestParam(required = false, defaultValue = "7day") String period,
-            @RequestParam(required = false) String title_color,
-            @RequestParam(required = false) String icon_color,
-            @RequestParam(required = false) String text_color,
-            @RequestParam(required = false) String bg_color,
-            @RequestParam(required = false) String border_color,
-            @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Usuário LastFM") @RequestParam String user,
+            @Parameter(description = "Período (overall, 7day, 1month, 3month, 12month)") @RequestParam(required = false, defaultValue = "7day") String period,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
             colors.put("title_color", title_color);
