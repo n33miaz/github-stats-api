@@ -59,6 +59,35 @@ public class SvgService {
                         message, textColor);
     }
 
+    // --- ESTILOS COMUNS ---
+    private String getCommonStyles(Map<String, String> colors) {
+        String textColor = colors.getOrDefault("text_color", "c9d1d9");
+        String titleColor = colors.getOrDefault("title_color", "762075");
+
+        return """
+                    .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    .stat-value { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    .desc { font: 400 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                    .icon { fill: #%s; }
+
+                    /* Animação Padrão de Entrada */
+                    .fade-in { opacity: 0; animation: fadeInUp 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+                    /* Delays padronizados */
+                    .d-1 { animation-delay: 0.1s; }
+                    .d-2 { animation-delay: 0.25s; }
+                    .d-3 { animation-delay: 0.4s; }
+                    .d-4 { animation-delay: 0.55s; }
+                    .d-5 { animation-delay: 0.7s; }
+
+                    @keyframes fadeInUp {
+                        from { opacity: 0; transform: translateY(20px); }
+                        to { opacity: 1; transform: translateY(0); }
+                    }
+                """.formatted(titleColor, textColor, textColor, textColor, colors.getOrDefault("icon_color", "586069"));
+    }
+
     private static final int REPO_MAX_DESC_LINES = 2;
 
     // --- CARD DE REPOSITÓRIO (PIN) ---
@@ -72,16 +101,13 @@ public class SvgService {
             int minWidth,
             int maxWidth) {
 
-        // cores
-        String titleColor = colors.getOrDefault("title_color", "2f80ed");
-        String iconColor = colors.getOrDefault("icon_color", "586069");
-        String textColor = colors.getOrDefault("text_color", "434d58");
+        // Cores
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-
-        // dados
-        String langName = repo.primaryLanguage() != null ? repo.primaryLanguage().name() : "N/A";
         String langColor = repo.primaryLanguage() != null ? repo.primaryLanguage().color() : "#ccc";
+
+        // Dados
+        String langName = repo.primaryLanguage() != null ? repo.primaryLanguage().name() : "N/A";
         String stars = kFormatter(repo.stargazerCount());
         String forks = kFormatter(repo.forkCount());
         int commitCount = (repo.object() != null && repo.object().history() != null)
@@ -89,32 +115,28 @@ public class SvgService {
                 : 0;
         String commits = kFormatter(commitCount);
 
-        // --- LÓGICA DE TÍTULO E TAMANHO ---
-
+        // Título e Tamanho
         String displayTitle = (customTitle != null && !customTitle.isEmpty()) ? customTitle : repo.name();
-
         int headerFontSize = (customTitleSize != null) ? customTitleSize : (showDescription ? 18 : 22);
 
+        // Cálculo de largura
         int paddingX = 40;
         double charWidth = headerFontSize * 0.6;
         int estimatedTitleWidth = (int) (displayTitle.length() * charWidth) + (paddingX * 2);
-
         int cardWidth = Math.max(minWidth, estimatedTitleWidth);
         cardWidth = Math.min(cardWidth, maxWidth);
-
         int centerX = cardWidth / 2;
 
-        // --- LÓGICA DESCRIÇÃO ---
+        // Descrição
         String rawDescription = repo.description();
-        boolean hasDescriptionText = rawDescription != null && !rawDescription.isEmpty();
-        boolean shouldRenderDesc = showDescription && hasDescriptionText;
-
+        boolean shouldRenderDesc = showDescription && rawDescription != null && !rawDescription.isEmpty();
         List<String> descLines = new ArrayList<>();
         if (shouldRenderDesc) {
             int charsPerLine = (cardWidth - 50) / 7;
             descLines = wrapText(rawDescription, charsPerLine, REPO_MAX_DESC_LINES);
         }
 
+        // Alturas
         int paddingTop = 40;
         int headerHeight = (int) (headerFontSize * 1.5);
         int descLineHeight = 22;
@@ -122,49 +144,35 @@ public class SvgService {
         int footerHeight = 40;
         int paddingBottom = 15;
         int extraSpacing = shouldRenderDesc ? 10 : 25;
-
         int totalHeight = paddingTop + headerHeight + descBlockHeight + footerHeight + paddingBottom + extraSpacing;
 
         int headerY = shouldRenderDesc ? 35 + (headerFontSize / 2) : (totalHeight - footerHeight) / 2 - 5;
         int descStartY = headerY + (headerFontSize / 2) + 15;
         int footerY = totalHeight - 20;
 
-        // --- MONTAGEM DESCRIÇÃO ---
+        // Montagem Descrição
         StringBuilder descSvg = new StringBuilder();
         if (shouldRenderDesc) {
             for (int i = 0; i < descLines.size(); i++) {
-                int lineY = descStartY + (i * descLineHeight);
                 descSvg.append(String.format(
                         "<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" class=\"desc\">%s</text>",
-                        centerX,
-                        lineY,
-                        escapeHtml(descLines.get(i))));
+                        centerX, descStartY + (i * descLineHeight), escapeHtml(descLines.get(i))));
             }
         }
 
-        // --- FOOTER ---
-        int rightMargin = cardWidth - 35;
+        // CSS Comum
+        String commonCss = getCommonStyles(colors);
+        // CSS Específico
+        String specificCss = String.format(".header { font-size: %dpx; }", headerFontSize);
 
         return """
                 <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <style>
-                        .header { font: 700 %dpx 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .desc { font: 400 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .stat { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .icon { fill: #%s; }
-
-                        .fade-in { opacity: 0; animation: fadeIn 0.6s ease-out forwards; }
-                        .d-1 { animation-delay: 0.1s; }
-                        .d-2 { animation-delay: 0.2s; }
-                        .d-3 { animation-delay: 0.3s; }
-
-                        @keyframes fadeIn {
-                            from { opacity: 0; transform: translateY(10px); }
-                            to { opacity: 1; transform: translateY(0); }
-                        }
+                        %s
+                        %s
                     </style>
 
-                    <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+                    <rect x="0.5" y="0.5" rx="10" height="%s" width="%s" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
                     <!-- HEADER -->
                     <g class="fade-in d-1">
@@ -178,29 +186,23 @@ public class SvgService {
 
                     <!-- FOOTER -->
                     <g class="fade-in d-3">
-                        <!-- ESQUERDA (Linguagem e Commits) -->
                         <circle cx="30" cy="%d" r="5" fill="%s" />
-                        <text x="40" y="%d" class="stat">%s</text>
+                        <text x="40" y="%d" class="stat-value">%s</text>
 
-                        <!-- Commits -->
                         <g transform="translate(%d, %d)">
                            <svg class="icon" y="-11" viewBox="0 0 16 16" width="14" height="14">
                                 <path fill-rule="evenodd" d="M10.5 7.75a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zm1.43.75a4.002 4.002 0 01-7.86 0H.75a.75.75 0 110-1.5h3.32a4.001 4.001 0 017.86 0h3.32a.75.75 0 110 1.5h-3.32z"/>
                            </svg>
-                           <text x="18" class="stat">%s</text>
+                           <text x="18" class="stat-value">%s</text>
                         </g>
 
-                        <!-- DIREITA -->
                         <g transform="translate(%d, %d)">
-                            <!-- Stars -->
-                            <text x="10" text-anchor="end" class="stat">%s</text>
+                            <text x="10" text-anchor="end" class="stat-value">%s</text>
                             <svg class="icon" x="-15" y="-11" viewBox="0 0 16 16" width="14" height="14">
                                 <path fill-rule="evenodd" d="M8 .25a.75.75 0 01.673.418l1.882 3.815 4.21.612a.75.75 0 01.416 1.279l-3.046 2.97.719 4.192a.75.75 0 01-1.088.791L8 12.347l-3.766 1.98a.75.75 0 01-1.088-.79l.72-4.194L.818 6.374a.75.75 0 01.416-1.28l4.21-.611L7.327.668A.75.75 0 018 .25z"/>
                             </svg>
-
-                            <!-- Forks -->
                             <g transform="translate(-45, 0)">
-                                <text x="12" text-anchor="end" class="stat">%s</text>
+                                <text x="12" text-anchor="end" class="stat-value">%s</text>
                                 <svg class="icon" x="-14" y="-11" viewBox="0 0 16 16" width="14" height="14">
                                     <path fill-rule="evenodd" d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v.878A2.25 2.25 0 005.75 8.5h1.5v2.128a2.251 2.251 0 101.5 0V8.5h1.5a2.25 2.25 0 002.25-2.25v-.878a2.25 2.25 0 10-1.5 0v.878a.75.75 0 01-.75.75h-4.5A.75.75 0 015 6.25v-.878zm3.75 7.378a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm3-8.75a.75.75 0 100-1.5.75.75 0 000 1.5z"/>
                                 </svg>
@@ -211,15 +213,13 @@ public class SvgService {
                 """
                 .formatted(
                         cardWidth, totalHeight, cardWidth, totalHeight,
-                        headerFontSize, titleColor, textColor, textColor, iconColor,
-                        cardWidth - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                        commonCss, specificCss,
+                        totalHeight - 1, cardWidth - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                         centerX, headerY, escapeHtml(displayTitle),
                         descSvg.toString(),
                         footerY - 5, langColor, footerY, escapeHtml(langName),
                         40 + estimateTextWidth(langName) + 15, footerY, commits,
-                        rightMargin, footerY,
-                        stars,
-                        forks);
+                        cardWidth - 35, footerY, stars, forks);
     }
 
     // --- CARD DE ESTATÍSTICAS ---
@@ -240,6 +240,7 @@ public class SvgService {
         int paddingX = 25;
         int lineHeight = 33;
 
+        // Ícones
         String iconCommits = "M1.643 3.143L.427 1.927A.25.25 0 000 2.104V5.75c0 .138.112.25.25.25h3.646a.25.25 0 00.177-.427L2.715 4.215a6.5 6.5 0 11-1.18 4.458.75.75 0 10-1.493.154 8.001 8.001 0 101.6-5.684zM7.75 4a.75.75 0 01.75.75v2.992l2.028.812a.75.75 0 01-.557 1.392l-2.5-1A.75.75 0 017 8.25v-3.5A.75.75 0 017.75 4z";
         String iconPRs = "M7.177 3.073L9.573.677A.25.25 0 0110 .854v4.792a.25.25 0 01-.427.177L7.177 3.427a.25.25 0 010-.354zM3.75 2.5a.75.75 0 100 1.5.75.75 0 000-1.5zm-2.25.75a2.25 2.25 0 113 2.122v5.256a2.251 2.251 0 11-1.5 0V5.372A2.25 2.25 0 011.5 3.25zM11 2.5h-1V4h1a1 1 0 011 1v5.628a2.251 2.251 0 101.5 0V5A2.5 2.5 0 0011 2.5zm1 10.25a.75.75 0 111.5 0 .75.75 0 01-1.5 0zM3.75 12a.75.75 0 100 1.5.75.75 0 000-1.5z";
         String iconIssues = "M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm9 3a1 1 0 11-2 0 1 1 0 012 0zm-.25-6.25a.75.75 0 00-1.5 0v3.5a.75.75 0 001.5 0v-3.5z";
@@ -248,65 +249,46 @@ public class SvgService {
         StringBuilder rowsSvg = new StringBuilder();
         int currentY = 10;
 
+        // Gera as linhas
         rowsSvg.append(createStatRow(0, currentY, iconCommits, "Total Commits", String.valueOf(stats.commits()),
                 iconColor, textColor));
         currentY += lineHeight;
-
         rowsSvg.append(createStatRow(0, currentY, iconContribs, "Total Contributions",
                 kFormatter(stats.contributedTo()), iconColor, textColor));
         currentY += lineHeight;
-
         rowsSvg.append(createStatRow(0, currentY, iconPRs, "Total Pull Requests", kFormatter(stats.prs()), iconColor,
                 textColor));
         currentY += lineHeight;
-
         rowsSvg.append(createStatRow(0, currentY, iconIssues, "Total Issues", kFormatter(stats.issues()), iconColor,
                 textColor));
 
-        // rank
+        // Rank
         double radius = 40;
         double circumference = Math.PI * (radius * 2);
         double rankPercent = stats.rank().percentile();
         double strokeOffset = ((100 - rankPercent) / 100) * circumference;
         String ringColor = titleColor;
 
-        // badge de tempo total
+        // Badge de tempo
         String timeBadgeSvg = "";
-        String timeBadgeColor = "39d353";
         if (timeText != null && !timeText.isEmpty()) {
-            timeBadgeSvg = String.format("""
-                    <g transform="translate(%d, %d)">
-                        <rect x="-60" y="0" width="120" height="22" rx="11" fill="#%s" fill-opacity="0.15"/>
-                        <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#%s">%s</text>
-                    </g>
-                    """,
-                    width / 2,
-                    height - 35,
-                    timeBadgeColor, timeBadgeColor,
-                    timeText);
+            timeBadgeSvg = String.format(
+                    """
+                            <g transform="translate(%d, %d)">
+                                <rect x="-60" y="0" width="120" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
+                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
+                            </g>
+                            """,
+                    width / 2, height - 35, timeText);
         }
+
+        String commonCss = getCommonStyles(colors);
 
         return """
                 <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <style>
-                        .header { font: 600 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; animation: fadeIn 0.8s ease-in-out forwards; }
-                        .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .stat-value { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .icon { fill: #%s; }
+                        %s
                         .rank-text { font: 800 24px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; dominant-baseline: central; text-anchor: middle; }
-
-                        .fade-in { opacity: 0; animation: fadeIn 0.5s ease-in-out forwards; }
-                        .delay-1 { animation-delay: 0.1s; }
-                        .delay-2 { animation-delay: 0.2s; }
-                        .delay-3 { animation-delay: 0.3s; }
-                        .delay-4 { animation-delay: 0.4s; }
-                        .delay-5 { animation-delay: 0.5s; }
-
-                        @keyframes fadeIn {
-                            from { opacity: 0; transform: translateX(-10px); }
-                            to { opacity: 1; transform: translateX(0); }
-                        }
-
                         .rank-circle {
                             stroke-dasharray: 250;
                             stroke-dashoffset: 250;
@@ -315,39 +297,36 @@ public class SvgService {
                         @keyframes animateRank { to { stroke-dashoffset: %f; } }
                     </style>
 
-                    <!-- Fundo -->
-                    <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+                    <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
                     <!-- Stats -->
-                    <g transform="translate(%d, %d)">
+                    <g transform="translate(%d, 45)">
                         %s
                     </g>
 
                     <!-- Rank -->
                     <g transform="translate(%d, %d)">
-                        <g class="fade-in delay-5">
+                        <g class="fade-in d-4">
                             <circle cx="40" cy="40" r="40" fill="none" stroke="#%s" stroke-width="6" opacity="0.2" />
                             <circle cx="40" cy="40" r="40" fill="none" stroke="#%s" stroke-width="6" class="rank-circle" stroke-linecap="round" transform="rotate(-90 40 40)" />
                             <text x="40" y="40" class="rank-text">%s</text>
                         </g>
                     </g>
 
-                    <!-- tempo total -->
-                    <g class="fade-in delay-5">
+                    <!-- Tempo Total -->
+                    <g class="fade-in d-5">
                         %s
                     </g>
                 </svg>
                 """
                 .formatted(
                         width, height, width, height,
-                        titleColor, textColor, textColor, iconColor, textColor,
-                        strokeOffset,
-                        width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                        paddingX, 45,
+                        commonCss, textColor, strokeOffset,
+                        height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                        paddingX,
                         rowsSvg.toString(),
                         width - 100 - paddingX, (height / 2) - 50,
-                        ringColor, ringColor,
-                        stats.rank().level(),
+                        ringColor, ringColor, stats.rank().level(),
                         timeBadgeSvg);
     }
 
@@ -380,102 +359,72 @@ public class SvgService {
         String fireColor = colors.getOrDefault("fire", titleColor);
         String currStreakNumColor = colors.getOrDefault("currStreakNum", titleColor);
         String sideNumsColor = colors.getOrDefault("sideNums", titleColor);
-
         String textColor = colors.getOrDefault("text_color", "434d58");
         String sideLabelsColor = colors.getOrDefault("sideLabels", textColor);
         String datesColor = colors.getOrDefault("dates", textColor);
-
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
-        String timeBadgeColor = "39d353";
-
         int width = 450;
         int height = 220;
+        int col1X = 75, col2X = 225, col3X = 375;
+        int centerY = 75, radius = 38;
 
-        int col1X = 75;
-        int col2X = 225;
-        int col3X = 375;
-
-        int centerY = 75;
-        int radius = 38;
-
-        // progresso do dia
+        // Progresso do dia
         java.time.LocalTime now = java.time.LocalTime.now();
         int totalMinutes = now.getHour() * 60 + now.getMinute();
         double dayProgress = (double) totalMinutes / 1440.0;
-
         double circumference = 2 * Math.PI * radius;
         double strokeDashOffset = circumference * (1 - dayProgress);
 
         String fireIcon = "M 8.5 2.5 c 0 0 -2 2 -2 4.5 c 0 1.5 1 2.5 1 2.5 c 0 0 -2 -0.5 -3 -3 c -0.5 1 -1 2.5 -0.5 4 c 0.5 2 2.5 3.5 5 3 c 2 -0.5 3 -2.5 2.5 -4.5 c -0.5 -1.5 -2 -2.5 -3 -2.5 c 0 0 1 -0.5 1.5 -1 c 0.5 -0.5 0.5 -1.5 0.5 -1.5 c 0 0 -1 0 -2 -1.5 Z";
 
-        // badge de tempo
         String timeBadgeSvg = "";
         if (timeCoded != null && !timeCoded.isEmpty()) {
-            timeBadgeSvg = String.format("""
-                    <g transform="translate(%d, %d)">
-                        <rect x="-50" y="0" width="100" height="22" rx="11" fill="#%s" fill-opacity="0.15"/>
-                        <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#%s">%s</text>
-                    </g>
-                    """, col2X, height - 35, timeBadgeColor, timeBadgeColor, timeCoded);
+            timeBadgeSvg = String.format(
+                    """
+                            <g transform="translate(%d, %d)">
+                                <rect x="-50" y="0" width="100" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
+                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
+                            </g>
+                            """,
+                    col2X, height - 35, timeCoded);
         }
+
+        String commonCss = getCommonStyles(colors);
 
         return String.format(java.util.Locale.US,
                 """
                         <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <style>
-                                .stat-val { font: 700 30px 'Segoe UI', Ubuntu, Sans-Serif; }
-                                .stat-lbl { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; }
+                                %s
+                                .big-stat { font: 700 30px 'Segoe UI', Ubuntu, Sans-Serif; }
                                 .stat-dte { font: 400 12px 'Segoe UI', Ubuntu, Sans-Serif; }
 
-                                .fade-in { opacity: 0; animation: fadeIn 0.8s ease-in-out forwards; }
+                                .fire-anim { animation: firePulse 3s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+                                @keyframes firePulse { 0%% { opacity: 0.7; transform: scale(1); } 50%% { opacity: 1; transform: scale(1.2); } 100%% { opacity: 0.7; transform: scale(1); } }
 
-                                .fire-anim {
-                                    animation: firePulse 3s ease-in-out infinite;
-                                    transform-origin: center;
-                                    transform-box: fill-box;
-                                }
-
-                                @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-                                @keyframes firePulse {
-                                    0%% { opacity: 0.7; transform: scale(1); }
-                                    50%% { opacity: 1; transform: scale(1.2); }
-                                    100%% { opacity: 0.7; transform: scale(1); }
-                                }
-
-                                .progress-ring {
-                                    stroke-dasharray: %f;
-                                    stroke-dashoffset: %f;
-                                    transition: stroke-dashoffset 1s ease-in-out;
-                                    transform: rotate(-90deg);
-                                    transform-origin: %dpx %dpx;
-                                }
+                                .progress-ring { stroke-dasharray: %f; stroke-dashoffset: %f; transition: stroke-dashoffset 1s ease-in-out; transform: rotate(-90deg); transform-origin: %dpx %dpx; }
                             </style>
 
-                            <!-- Fundo -->
-                            <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+                            <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
                             <!-- ESQUERDA -->
-                            <g class="fade-in" style="animation-delay: 0.1s">
-                                <text x="%d" y="82" text-anchor="middle" class="stat-val" fill="#%s">%s</text>
-                                <text x="%d" y="115" text-anchor="middle" class="stat-lbl" fill="#%s">Commits</text>
+                            <g class="fade-in d-1">
+                                <text x="%d" y="82" text-anchor="middle" class="big-stat" fill="#%s">%s</text>
+                                <text x="%d" y="115" text-anchor="middle" class="stat-label" fill="#%s">Commits</text>
                                 <text x="%d" y="135" text-anchor="middle" class="stat-dte" fill="#%s" opacity="0.8">Current Year</text>
                             </g>
 
-                            <!-- DIVISOR -->
                             <line x1="150" y1="40" x2="150" y2="165" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
 
                             <!-- MEIO -->
-                            <g class="fade-in" style="animation-delay: 0.2s">
-                                <!-- Anéis -->
+                            <g class="fade-in d-2">
                                 <circle cx="%d" cy="%d" r="%d" fill="none" stroke="#%s" stroke-width="4" stroke-opacity="0.2" />
                                 <circle cx="%d" cy="%d" r="%d" fill="none" stroke="#%s" stroke-width="4" stroke-linecap="round" class="progress-ring"/>
 
-                                <!-- Número -->
-                                <text x="%d" y="%d" text-anchor="middle" class="stat-val" fill="#%s">%d</text>
+                                <text x="%d" y="%d" text-anchor="middle" class="big-stat" fill="#%s">%d</text>
 
-                                <!-- Fogo -->
                                 <g transform="translate(%d, %d)">
                                     <circle cx="0" cy="0" r="14" fill="#%s" />
                                     <g transform="translate(-12, -13) scale(1.5)">
@@ -483,31 +432,28 @@ public class SvgService {
                                     </g>
                                 </g>
 
-                                <!-- Labels -->
-                                <text x="%d" y="%d" text-anchor="middle" class="stat-lbl" fill="#%s">Current Streak</text>
+                                <text x="%d" y="%d" text-anchor="middle" class="stat-label" fill="#%s">Current Streak</text>
                                 <text x="%d" y="%d" text-anchor="middle" class="stat-dte" fill="#%s" opacity="0.8">%s</text>
                             </g>
 
-                            <!-- DIVISOR -->
                             <line x1="300" y1="40" x2="300" y2="165" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
 
                             <!-- DIREITA -->
-                            <g class="fade-in" style="animation-delay: 0.3s">
-                                <text x="%d" y="82" text-anchor="middle" class="stat-val" fill="#%s">%d</text>
-                                <text x="%d" y="115" text-anchor="middle" class="stat-lbl" fill="#%s">Longest Streak</text>
+                            <g class="fade-in d-3">
+                                <text x="%d" y="82" text-anchor="middle" class="big-stat" fill="#%s">%d</text>
+                                <text x="%d" y="115" text-anchor="middle" class="stat-label" fill="#%s">Longest Streak</text>
                                 <text x="%d" y="135" text-anchor="middle" class="stat-dte" fill="#%s" opacity="0.8">%s</text>
                             </g>
 
-                            <!-- INDICADOR DE TEMPO -->
-                            <g class="fade-in" style="animation-delay: 0.4s">
+                            <g class="fade-in d-4">
                                 %s
                             </g>
-
                         </svg>
                         """,
                 width, height, width, height,
+                commonCss,
                 circumference, strokeDashOffset, col2X, centerY,
-                width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                 col1X, sideNumsColor, kFormatter(stats.currentYearCommits()),
                 col1X, sideLabelsColor,
                 col1X, datesColor,
@@ -539,52 +485,29 @@ public class SvgService {
 
         int width = 800;
         int height = 215;
-
-        // --- LAYOUT ---
         double radius = 50;
         double strokeWidth = 22;
         double centerY = (height / 2.0) + 10;
-
         double halfWidth = width / 2.0;
-
         double leftTitleX = halfWidth / 2.0;
         double rightTitleX = halfWidth + (halfWidth / 2.0);
-
         double donutOffset = 110;
-
         double leftDonutX = donutOffset;
         double leftLegendX = 220;
-
         double rightDonutX = halfWidth + donutOffset;
         double rightLegendX = halfWidth + 190;
 
-        // --- FILTROS ---
+        // Filtros
         var ignoredGh = java.util.Set.of("Jupyter Notebook", "CSS", "HTML", "SCSS", "Makefile");
         var ignoredWaka = java.util.Set.of("JSON", "Bash", "YAML", "XML", "Text", "Other", "INI", "Git Config", "TOML");
 
-        // CSS
-        String styles = """
-                    .donut-segment { opacity: 0; animation: fadeIn 0.8s ease-out forwards; }
-                    .stat-txt { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                    .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
-                    .center-txt { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                    .center-lbl { font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.8; }
-                    .title { font: 700 16px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-                """.formatted(textColor, textColor, titleColor, textColor, titleColor);
-
-        // ESQUERDA: GITHUB
-
+        // GitHub
         var filteredGh = ghLangs.stream()
                 .filter(l -> !ignoredGh.contains(l.name()))
                 .sorted((a, b) -> Long.compare(b.size(), a.size()))
-                .limit(6)
-                .toList();
-
-        long totalSizeGh = filteredGh.stream().mapToLong(com.n33miaz.stats.service.GithubService.LanguageStat::size)
-                .sum();
-        if (totalSizeGh == 0)
-            totalSizeGh = 1;
+                .limit(6).toList();
+        long totalSizeGh = Math.max(
+                filteredGh.stream().mapToLong(com.n33miaz.stats.service.GithubService.LanguageStat::size).sum(), 1);
 
         StringBuilder ghDonutSvg = new StringBuilder();
         StringBuilder ghLegendSvg = new StringBuilder();
@@ -595,7 +518,6 @@ public class SvgService {
         for (var lang : filteredGh) {
             double percent = (lang.size() * 100.0) / totalSizeGh;
             double segmentAngle = (percent / 100.0) * 360.0;
-
             if (segmentAngle > 0) {
                 String path = describeArc(leftDonutX, centerY, radius, startAngleGh, startAngleGh + segmentAngle);
                 ghDonutSvg.append(String.format(java.util.Locale.US,
@@ -604,60 +526,37 @@ public class SvgService {
                 startAngleGh += segmentAngle;
                 delayGh += 100;
             }
-
             ghLegendSvg.append(String.format(java.util.Locale.US, """
                         <g transform="translate(%.1f, %d)">
                             <rect width="10" height="10" rx="3" fill="%s" />
-                            <text x="18" y="9" class="stat-txt">%s</text>
-                            <text x="130" y="9" class="stat-sub" text-anchor="end">%.1f%%</text>
+                            <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
+                            <text x="130" y="9" class="desc" text-anchor="end" style="font-size: 11px">%.1f%%</text>
                         </g>
                     """, leftLegendX, legendY_Gh, lang.color(), truncate(lang.name(), 12), percent));
             legendY_Gh += 22;
         }
 
-        // DIREITA: WAKATIME
-
-        StringBuilder wakaDonutSvg = new StringBuilder();
-        StringBuilder wakaLegendSvg = new StringBuilder();
-
+        // WakaTime
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka = new ArrayList<>();
-
         if (wakaData != null && wakaData.languages() != null) {
             java.util.Map<String, com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> mergedMap = new java.util.HashMap<>();
-
             for (var item : wakaData.languages()) {
                 if (ignoredWaka.contains(item.name()))
                     continue;
-
                 String name = "Java Properties".equals(item.name()) ? "Java" : item.name();
-
-                mergedMap.compute(name, (k, v) -> {
-                    if (v == null) {
-                        if (!name.equals(item.name())) {
-                            return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(name, item.percent(),
-                                    item.text());
-                        }
-                        return item;
-                    } else {
-                        return new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
-                                name,
-                                v.percent() + item.percent(),
-                                v.text());
-                    }
-                });
+                mergedMap.compute(name,
+                        (k, v) -> (v == null) ? item
+                                : new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(name,
+                                        v.percent() + item.percent(), v.text()));
             }
-
-            filteredWaka = mergedMap.values().stream()
-                    .sorted((a, b) -> Double.compare(b.percent(), a.percent()))
-                    .limit(6)
-                    .toList();
+            filteredWaka = mergedMap.values().stream().sorted((a, b) -> Double.compare(b.percent(), a.percent()))
+                    .limit(6).toList();
         }
+        double totalPercentWaka = Math.max(
+                filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
-        double totalPercentWaka = filteredWaka.stream()
-                .mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum();
-        if (totalPercentWaka == 0)
-            totalPercentWaka = 1;
-
+        StringBuilder wakaDonutSvg = new StringBuilder();
+        StringBuilder wakaLegendSvg = new StringBuilder();
         double startAngleWaka = 0;
         int delayWaka = 0;
         int legendY_Waka = (int) (centerY - ((filteredWaka.size() * 22) / 2)) + 5;
@@ -666,7 +565,6 @@ public class SvgService {
             double normalizedPercent = (item.percent() / totalPercentWaka) * 100.0;
             double segmentAngle = (normalizedPercent / 100.0) * 360.0;
             String color = "#" + getLangColor(item.name());
-
             if (segmentAngle > 0) {
                 String path = describeArc(rightDonutX, centerY, radius, startAngleWaka, startAngleWaka + segmentAngle);
                 wakaDonutSvg.append(String.format(java.util.Locale.US,
@@ -675,62 +573,64 @@ public class SvgService {
                 startAngleWaka += segmentAngle;
                 delayWaka += 100;
             }
-
             wakaLegendSvg.append(String.format(java.util.Locale.US, """
                         <g transform="translate(%.1f, %d)">
                             <rect width="10" height="10" rx="3" fill="%s" />
-                            <text x="18" y="9" class="stat-txt">%s</text>
-                            <text x="160" y="9" class="stat-sub" text-anchor="end">%s</text>
+                            <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
+                            <text x="160" y="9" class="desc" text-anchor="end" style="font-size: 11px">%s</text>
                         </g>
                     """, rightLegendX, legendY_Waka, color, truncate(item.name(), 12), item.text()));
             legendY_Waka += 22;
         }
-
         if (filteredWaka.isEmpty()) {
-            wakaLegendSvg.append(
-                    String.format("<text x='%.1f' y='%.1f' text-anchor='middle' class='stat-sub'>No Data</text>",
+            wakaLegendSvg
+                    .append(String.format("<text x='%.1f' y='%.1f' text-anchor='middle' class='desc'>No Data</text>",
                             rightLegendX + 50, centerY));
         }
+
+        String commonCss = getCommonStyles(colors);
 
         return String.format(java.util.Locale.US,
                 """
                         <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <style>
                                 %s
+                                .donut-segment { opacity: 0; animation: fadeIn 0.8s ease-out forwards; }
+                                .center-txt { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .center-lbl { font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.8; }
+                                @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
                             </style>
 
-                            <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+                            <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
-                            <!-- Títulos -->
-                            <text x="%.1f" y="30" text-anchor="middle" class="title">Most Used</text>
-                            <text x="%.1f" y="30" text-anchor="middle" class="title">Weekly Focus</text>
+                            <g class="fade-in d-1">
+                                <text x="%.1f" y="30" text-anchor="middle" class="header" style="font-size: 16px">Most Used</text>
+                                <text x="%.1f" y="30" text-anchor="middle" class="header" style="font-size: 16px">Weekly Focus</text>
+                            </g>
 
-                            <!-- Divisor -->
                             <line x1="%.1f" y1="45" x2="%.1f" y2="%d" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
 
                             <!-- ESQUERDA -->
-                            <g>
-                                %s <!-- gráfico -->
+                            <g class="fade-in d-2">
+                                %s
                                 <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" class="center-txt">%d</text>
                                 <text x="%.1f" y="%.1f" text-anchor="middle" class="center-lbl">Langs</text>
-                                %s <!-- legenda -->
+                                %s
                             </g>
 
                             <!-- DIREITA -->
-                            <g>
-                                %s <!-- gráfico -->
+                            <g class="fade-in d-3">
+                                %s
                                 <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="middle" class="center-txt">%d</text>
                                 <text x="%.1f" y="%.1f" text-anchor="middle" class="center-lbl">Langs</text>
-                                %s <!-- legenda -->
+                                %s
                             </g>
-
                         </svg>
                         """,
                 width, height, width, height,
-                styles,
-                width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                leftTitleX,
-                rightTitleX,
+                commonCss, titleColor, textColor,
+                height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                leftTitleX, rightTitleX,
                 halfWidth, halfWidth, height - 25, textColor,
                 ghDonutSvg.toString(),
                 leftDonutX, centerY - 5, filteredGh.size(),
@@ -750,69 +650,56 @@ public class SvgService {
             boolean hideBorder,
             String username) {
 
-        // cores
+        // Cores e Estilos Comuns
+        String commonCss = getCommonStyles(colors);
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
         String wakaColor = "39d353";
 
-        // dados
+        // Dados
         List<DailyStat> stats = mergeData(githubData, wakaData, 7);
+        int maxCommits = Math.max(stats.stream().mapToInt(DailyStat::commits).max().orElse(5), 5);
+        double maxSeconds = Math.max(stats.stream().mapToDouble(DailyStat::seconds).max().orElse(3600.0), 3600.0);
 
-        int maxCommits = stats.stream().mapToInt(DailyStat::commits).max().orElse(5);
-        maxCommits = Math.max(maxCommits, 5);
-        double maxSeconds = stats.stream().mapToDouble(DailyStat::seconds).max().orElse(3600.0);
-        maxSeconds = Math.max(maxSeconds, 3600.0);
-
-        // layout
+        // Layout
         int width = 800;
         int height = 300;
-        int padTop = 60;
-        int padBottom = 50;
-        int padLeft = 60;
-        int padRight = 60;
-
+        int padTop = 60, padBottom = 50, padLeft = 60, padRight = 60;
         int graphHeight = height - padTop - padBottom;
         int graphWidth = width - padLeft - padRight;
         double stepX = (double) graphWidth / (stats.size() - 1);
 
-        // grid
+        // Grid e Labels
         StringBuilder gridSvg = new StringBuilder();
         StringBuilder labelsSvg = new StringBuilder();
-
         int steps = 4;
         for (int i = 0; i <= steps; i++) {
             double ratio = (double) i / steps;
             int y = padTop + graphHeight - (int) (graphHeight * ratio);
-
-            // grid horizontal
-            gridSvg.append(String.format(java.util.Locale.US,
-                    "<line x1='%d' y1='%d' x2='%d' y2='%d' class='grid' />",
+            gridSvg.append(String.format(java.util.Locale.US, "<line x1='%d' y1='%d' x2='%d' y2='%d' class='grid' />",
                     padLeft, y, width - padRight, y));
-
-            // labels
-            int valCommit = (int) (maxCommits * ratio);
-            String valTime = formatDurationShort((long) (maxSeconds * ratio));
-
             labelsSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%d' y='%d' text-anchor='end' class='axis-text'>%d</text>",
-                    padLeft - 10, y + 4, valCommit));
-
+                    "<text x='%d' y='%d' text-anchor='end' class='axis-text'>%d</text>", padLeft - 10, y + 4,
+                    (int) (maxCommits * ratio)));
             labelsSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>",
-                    width - padRight + 10, y + 4, valTime));
+                    "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10, y + 4,
+                    formatDurationShort((long) (maxSeconds * ratio))));
         }
 
-        // pontos e tooltips
+        // Pontos e Tooltips
         List<Point> commitPoints = new ArrayList<>();
         List<Point> wakaPoints = new ArrayList<>();
         StringBuilder xAxisSvg = new StringBuilder();
         StringBuilder pointsAndTooltipsSvg = new StringBuilder();
 
+        // Configuração da Animação
+        double totalAnimationDuration = 5;
+        double delayOffset = 0.2;
+
         for (int i = 0; i < stats.size(); i++) {
             DailyStat stat = stats.get(i);
-
             double x = padLeft + (i * stepX);
             double yCommits = padTop + graphHeight - ((double) stat.commits / maxCommits * graphHeight);
             double yWaka = padTop + graphHeight - (stat.seconds / maxSeconds * graphHeight);
@@ -820,117 +707,93 @@ public class SvgService {
             commitPoints.add(new Point(x, yCommits));
             wakaPoints.add(new Point(x, yWaka));
 
-            // grid vertical
+            // Grid Vertical
             if (i > 0 && i < stats.size() - 1) {
                 gridSvg.append(String.format(java.util.Locale.US,
-                        "<line x1='%.2f' y1='%d' x2='%.2f' y2='%d' class='grid' />",
-                        x, padTop, x, height - padBottom));
+                        "<line x1='%.2f' y1='%d' x2='%.2f' y2='%d' class='grid' />", x, padTop, x, height - padBottom));
             }
-
-            // Datas
+            // Eixo X
             String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
             xAxisSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>",
-                    x, height - 15, textAnchor, formatDateDDMM(stat.date)));
+                    "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15, textAnchor,
+                    formatDateDDMM(stat.date)));
 
-            // colisão/sobreposição
-            double dist = Math.abs(yCommits - yWaka);
-            boolean overlap = dist < 12;
-            boolean hasWaka = stat.seconds > 0;
+            // Delay progressivo
+            double pointDelay = delayOffset + ((double) i / (stats.size() - 1)) * totalAnimationDuration;
+
+            // Geração dos Pontos
             String dateFormatted = formatDateDDMM(stat.date);
-
             String timeTooltip = formatDurationFull((long) stat.seconds);
-
-            String tooltipAnchor = "middle";
-            if (i == 0)
-                tooltipAnchor = "start";
-            if (i == stats.size() - 1)
-                tooltipAnchor = "end";
+            String tooltipAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
+            boolean overlap = Math.abs(yCommits - yWaka) < 12;
+            boolean hasWaka = stat.seconds > 0;
 
             if (overlap && hasWaka) {
-                // pontos fundidos
-                pointsAndTooltipsSvg.append(generateInteractivePoint(
-                        x, yCommits,
-                        "ffffff", bgColor,
-                        titleColor, wakaColor,
-                        stat.commits, timeTooltip, dateFormatted,
-                        tooltipAnchor, true, i));
+                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
+                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay));
             } else {
-                // pontos separados
                 if (hasWaka) {
-                    pointsAndTooltipsSvg.append(generateInteractivePoint(
-                            x, yWaka,
-                            wakaColor, bgColor,
-                            null, wakaColor,
-                            -1, timeTooltip, dateFormatted,
-                            tooltipAnchor, false, i));
+                    pointsAndTooltipsSvg.append(generateInteractivePoint(x, yWaka, wakaColor, bgColor, null, wakaColor,
+                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay));
                 }
-                pointsAndTooltipsSvg.append(generateInteractivePoint(
-                        x, yCommits,
-                        titleColor, bgColor,
-                        titleColor, null,
-                        stat.commits, null, dateFormatted,
-                        tooltipAnchor, false, i));
+                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, titleColor, bgColor, titleColor, null,
+                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay));
             }
         }
 
-        // paths suaves
         String commitsLinePath = buildSmoothPath(commitPoints, false, 0, 0, 0);
         String commitsAreaPath = buildSmoothPath(commitPoints, true, height - padBottom, padLeft, width - padRight);
         String wakaLinePath = buildSmoothPath(wakaPoints, false, 0, 0, 0);
 
-        // montagem
         return String.format(java.util.Locale.US,
                 """
                         <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <style>
-                                .title { font: 700 20px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                %s
                                 .axis-text { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
                                 .legend { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; }
-
                                 .grid { stroke: #%s; stroke-width: 1; stroke-opacity: 0.3; stroke-dasharray: 2px; }
 
-                                .line-path { stroke-dasharray: 5000; stroke-dashoffset: 5000; animation: dash 3.5s ease-in-out forwards; }
-                                .area-path { opacity: 0; animation: fadeIn 1.5s ease-out forwards 0.5s; }
-
-                                .point-anim { opacity: 0; transform-origin: center; animation: blink 0.8s ease-in-out forwards; }
+                                /* Animações */
+                                .line-path { stroke-dasharray: 5000; stroke-dashoffset: 5000; animation: dash %.1fs linear forwards; animation-delay: 0.2s; }
+                                .area-path { opacity: 0; animation: fadeInArea 1.5s ease-out forwards 0.5s; }
+                                .point-anim { opacity: 0; transform-origin: center; transform-box: fill-box; animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
 
                                 @keyframes dash { to { stroke-dashoffset: 0; } }
-                                @keyframes fadeIn { to { opacity: 1; } }
-                                @keyframes blink { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: scale(1); } }
+                                @keyframes fadeInArea { to { opacity: 1; } }
+                                @keyframes popIn { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: scale(1); } }
 
-                                /* TOOLTIP */
+                                /* Tooltip */
                                 .point-group { cursor: pointer; }
                                 .tooltip-container { opacity: 0; transition: opacity 0.2s ease-in-out; pointer-events: none; }
                                 .point-group:hover .tooltip-container { opacity: 1; }
                                 .point-group:hover .visible-point { stroke-width: 4px; filter: drop-shadow(0 0 5px rgba(0,0,0,0.5)); }
-
                                 .tooltip-box { fill: #0d1117; stroke: #30363d; stroke-width: 1px; rx: 4; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
                                 .tooltip-header { font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
                                 .tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #8b949e; }
                             </style>
 
-                            <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+                            <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
-                            <!-- Header -->
+                            <!-- EMPILHAMENTO -->
                             <g transform="translate(%d, 40)">
-                                <text x="0" y="0" class="title">Weekly Activity</text>
+                                <text x="0" y="0" class="header fade-in d-1">Weekly Activity</text>
                             </g>
 
-                            <!-- Legenda -->
+                            <!-- LEGENDA -->
                             <g transform="translate(%d, 40)">
-                                <rect x="-55" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>
-                                <rect x="80" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                <text x="95" y="1" class="legend" fill="#%s">Coding Time</text>
+                                <g class="fade-in d-1">
+                                    <rect x="-55" y="-8" width="10" height="10" rx="2" fill="#%s" />
+                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>
+                                    <rect x="80" y="-8" width="10" height="10" rx="2" fill="#%s" />
+                                    <text x="95" y="1" class="legend" fill="#%s">Coding Time</text>
+                                </g>
                             </g>
 
-                            <!-- Eixos e Grids -->
-                            %s
-                            %s
-                            %s
+                            <g class="fade-in d-2">
+                                %s %s %s
+                            </g>
 
-                            <!-- Gráficos -->
                             <defs>
                                 <linearGradient id="gradCommits" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%%" stop-color="#%s" stop-opacity="0.2"/>
@@ -939,31 +802,28 @@ public class SvgService {
                             </defs>
 
                             <path d="%s" fill="url(#gradCommits)" class="area-path" />
-                            <path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path" style="animation-delay: 0.2s"/>
+                            <path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
                             <path d="%s" fill="none" stroke="#%s" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
 
-                            <!-- Pontos com Tooltip -->
                             %s
                         </svg>
                         """,
                 width, height, width, height,
-                titleColor, textColor, titleColor,
-                width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                padLeft,
-                width - padRight - 170,
-                titleColor, textColor,
-                wakaColor, textColor,
-                gridSvg.toString(), labelsSvg.toString(), xAxisSvg.toString(),
+                commonCss, textColor, titleColor,
+                totalAnimationDuration,
+                height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                padLeft, width - padRight - 170,
+                titleColor, textColor, wakaColor, textColor,
+                gridSvg, labelsSvg, xAxisSvg,
                 titleColor, titleColor,
-                commitsAreaPath,
-                wakaLinePath, wakaColor,
-                commitsLinePath, titleColor,
-                pointsAndTooltipsSvg.toString());
+                commitsAreaPath, wakaLinePath, wakaColor, commitsLinePath, titleColor,
+                pointsAndTooltipsSvg);
     }
 
     // --- DASHBOARD DE MÚSICA ---
     public String generateMusicDashboard(MusicDashboardData data, java.util.Map<String, String> colors,
             boolean hideBorder, String periodText) {
+
         String titleColor = colors.getOrDefault("title_color", "2f80ed");
         String textColor = colors.getOrDefault("text_color", "434d58");
         String iconColor = colors.getOrDefault("icon_color", "1DB954");
@@ -974,13 +834,11 @@ public class SvgService {
         int dividerX = 340;
         int col1X = dividerX + 30;
         int col2X = dividerX + 250;
-
         int leftCenter = dividerX / 2;
         int imgSize = 110;
         int imgX = 25;
         int imgY = 50;
         int textX = imgX + imgSize + 15;
-
         int bottomY = 180;
 
         String coverImage = data.currentTrack().imageBase64().isEmpty()
@@ -990,102 +848,88 @@ public class SvgService {
                         imgX, imgY, imgSize, imgSize, data.currentTrack().imageBase64());
 
         String statusText = data.currentTrack().isPlaying() ? "NOW PLAYING" : "LAST PLAYED";
-
-        // Equalizador
         String equalizer = data.currentTrack().isPlaying() ? renderEqualizer(iconColor, textX + 10, 35) : "";
 
-        // Plays
-        String playsBadge = data.currentTrack().userPlayCount() > 0
-                ? String.format(
-                        """
-                                  <g transform="translate(%d, %d)">
-                                      <rect x="-50" y="0" width="100" height="20" rx="10" fill="#%s" fill-opacity="0.15"/>
-                                      <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="bold" fill="#%s">%d plays</text>
-                                  </g>
-                                """,
-                        leftCenter, bottomY, badgeColor, badgeColor, data.currentTrack().userPlayCount())
-                : "";
+        // Badge de Plays
+        String playsBadge = "";
+        if (data.currentTrack().userPlayCount() > 0) {
+            playsBadge = String.format(java.util.Locale.US,
+                    """
+                              <g transform="translate(%d, %d)">
+                                  <rect x="-40" y="0" width="80" height="20" rx="10" fill="#%s" fill-opacity="0.15"/>
+                                  <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="bold" fill="#%s">%d plays</text>
+                              </g>
+                            """,
+                    leftCenter, bottomY, badgeColor, badgeColor, data.currentTrack().userPlayCount());
+        }
 
-        // Listas
         String artistsList = renderList(data.topArtists(), col1X, 50, true, textColor, iconColor, false);
         String albumsList = renderList(data.topAlbums(), col2X, 50, false, textColor, iconColor, true);
 
-        // Período
         int rightCenter = dividerX + (800 - dividerX) / 2;
-        String periodBadge = String.format("""
+        String periodBadge = String.format(java.util.Locale.US, """
                     <g transform="translate(%d, %d)">
                         <rect x="-40" y="0" width="80" height="20" rx="10" fill="#%s" fill-opacity="0.15"/>
                         <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="600" fill="#%s">%s</text>
                     </g>
                 """, rightCenter, bottomY, badgeColor, badgeColor, periodText);
 
+        String commonCss = getCommonStyles(colors);
+
+        String trackName = capitalizeTitle(data.currentTrack().name());
+
         return """
-                    <svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <style>
-                            .header { font: 700 10px 'Segoe UI', Ubuntu, Sans-Serif; letter-spacing: 1.5px; fill: #%s; opacity: 0.8; }
-                            .title { font: 700 19px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                            .subtitle { font: 400 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.9; }
-                            .stat-title { font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                            .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
-                            .section-header { font: 700 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; text-transform: uppercase; letter-spacing: 1px; }
-
-                            .fade-in { animation: fadeIn 0.8s ease-in-out forwards; opacity: 0; }
-                            @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-
-                            .album-art { filter: drop-shadow(0px 8px 16px rgba(0,0,0,0.3)); }
-                        </style>
-
-                        <rect x="0.5" y="0.5" rx="10" height="99%%" width="799" fill="#%s" stroke="#%s" stroke-opacity="%s" />
-
-                        <defs>
-                            <clipPath id="clip-main"><rect x="%d" y="%d" width="%d" height="%d" rx="6" /></clipPath>
-                            <clipPath id="clip-circle"><circle cx="16" cy="16" r="16" /></clipPath>
-                            <clipPath id="clip-square"><rect x="0" y="0" width="32" height="32" rx="4" /></clipPath>
-                        </defs>
-
-                        <!-- ESQUERDA -->
-                        <g class="fade-in" style="animation-delay: 0.1s">
-                            <!-- Status -->
-                            <text x="%d" y="30" text-anchor="middle" class="section-header">%s</text>
-
-                            <!-- Imagem -->
-                            %s
-
-                            <!-- Track Info -->
-                            <text x="%d" y="90" text-anchor="start" class="title">%s</text>
-                            <text x="%d" y="115" text-anchor="start" class="subtitle">%s</text>
-
-                            %s <!-- Equalizer -->
-                            %s <!-- Plays -->
-                        </g>
-
-                        <!-- DIVISOR -->
-                        <line x1="%d" y1="30" x2="%d" y2="%d" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
-
-                        <!-- DIREITA -->
-                        <g class="fade-in" style="animation-delay: 0.3s">
-                            <text x="%d" y="30" text-anchor="middle" class="section-header">Top Artists</text>
-                            %s
-                        </g>
-
-                        <g class="fade-in" style="animation-delay: 0.5s">
-                            <text x="%d" y="30" text-anchor="middle" class="section-header">Top Albums</text>
-                            %s
-                        </g>
-
-                        <!-- Período -->
+                <svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <style>
                         %s
+                        .section-header { font: 700 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; text-transform: uppercase; letter-spacing: 1px; }
+                        .track-title { font: 700 19px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                        .track-artist { font: 400 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.9; }
+                        .stat-title { font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                        .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
+                        .album-art { filter: drop-shadow(0px 8px 16px rgba(0,0,0,0.3)); }
+                    </style>
 
-                    </svg>
+                    <rect x="0.5" y="0.5" rx="10" height="214" width="799" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+
+                    <defs>
+                        <clipPath id="clip-main"><rect x="%d" y="%d" width="%d" height="%d" rx="6" /></clipPath>
+                        <clipPath id="clip-circle"><circle cx="16" cy="16" r="16" /></clipPath>
+                        <clipPath id="clip-square"><rect x="0" y="0" width="32" height="32" rx="4" /></clipPath>
+                    </defs>
+
+                    <!-- ESQUERDA -->
+                    <g class="fade-in d-1">
+                        <text x="%d" y="30" text-anchor="middle" class="section-header">%s</text>
+                        %s
+                        <text x="%d" y="90" text-anchor="start" class="track-title">%s</text>
+                        <text x="%d" y="115" text-anchor="start" class="track-artist">%s</text>
+                        %s %s
+                    </g>
+
+                    <line x1="%d" y1="30" x2="%d" y2="%d" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
+
+                    <!-- DIREITA -->
+                    <g class="fade-in d-2">
+                        <text x="%d" y="30" text-anchor="middle" class="section-header">Top Artists</text>
+                        %s
+                    </g>
+
+                    <g class="fade-in d-3">
+                        <text x="%d" y="30" text-anchor="middle" class="section-header">Top Albums</text>
+                        %s
+                    </g>
+
+                    %s
+                </svg>
                 """
                 .formatted(
-                        titleColor, titleColor, textColor,
-                        titleColor, textColor, textColor,
+                        commonCss, titleColor, titleColor, textColor, textColor, textColor,
                         bgColor, borderColor, hideBorder ? "0" : "1",
                         imgX, imgY, imgSize, imgSize,
                         leftCenter, statusText,
                         coverImage,
-                        textX, escapeHtml(truncate(data.currentTrack().name(), 15)),
+                        textX, escapeHtml(truncate(trackName, 16)),
                         textX, escapeHtml(truncate(data.currentTrack().artist(), 25)),
                         equalizer, playsBadge,
                         dividerX, dividerX, bottomY, textColor,
@@ -1099,7 +943,6 @@ public class SvgService {
         double startRad = Math.toRadians(startAngle);
         double endRad = Math.toRadians(endAngle);
 
-        // Ajuste para começar do topo (rotação -90deg, pois 0 é na direita no SVG)
         startRad -= Math.PI / 2;
         endRad -= Math.PI / 2;
 
@@ -1108,24 +951,16 @@ public class SvgService {
         double endX = x + Math.cos(endRad) * radius;
         double endY = y + Math.sin(endRad) * radius;
 
-        // Flag para arco maior que 180 graus (necessário para o SVG desenhar o caminho
-        // longo)
         int largeArc = (endAngle - startAngle) > 180 ? 1 : 0;
 
-        // Formata usando Locale.US para garantir ponto em vez de vírgula nos decimais
         return String.format(java.util.Locale.US, "M %.2f %.2f A %.2f %.2f 0 %d 1 %.2f %.2f",
                 startX, startY, radius, radius, largeArc, endX, endY);
     }
 
-    /**
-     * Retorna a cor hexadecimal da linguagem.
-     * Idealmente, isso leria um arquivo JSON grande, mas aqui temos um mapa básico.
-     */
     private String getLangColor(String lang) {
         if (lang == null)
             return "858585";
 
-        // Mapa rápido de cores comuns
         java.util.Map<String, String> colors = new java.util.HashMap<>();
         colors.put("Java", "b07219");
         colors.put("TypeScript", "3178c6");
@@ -1147,7 +982,6 @@ public class SvgService {
         colors.put("Dart", "00B4AB");
         colors.put("Shell", "89e051");
 
-        // Retorna a cor mapeada ou um cinza padrão se não encontrar
         return colors.getOrDefault(lang, "858585");
     }
 
@@ -1266,74 +1100,57 @@ public class SvgService {
             String pointColor, String strokeColor,
             String commitTextColor, String wakaTextColor,
             int commits, String time, String date,
-            String anchor, boolean isMerged, int index) {
+            String anchor, boolean isMerged, double delaySeconds) {
 
         StringBuilder tooltipContent = new StringBuilder();
-
         int currentY = 18;
 
-        // cabeçalho (Data)
-        tooltipContent.append(String.format(
-                "<text x='0' y='%d' text-anchor='middle' class='tooltip-header' font-weight='bold'>%s</text>",
-                currentY, date));
-
+        // Cabeçalho
+        tooltipContent.append(String.format(java.util.Locale.US,
+                "<text x='0' y='%d' text-anchor='middle' class='tooltip-header' font-weight='bold'>%s</text>", currentY,
+                date));
         currentY += 20;
-
-        // linha de commits
         if (commits >= 0) {
-            tooltipContent.append(String.format(
+            tooltipContent.append(String.format(java.util.Locale.US,
                     "<text x='0' y='%d' text-anchor='middle' class='tooltip-text' fill='#%s'>Commits: %d</text>",
                     currentY, commitTextColor != null ? commitTextColor : "c9d1d9", commits));
             currentY += 16;
         }
-
-        // linha de tempo
         if (time != null) {
-            tooltipContent.append(String.format(
-                    "<text x='0' y='%d' text-anchor='middle' class='tooltip-text' fill='#%s'>Time: %s</text>",
-                    currentY, wakaTextColor != null ? wakaTextColor : "c9d1d9", time));
+            tooltipContent.append(String.format(java.util.Locale.US,
+                    "<text x='0' y='%d' text-anchor='middle' class='tooltip-text' fill='#%s'>Time: %s</text>", currentY,
+                    wakaTextColor != null ? wakaTextColor : "c9d1d9", time));
             currentY += 16;
         }
 
-        // --- CÁLCULOS ---
+        // Cálculos
         int boxWidth = 125;
         int boxHeight = currentY - 6;
         int boxY = -(boxHeight + 12);
-
-        int xOffset = 0;
-        if ("start".equals(anchor))
-            xOffset = 45;
-        if ("end".equals(anchor))
-            xOffset = -45;
-
-        if (y < boxHeight + 20) {
+        int xOffset = "start".equals(anchor) ? 45 : "end".equals(anchor) ? -45 : 0;
+        if (y < boxHeight + 20)
             boxY = 20;
-        }
 
         return String.format(java.util.Locale.US,
                 """
                         <g class="point-group" transform="translate(%.2f, %.2f)">
-                            <!-- Hitbox invisível maior -->
                             <circle cx="0" cy="0" r="15" fill="transparent" />
-
-                            <!-- Ponto visível -->
                             <circle cx="0" cy="0" r="5" fill="#%s" stroke="#%s" stroke-width="2" class="visible-point point-anim" style="animation-delay: %.2fs" />
-
-                            <!-- Tooltip Container -->
                             <g class="tooltip-container" transform="translate(%d, %d)">
-                                <!-- Fundo do Modal -->
                                 <rect x="%d" y="0" width="%d" height="%d" class="tooltip-box" />
-
-                                <!-- Textos (Já posicionados com Y absoluto) -->
                                 %s
                             </g>
                         </g>
                         """,
                 x, y,
-                pointColor, strokeColor, 1.0 + (index * 0.1),
-                xOffset, boxY,
-                -boxWidth / 2, boxWidth, boxHeight,
-                tooltipContent.toString());
+                pointColor, strokeColor, delaySeconds,
+                xOffset, boxY, -boxWidth / 2, boxWidth, boxHeight, tooltipContent.toString());
+    }
+
+    private String capitalizeTitle(String text) {
+        if (text == null || text.isEmpty())
+            return "";
+        return text.substring(0, 1).toUpperCase() + text.substring(1);
     }
 
     private String renderList(List<SimpleItem> items, int x, int yStart, boolean isCircle, String titleColor,
