@@ -1,5 +1,6 @@
 package com.n33miaz.stats.controller;
 
+import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.WakaTimeService;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -34,6 +36,9 @@ public class StatsController {
 
     @Autowired
     private com.n33miaz.stats.service.LastFmService lastFmService;
+
+    @Autowired
+    private BadgeService badgeService;
 
     @GetMapping("/test")
     public ResponseEntity<String> getTestSvg(@RequestParam(defaultValue = "Hello n33miaz") String text) {
@@ -131,8 +136,7 @@ public class StatsController {
                         })
                         .switchIfEmpty(Mono.just(new com.n33miaz.stats.service.SvgService.SvgMergeItem(
                                 svgService.generateLoadingCard("Repo not found", 300, 150, colors, hide_border),
-                                repoUrl
-                )));
+                                repoUrl)));
             }
         };
 
@@ -349,6 +353,81 @@ public class StatsController {
                     return Mono.just(new ResponseEntity<>(svgService.generateTestSvg("Error: " + e.getMessage()),
                             HttpStatus.BAD_REQUEST));
                 });
+    }
+
+    @GetMapping("/badge")
+    public Mono<ResponseEntity<String>> getSingleBadge(
+            @RequestParam String icon, 
+            @RequestParam(required = false) String label,
+            @RequestParam(required = false) String bg_color,
+            @RequestParam(required = false) String border_color,
+            @RequestParam(required = false) String text_color) {
+
+        Map<String, String> colors = new HashMap<>();
+        if (bg_color != null)
+            colors.put("bg_color", bg_color);
+        if (border_color != null)
+            colors.put("border_color", border_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+
+        String finalLabel = (label != null) ? label : icon.substring(0, 1).toUpperCase() + icon.substring(1);
+
+        return badgeService.getIconBase64(icon)
+                .defaultIfEmpty("") 
+                .map(base64 -> {
+                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors);
+                    return createSvgResponse(svg, 86400); 
+                });
+    }
+
+    @GetMapping("/layout/badges")
+    public Mono<ResponseEntity<String>> getBadgesLayout(
+            @RequestParam String icons,
+            @RequestParam(required = false) String labels,
+            @RequestParam(defaultValue = "800") int width,
+            @RequestParam(defaultValue = "10") int gap,
+            @RequestParam(required = false) String bg_color,
+            @RequestParam(required = false) String border_color,
+            @RequestParam(required = false) String text_color) {
+
+        Map<String, String> colors = new HashMap<>();
+        if (bg_color != null)
+            colors.put("bg_color", bg_color);
+        if (border_color != null)
+            colors.put("border_color", border_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+
+        String[] iconList = icons.split(",");
+        String[] labelList = (labels != null) ? labels.split(",") : iconList;
+
+        List<Mono<com.n33miaz.stats.service.SvgService.BadgeItem>> monos = new ArrayList<>();
+
+        for (int i = 0; i < iconList.length; i++) {
+            String icon = iconList[i].trim();
+            String label = (i < labelList.length) ? labelList[i].trim() : icon;
+
+            if (labels == null) {
+                label = label.substring(0, 1).toUpperCase() + label.substring(1);
+            }
+
+            String finalLabel = label;
+            monos.add(badgeService.getIconBase64(icon)
+                    .map(base64 -> new com.n33miaz.stats.service.SvgService.BadgeItem(finalLabel, base64))
+                    .defaultIfEmpty(new com.n33miaz.stats.service.SvgService.BadgeItem(finalLabel, "")));
+        }
+
+        return Mono.zip(monos, results -> {
+            List<com.n33miaz.stats.service.SvgService.BadgeItem> items = new ArrayList<>();
+            for (Object o : results) {
+                items.add((com.n33miaz.stats.service.SvgService.BadgeItem) o);
+            }
+            return items;
+        }).map(items -> {
+            String svg = svgService.generateBadgesGrid(items, width, gap, colors, false);
+            return createSvgResponse(svg, 86400);
+        });
     }
 
     @GetMapping("/langs")

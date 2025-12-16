@@ -146,6 +146,153 @@ public class SvgService {
                 """, totalWidth, maxHeight, totalWidth, maxHeight, content.toString());
     }
 
+    public record BadgeItem(String label, String iconBase64) {
+    }
+
+    public String generateBadgesGrid(List<BadgeItem> badges, int maxWidth, int gap, Map<String, String> colors,
+            boolean hideBorder) {
+        String bgColor = colors.getOrDefault("bg_color", "0d1117");
+        String borderColor = colors.getOrDefault("border_color", "30363d");
+        String textColor = colors.getOrDefault("text_color", "c9d1d9");
+
+        int startX = 1;
+        int startY = 1;
+        int currentX = startX;
+        int currentY = startY;
+        int rowHeight = 45;
+
+        StringBuilder content = new StringBuilder();
+        int delay = 0;
+
+        for (BadgeItem badge : badges) {
+            boolean hasIcon = badge.iconBase64 != null && !badge.iconBase64.isEmpty();
+
+            // CÁLCULO DE LARGURA
+            int textWidth = estimateTextWidthBold(badge.label);
+            int paddingLeft = 12;
+            int paddingRight = 12;
+            int iconSpace = hasIcon ? (20 + 8) : 0; 
+
+            int badgeWidth = paddingLeft + iconSpace + textWidth + paddingRight;
+
+            if (currentX + badgeWidth > maxWidth && currentX > startX) {
+                currentX = startX;
+                currentY += rowHeight;
+            }
+
+            content.append(generateSingleBadgeGroup(currentX, currentY, badgeWidth, 35, badge, bgColor, borderColor,
+                    textColor, delay));
+
+            currentX += badgeWidth + gap;
+            delay += 100;
+        }
+
+        int totalHeight = currentY + 40;
+
+        return String.format(java.util.Locale.US,
+                """
+                        <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <style>
+                                .badge-text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .fade-in { opacity: 0; animation: fadeIn 0.5s ease-out forwards; }
+                                @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+                            </style>
+                            %s
+                        </svg>
+                        """,
+                maxWidth, totalHeight, maxWidth, totalHeight,
+                textColor,
+                content.toString());
+    }
+
+    private String generateSingleBadgeGroup(int x, int y, int w, int h, BadgeItem item, String bg, String border,
+            String text, int delay) {
+        String iconContent = "";
+        int textX = x + 12; 
+
+        if (item.iconBase64 != null && !item.iconBase64.isEmpty()) {
+            iconContent = String.format("<image x=\"%d\" y=\"%d\" width=\"20\" height=\"20\" href=\"%s\" />",
+                    x + 12, y + 7, item.iconBase64);
+            textX += 28;
+        }
+
+        int textY = y + (h / 2) + 1;
+
+        return String.format(java.util.Locale.US,
+                """
+                        <g class="fade-in" style="animation-delay: %dms">
+                            <rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="0.6" />
+                            %s
+                            <text x="%d" y="%d" dominant-baseline="middle" class="badge-text">%s</text>
+                        </g>
+                        """,
+                delay,
+                x, y, w, h, bg, border,
+                iconContent,
+                textX, textY, escapeHtml(item.label));
+    }
+
+    public String generateStandaloneBadge(String label, String iconBase64, Map<String, String> colors) {
+        String bgColor = colors.getOrDefault("bg_color", "0d1117");
+        String borderColor = colors.getOrDefault("border_color", "30363d");
+        String textColor = colors.getOrDefault("text_color", "c9d1d9");
+
+        int height = 35;
+        int textWidth = estimateTextWidthBold(label);
+        int paddingLeft = 12;
+        int paddingRight = 12;
+        boolean hasIcon = iconBase64 != null && !iconBase64.isEmpty();
+        int iconSpace = hasIcon ? (20 + 8) : 0;
+
+        int width = paddingLeft + iconSpace + textWidth + paddingRight;
+
+        int iconX = paddingLeft;
+        int iconY = 7;
+        int textX = hasIcon ? (paddingLeft + 28) : paddingLeft;
+        int textY = (height / 2) + 1;
+
+        String iconContent = "";
+        if (hasIcon) {
+            iconContent = String.format("<image x=\"%d\" y=\"%d\" width=\"20\" height=\"20\" href=\"%s\" />",
+                    iconX, iconY, iconBase64);
+        }
+
+        return String.format(java.util.Locale.US,
+                """
+                        <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <style>
+                                .badge-text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                            </style>
+                            <rect x="0.5" y="0.5" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="0.6" />
+                            %s
+                            <text x="%d" y="%d" dominant-baseline="middle" class="badge-text">%s</text>
+                        </svg>
+                        """,
+                width, height, width, height,
+                textColor,
+                width - 1, height - 1, bgColor, borderColor,
+                iconContent,
+                textX, textY, escapeHtml(label));
+    }
+
+    private int estimateTextWidthBold(String text) {
+        if (text == null)
+            return 0;
+        int width = 0;
+        for (char c : text.toCharArray()) {
+            if (Character.isUpperCase(c)) {
+                width += 9;
+            } else if (c == 'm' || c == 'w') {
+                width += 11;
+            } else if (c == 'i' || c == 'l' || c == 't' || c == ' ' || c == '.' || c == '-' || c == ',') {
+                width += 4;
+            } else {
+                width += 7;
+            }
+        }
+        return width;
+    }
+
     private static final int REPO_MAX_DESC_LINES = 2;
 
     // --- CARD DE REPOSITÓRIO (PIN) ---
