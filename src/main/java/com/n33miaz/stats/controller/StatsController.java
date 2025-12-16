@@ -16,6 +16,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -84,6 +85,65 @@ public class StatsController {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
+                });
+    }
+
+    @GetMapping("/layout/pins")
+    public Mono<ResponseEntity<String>> getCombinedPins(
+            @RequestParam String username,
+            @RequestParam String repo1,
+            @RequestParam String repo2,
+            @RequestParam String repo3,
+            @RequestParam(required = false) String custom_title1,
+            @RequestParam(required = false) String custom_title2,
+            @RequestParam(required = false) String custom_title3,
+            @RequestParam(required = false) String title_color,
+            @RequestParam(required = false) String icon_color,
+            @RequestParam(required = false) String text_color,
+            @RequestParam(required = false) String bg_color,
+            @RequestParam(required = false) String border_color,
+            @RequestParam(defaultValue = "false") boolean hide_border) {
+
+        Map<String, String> colors = new HashMap<>();
+        if (title_color != null)
+            colors.put("title_color", title_color);
+        if (icon_color != null)
+            colors.put("icon_color", icon_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+        if (bg_color != null)
+            colors.put("bg_color", bg_color);
+        if (border_color != null)
+            colors.put("border_color", border_color);
+
+        // redirect para a URL do repositório
+        var fetchRepo = new java.util.function.BiFunction<String, String, Mono<com.n33miaz.stats.service.SvgService.SvgMergeItem>>() {
+            @Override
+            public Mono<com.n33miaz.stats.service.SvgService.SvgMergeItem> apply(String repoName, String customTitle) {
+                String repoUrl = "https://github.com/" + username + "/" + repoName;
+
+                return githubService.fetchRepository(username, repoName)
+                        .map(repository -> {
+                            String svg = svgService.generateRepoCard(
+                                    repository, colors, hide_border, true,
+                                    customTitle, 30, 300, 400);
+                            return new com.n33miaz.stats.service.SvgService.SvgMergeItem(svg, repoUrl);
+                        })
+                        .switchIfEmpty(Mono.just(new com.n33miaz.stats.service.SvgService.SvgMergeItem(
+                                svgService.generateLoadingCard("Repo not found", 300, 150, colors, hide_border),
+                                repoUrl
+                )));
+            }
+        };
+
+        return Mono.zip(
+                fetchRepo.apply(repo1, custom_title1),
+                fetchRepo.apply(repo2, custom_title2),
+                fetchRepo.apply(repo3, custom_title3)).map(tuple -> {
+                    List<com.n33miaz.stats.service.SvgService.SvgMergeItem> items = List.of(tuple.getT1(),
+                            tuple.getT2(), tuple.getT3());
+                    String merged = svgService.mergeSvgsHorizontal(items, 15);
+                    return createSvgResponse(merged, 3600);
                 });
     }
 
@@ -219,6 +279,75 @@ public class StatsController {
                     e.printStackTrace();
                     String errorSvg = svgService.generateTestSvg("Streak Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
+                });
+    }
+
+    @GetMapping("/layout/stats")
+    public Mono<ResponseEntity<String>> getCombinedStats(
+            @RequestParam String username,
+            @RequestParam(required = false) String waka_user,
+            @RequestParam(required = false) String title_color,
+            @RequestParam(required = false) String icon_color,
+            @RequestParam(required = false) String text_color,
+            @RequestParam(required = false) String bg_color,
+            @RequestParam(required = false) String border_color,
+            @RequestParam(defaultValue = "false") boolean hide_border) {
+
+        Map<String, String> colors = new HashMap<>();
+        if (title_color != null)
+            colors.put("title_color", title_color);
+        if (icon_color != null)
+            colors.put("icon_color", icon_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+        if (bg_color != null)
+            colors.put("bg_color", bg_color);
+        if (border_color != null)
+            colors.put("border_color", border_color);
+
+        if (title_color != null) {
+            colors.put("ring", title_color);
+            colors.put("fire", title_color);
+        }
+        if (text_color != null) {
+            colors.put("currStreakNum", text_color);
+            colors.put("sideNums", text_color);
+        }
+
+        String finalWakaUser = waka_user != null ? waka_user : username;
+
+        Mono<String> statsMono = Mono.zip(
+                githubService.fetchUserStats(username),
+                wakaTimeService.getAllTimeStats(finalWakaUser)
+                        .map(res -> (res.data() != null && res.data().text() != null) ? res.data().text() : "")
+                        .defaultIfEmpty(""))
+                .map(tuple -> svgService.generateStatsCard(tuple.getT1(), colors, hide_border, tuple.getT2()));
+
+        Mono<String> streakMono = Mono.zip(
+                githubService.fetchStreakStats(username),
+                wakaTimeService.getDailySummaries(finalWakaUser, 0)
+                        .map(response -> {
+                            if (response != null && response.data() != null && !response.data().isEmpty()) {
+                                var todayData = response.data().get(response.data().size() - 1);
+                                if (todayData.grandTotal() != null)
+                                    return todayData.grandTotal().text();
+                            }
+                            return "";
+                        }).defaultIfEmpty(""))
+                .map(tuple -> svgService.generateStreakCard(tuple.getT1(), colors, hide_border, tuple.getT2()));
+
+        return Mono.zip(statsMono, streakMono)
+                .map(tuple -> {
+                    List<com.n33miaz.stats.service.SvgService.SvgMergeItem> items = List.of(
+                            new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT1(), null),
+                            new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT2(), null));
+                    String merged = svgService.mergeSvgsHorizontal(items, 20);
+                    return createSvgResponse(merged, 3600);
+                })
+                .onErrorResume(e -> {
+                    e.printStackTrace();
+                    return Mono.just(new ResponseEntity<>(svgService.generateTestSvg("Error: " + e.getMessage()),
+                            HttpStatus.BAD_REQUEST));
                 });
     }
 

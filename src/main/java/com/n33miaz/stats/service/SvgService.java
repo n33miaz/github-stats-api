@@ -88,6 +88,64 @@ public class SvgService {
                 """.formatted(titleColor, textColor, textColor, textColor, colors.getOrDefault("icon_color", "586069"));
     }
 
+    // --- JUNTAR CARDS ---
+    public record SvgMergeItem(String svgContent, String linkUrl) {
+    }
+
+    public String mergeSvgsHorizontal(List<SvgMergeItem> items, int gap) {
+        if (items == null || items.isEmpty())
+            return "";
+
+        StringBuilder content = new StringBuilder();
+        int currentX = 0;
+        int maxHeight = 0;
+
+        java.util.regex.Pattern widthPat = java.util.regex.Pattern.compile("width=\"(\\d+)\"");
+        java.util.regex.Pattern heightPat = java.util.regex.Pattern.compile("height=\"(\\d+)\"");
+
+        for (SvgMergeItem item : items) {
+            String svg = item.svgContent();
+            if (svg == null || svg.isBlank())
+                continue;
+
+            java.util.regex.Matcher wM = widthPat.matcher(svg);
+            java.util.regex.Matcher hM = heightPat.matcher(svg);
+
+            int w = 0;
+            int h = 0;
+            if (wM.find())
+                w = Integer.parseInt(wM.group(1));
+            if (hM.find())
+                h = Integer.parseInt(hM.group(1));
+
+            int headerEndIndex = svg.indexOf(">");
+            int footerStartIndex = svg.lastIndexOf("</svg>");
+
+            if (headerEndIndex > 0 && footerStartIndex > headerEndIndex) {
+                String innerContent = svg.substring(headerEndIndex + 1, footerStartIndex);
+
+                String group = String.format("<g transform=\"translate(%d, 0)\">%s</g>", currentX, innerContent);
+
+                if (item.linkUrl() != null && !item.linkUrl().isEmpty()) {
+                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>", item.linkUrl(), group));
+                } else {
+                    content.append(group);
+                }
+
+                currentX += w + gap;
+                maxHeight = Math.max(maxHeight, h);
+            }
+        }
+
+        int totalWidth = currentX > 0 ? currentX - gap : 0;
+
+        return String.format(java.util.Locale.US, """
+                <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    %s
+                </svg>
+                """, totalWidth, maxHeight, totalWidth, maxHeight, content.toString());
+    }
+
     private static final int REPO_MAX_DESC_LINES = 2;
 
     // --- CARD DE REPOSITÓRIO (PIN) ---
@@ -190,7 +248,7 @@ public class SvgService {
                         <text x="40" y="%d" class="stat-value">%s</text>
 
                         <g transform="translate(%d, %d)">
-                           <svg class="icon" y="-11" viewBox="0 0 16 16" width="14" height="14">
+                           <svg class="icon" y="-12" viewBox="0 0 16 16" width="14" height="14">
                                 <path fill-rule="evenodd" d="M10.5 7.75a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zm1.43.75a4.002 4.002 0 01-7.86 0H.75a.75.75 0 110-1.5h3.32a4.001 4.001 0 017.86 0h3.32a.75.75 0 110 1.5h-3.32z"/>
                            </svg>
                            <text x="18" class="stat-value">%s</text>
@@ -198,12 +256,12 @@ public class SvgService {
 
                         <g transform="translate(%d, %d)">
                             <text x="10" text-anchor="end" class="stat-value">%s</text>
-                            <svg class="icon" x="-15" y="-11" viewBox="0 0 16 16" width="14" height="14">
+                            <svg class="icon" x="-15" y="-12" viewBox="0 0 16 16" width="14" height="14">
                                 <path fill-rule="evenodd" d="M8 .25a.75.75 0 01.673.418l1.882 3.815 4.21.612a.75.75 0 01.416 1.279l-3.046 2.97.719 4.192a.75.75 0 01-1.088.791L8 12.347l-3.766 1.98a.75.75 0 01-1.088-.79l.72-4.194L.818 6.374a.75.75 0 01.416-1.28l4.21-.611L7.327.668A.75.75 0 018 .25z"/>
                             </svg>
                             <g transform="translate(-45, 0)">
                                 <text x="12" text-anchor="end" class="stat-value">%s</text>
-                                <svg class="icon" x="-14" y="-11" viewBox="0 0 16 16" width="14" height="14">
+                                <svg class="icon" x="-14" y="-12" viewBox="0 0 16 16" width="14" height="14">
                                     <path fill-rule="evenodd" d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v.878A2.25 2.25 0 005.75 8.5h1.5v2.128a2.251 2.251 0 101.5 0V8.5h1.5a2.25 2.25 0 002.25-2.25v-.878a2.25 2.25 0 10-1.5 0v.878a.75.75 0 01-.75.75h-4.5A.75.75 0 015 6.25v-.878zm3.75 7.378a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm3-8.75a.75.75 0 100-1.5.75.75 0 000 1.5z"/>
                                 </svg>
                             </g>
@@ -218,7 +276,9 @@ public class SvgService {
                         centerX, headerY, escapeHtml(displayTitle),
                         descSvg.toString(),
                         footerY - 5, langColor, footerY, escapeHtml(langName),
-                        40 + estimateTextWidth(langName) + 15, footerY, commits,
+                        40 + estimateTextWidth(langName) + 10,
+                        footerY,
+                        commits,
                         cardWidth - 35, footerY, stars, forks);
     }
 
@@ -524,7 +584,7 @@ public class SvgService {
                         "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
                         path, lang.color(), strokeWidth, delayGh));
                 startAngleGh += segmentAngle;
-                delayGh += 100;
+                delayGh += 450;
             }
             ghLegendSvg.append(String.format(java.util.Locale.US, """
                         <g transform="translate(%.1f, %d)">
@@ -571,7 +631,7 @@ public class SvgService {
                         "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
                         path, color, strokeWidth, delayWaka));
                 startAngleWaka += segmentAngle;
-                delayWaka += 100;
+                delayWaka += 450;
             }
             wakaLegendSvg.append(String.format(java.util.Locale.US, """
                         <g transform="translate(%.1f, %d)">
@@ -595,7 +655,7 @@ public class SvgService {
                         <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <style>
                                 %s
-                                .donut-segment { opacity: 0; animation: fadeIn 0.8s ease-out forwards; }
+                                .donut-segment { opacity: 0; animation: fadeIn 1s ease-out forwards; }
                                 .center-txt { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
                                 .center-lbl { font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.8; }
                                 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -1272,6 +1332,18 @@ public class SvgService {
     }
 
     private int estimateTextWidth(String text) {
-        return (int) (text.length() * 7.5);
+        if (text == null)
+            return 0;
+        int width = 0;
+        for (char c : text.toCharArray()) {
+            if (Character.isUpperCase(c)) {
+                width += 9;
+            } else if (c == 'i' || c == 'l' || c == 't' || c == ' ' || c == '.' || c == '-') {
+                width += 4;
+            } else {
+                width += 7;
+            }
+        }
+        return width;
     }
 }
