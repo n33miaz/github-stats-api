@@ -1,9 +1,13 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
@@ -17,6 +21,9 @@ public class WakaTimeService {
     @Value("${wakatime.api-key}")
     private String apiKey;
 
+    @Autowired
+    private CacheManager cacheManager;
+
     private final WebClient webClient;
 
     public WakaTimeService() {
@@ -28,8 +35,9 @@ public class WakaTimeService {
     public Mono<WakaTimeSummaryResponse> getDailySummaries(String username, int days) {
         LocalDate end = LocalDate.now();
         LocalDate start = end.minusDays(days);
-
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+        String cacheKey = username + "_" + days;
 
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/summaries")
@@ -39,8 +47,19 @@ public class WakaTimeService {
                         .build(username))
                 .retrieve()
                 .bodyToMono(WakaTimeSummaryResponse.class)
+                .doOnNext(response -> {
+                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
+                    if (cache != null)
+                        cache.put(cacheKey, response);
+                })
                 .onErrorResume(e -> {
-                    System.err.println("Erro WakaTime: " + e.getMessage());
+                    System.err.println("Erro WakaTime Summary: " + e.getMessage());
+                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
+                    if (cache != null) {
+                        var cached = cache.get(cacheKey, WakaTimeSummaryResponse.class);
+                        if (cached != null)
+                            return Mono.just(cached);
+                    }
                     return Mono.empty();
                 });
     }
@@ -52,8 +71,19 @@ public class WakaTimeService {
                         .build(username))
                 .retrieve()
                 .bodyToMono(WakaTimeAllTimeResponse.class)
+                .doOnNext(response -> {
+                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
+                    if (cache != null)
+                        cache.put(username, response);
+                })
                 .onErrorResume(e -> {
                     System.err.println("Erro WakaTime All Time: " + e.getMessage());
+                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
+                    if (cache != null) {
+                        var cached = cache.get(username, WakaTimeAllTimeResponse.class);
+                        if (cached != null)
+                            return Mono.just(cached);
+                    }
                     return Mono.empty();
                 });
     }
@@ -65,6 +95,20 @@ public class WakaTimeService {
                         .build(username))
                 .retrieve()
                 .bodyToMono(WakaTimeStatsResponse.class)
-                .onErrorResume(e -> Mono.empty());
+                .doOnNext(response -> {
+                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
+                    if (cache != null)
+                        cache.put(username, response);
+                })
+                .onErrorResume(e -> {
+                    System.err.println("Erro WakaTime Weekly: " + e.getMessage());
+                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
+                    if (cache != null) {
+                        var cached = cache.get(username, WakaTimeStatsResponse.class);
+                        if (cached != null)
+                            return Mono.just(cached);
+                    }
+                    return Mono.empty();
+                });
     }
 }

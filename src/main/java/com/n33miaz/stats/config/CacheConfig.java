@@ -20,7 +20,9 @@ public class CacheConfig {
     public static final String GITHUB_LANGS = "github_langs";
     public static final String WAKATIME_SUMMARY = "wakatime_summary";
     public static final String WAKATIME_STATS = "wakatime_stats";
+    public static final String WAKATIME_ALL_TIME = "wakatime_all_time";
     public static final String LASTFM_DATA = "lastfm_data";
+    public static final String LASTFM_DASHBOARD = "lastfm_dashboard";
     public static final String IMAGES = "images"; 
 
     @Bean

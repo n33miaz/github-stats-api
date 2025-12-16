@@ -1,7 +1,11 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.LastFmResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
@@ -18,6 +22,9 @@ public class LastFmService {
     @Value("${lastfm.api-key}")
     private String apiKey;
 
+    @Autowired
+    private CacheManager cacheManager;
+
     private final WebClient webClient;
 
     private static final String PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
@@ -28,18 +35,40 @@ public class LastFmService {
                 .build();
     }
 
+    // --- MÉTODO PRINCIPAL ---
     public Mono<MusicDashboardData> getDashboardData(String username, String period) {
-        // System.out.println(">>> Iniciando busca de dados para usuário: " + username + " | Periodo: " + period);
+        String cacheKey = username + "_" + period;
 
-        Mono<TrackInfo> recentTrackMono = getRecentTrack(username)
-                .flatMap(track -> getTrackPlayCount(username, track));
+        // busca
+        Mono<MusicDashboardData> freshFetch = Mono.defer(() -> {
+            Mono<TrackInfo> recentTrackMono = getRecentTrack(username)
+                    .flatMap(track -> getTrackPlayCount(username, track));
 
-        Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
-        Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
+            Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
+            Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
 
-        return Mono.zip(recentTrackMono, topArtistsMono, topAlbumsMono)
-                .map(tuple -> new MusicDashboardData(tuple.getT1(), tuple.getT2(), tuple.getT3()));
-                // .doOnSuccess(data -> System.out.println(">>> Dashboard montado com sucesso!"));
+            return Mono.zip(recentTrackMono, topArtistsMono, topAlbumsMono)
+                    .map(tuple -> new MusicDashboardData(tuple.getT1(), tuple.getT2(), tuple.getT3()));
+        });
+
+        return freshFetch
+                .doOnNext(data -> {
+                    // salva
+                    Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
+                    if (cache != null)
+                        cache.put(cacheKey, data);
+                })
+                .onErrorResume(e -> {
+                    // recupera
+                    System.err.println("Erro Last.fm Dashboard: " + e.getMessage() + ". Tentando cache...");
+                    Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
+                    if (cache != null) {
+                        var cached = cache.get(cacheKey, MusicDashboardData.class);
+                        if (cached != null)
+                            return Mono.just(cached);
+                    }
+                    return Mono.error(e);
+                });
     }
 
     // --- ARTISTAS ---
@@ -86,14 +115,11 @@ public class LastFmService {
                 .map(response -> {
                     if (response.topalbums() != null && response.topalbums().album() != null
                             && !response.topalbums().album().isEmpty()) {
-                        String albumCover = getImageUrl(response.topalbums().album().get(0).images());
-                        return albumCover;
+                        return getImageUrl(response.topalbums().album().get(0).images());
                     }
                     return "";
                 })
-                .onErrorResume(e -> {
-                    return Mono.just("");
-                });
+                .onErrorResume(e -> Mono.just(""));
     }
 
     // --- RECENT TRACK ---
@@ -113,10 +139,6 @@ public class LastFmService {
                     var track = response.recenttracks().track().get(0);
                     boolean isPlaying = track.attr() != null && "true".equals(track.attr().nowplaying());
                     String imageUrl = getImageUrl(track.images());
-
-                    if (isInvalidImage(imageUrl)) {
-                        System.out.println("   [Track] Capa da música atual inválida. Tentando fallback...");
-                    }
 
                     String timeAgo = isPlaying ? "Now Playing" : calculateTimeAgo(track.date());
 
@@ -146,7 +168,6 @@ public class LastFmService {
                 .flatMapMany(response -> Flux.fromIterable(response.topalbums().album()))
                 .flatMapSequential(album -> {
                     String imgUrl = getImageUrl(album.images());
-
                     return downloadImageAsBase64(imgUrl)
                             .map(base64 -> new SimpleItem(album.name(), album.artist().name(), base64,
                                     album.playcount() + " plays"));
@@ -181,8 +202,38 @@ public class LastFmService {
                 .onErrorResume(e -> Mono.just(track));
     }
 
-    // --- UTILS ---
+    // --- DOWNLOAD DE IMAGEM ---
+    private Mono<String> downloadImageAsBase64(String url) {
+        if (isInvalidImage(url))
+            return Mono.just("");
 
+        // pega o cache
+        Cache cache = cacheManager.getCache(CacheConfig.IMAGES);
+        if (cache != null) {
+            String cachedImage = cache.get(url, String.class);
+            if (cachedImage != null) {
+                return Mono.just(cachedImage);
+            }
+        }
+
+        // se não tem cache, baixa
+        return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
+                .map(bytes -> {
+                    String base64 = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes);
+
+                    // salva
+                    if (cache != null) {
+                        cache.put(url, base64);
+                    }
+                    return base64;
+                })
+                .onErrorResume(e -> {
+                    System.out.println("      [Erro Download] Falha ao baixar imagem: " + url);
+                    return Mono.just("");
+                });
+    }
+
+    // --- UTILS ---
     private boolean isInvalidImage(String url) {
         return url == null || url.isEmpty() || url.contains(PLACEHOLDER_HASH);
     }
@@ -214,19 +265,6 @@ public class LastFmService {
         } catch (Exception e) {
             return "";
         }
-    }
-
-    private Mono<String> downloadImageAsBase64(String url) {
-        if (isInvalidImage(url))
-            return Mono.just("");
-
-        // System.out.println("      -> Baixando imagem: " + url);
-        return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
-                .map(bytes -> "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes))
-                .onErrorResume(e -> {
-                    System.out.println("      [Erro Download] Falha ao baixar imagem: " + url);
-                    return Mono.just("");
-                });
     }
 
     // --- RECORDS ---
