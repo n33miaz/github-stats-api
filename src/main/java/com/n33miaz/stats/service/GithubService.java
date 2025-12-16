@@ -1,11 +1,10 @@
 package com.n33miaz.stats.service;
 
-import com.n33miaz.stats.dto.GithubContributionResponse;
-import com.n33miaz.stats.dto.GithubResponse;
-import com.n33miaz.stats.dto.GithubStatsDto;
-import com.n33miaz.stats.dto.StreakStatsDto;
-import com.n33miaz.stats.dto.TotalCommitsDto;
+import com.n33miaz.stats.config.CacheConfig;
+import com.n33miaz.stats.dto.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
@@ -25,6 +24,9 @@ public class GithubService {
   @Autowired
   private WebClient webClient;
 
+  @Autowired
+  private CacheManager cacheManager;
+
   private final WebClient restWebClient;
 
   public GithubService(WebClient.Builder webClientBuilder,
@@ -36,7 +38,10 @@ public class GithubService {
         .build();
   }
 
+  // --- Fetch Repository (Pins) ---
   public Mono<GithubResponse.Repository> fetchRepository(String owner, String name) {
+    String cacheKey = owner + "/" + name;
+
     String query = """
         query($owner: String!, $name: String!) {
           repository(owner: $owner, name: $name) {
@@ -44,26 +49,16 @@ public class GithubService {
             description
             stargazerCount
             forkCount
-            primaryLanguage {
-              name
-              color
-            }
+            primaryLanguage { name color }
             object(expression: "HEAD") {
-              ... on Commit {
-                history {
-                  totalCount
-                }
-              }
+              ... on Commit { history { totalCount } }
             }
           }
         }
         """;
 
-    Map<String, Object> variables = Map.of("owner", owner, "name", name);
-    Map<String, Object> body = Map.of("query", query, "variables", variables);
-
     return webClient.post()
-        .bodyValue(body)
+        .bodyValue(java.util.Map.of("query", query, "variables", java.util.Map.of("owner", owner, "name", name)))
         .retrieve()
         .bodyToMono(GithubResponse.class)
         .map(response -> {
@@ -71,9 +66,28 @@ public class GithubService {
             throw new RuntimeException("Repositório não encontrado");
           }
           return response.data().repository();
+        })
+        .doOnNext(repo -> {
+          // cache para o futuro
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_REPO);
+          if (cache != null)
+            cache.put(cacheKey, repo);
+        })
+        .onErrorResume(e -> {
+          // recupera a informação do cache
+          System.err.println("Erro ao buscar repo " + name + ": " + e.getMessage() + ". Tentando cache...");
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_REPO);
+          if (cache != null) {
+            GithubResponse.Repository cachedRepo = cache.get(cacheKey, GithubResponse.Repository.class);
+            if (cachedRepo != null) {
+              return Mono.just(cachedRepo);
+            }
+          }
+          return Mono.error(e);
         });
   }
 
+  // --- Fetch Contributions ---
   public Mono<GithubContributionResponse> fetchContributions(String username) {
     String query = """
         query($username: String!) {
@@ -99,41 +113,60 @@ public class GithubService {
     return webClient.post()
         .bodyValue(body)
         .retrieve()
-        .bodyToMono(GithubContributionResponse.class);
+        .bodyToMono(GithubContributionResponse.class)
+        .doOnNext(response -> {
+          // salva
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_CONTRIB);
+          if (cache != null)
+            cache.put(username, response);
+        })
+        .onErrorResume(e -> {
+          // recupera
+          System.err.println("Erro ao buscar contributions: " + e.getMessage());
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_CONTRIB);
+          if (cache != null) {
+            var cached = cache.get(username, GithubContributionResponse.class);
+            if (cached != null)
+              return Mono.just(cached);
+          }
+          return Mono.error(e);
+        });
   }
 
+  // --- User Stats ---
   public Mono<StatsData> fetchUserStats(String username) {
     Mono<GithubStatsDto> graphQlData = fetchGraphQlStats(username);
-
     Mono<Integer> totalCommitsData = fetchTotalCommits(username);
 
     return Mono.zip(graphQlData, totalCommitsData)
         .map(tuple -> {
           var user = tuple.getT1().data().user();
           int totalCommits = tuple.getT2();
+          int totalStars = user.repositories().nodes().stream().mapToInt(n -> n.stargazers().totalCount()).sum();
 
-          // total de estrelas
-          int totalStars = user.repositories().nodes().stream()
-              .mapToInt(node -> node.stargazers().totalCount())
-              .sum();
+          Rank rank = calculateRank(true, totalCommits, user.pullRequests().totalCount(),
+              user.issues().totalCount(), 0, user.repositories().nodes().size(),
+              totalStars, user.followers().totalCount());
 
-          // calcula Rank
-          Rank rank = calculateRank(
-              true,
-              totalCommits,
-              user.pullRequests().totalCount(),
-              user.issues().totalCount(),
-              0,
-              user.repositories().nodes().size(),
-              totalStars,
-              user.followers().totalCount());
-
-          return new StatsData(
-              totalCommits,
-              user.repositoriesContributedTo().totalCount(),
-              user.pullRequests().totalCount(),
-              user.issues().totalCount(),
-              rank);
+          return new StatsData(totalCommits, user.repositoriesContributedTo().totalCount(),
+              user.pullRequests().totalCount(), user.issues().totalCount(), rank);
+        })
+        .doOnNext(stats -> {
+          // salva
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
+          if (cache != null)
+            cache.put(username, stats);
+        })
+        .onErrorResume(e -> {
+          // recupera
+          System.err.println("Erro ao buscar stats: " + e.getMessage());
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
+          if (cache != null) {
+            StatsData cachedStats = cache.get(username, StatsData.class);
+            if (cachedStats != null)
+              return Mono.just(cachedStats);
+          }
+          return Mono.error(e);
         });
   }
 
@@ -232,9 +265,27 @@ public class GithubService {
     return x / (1 + x);
   }
 
+  // --- Fetch Streak Stats ---
   public Mono<StreakStatsDto> fetchStreakStats(String username) {
     return fetchContributions(username)
-        .map(this::calculateStreak);
+        .map(this::calculateStreak)
+        .doOnNext(stats -> {
+          // salva
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STREAK);
+          if (cache != null)
+            cache.put(username, stats);
+        })
+        .onErrorResume(e -> {
+          // recupera
+          System.err.println("Erro ao calcular streak: " + e.getMessage());
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STREAK);
+          if (cache != null) {
+            var cached = cache.get(username, StreakStatsDto.class);
+            if (cached != null)
+              return Mono.just(cached);
+          }
+          return Mono.error(e);
+        });
   }
 
   private StreakStatsDto calculateStreak(GithubContributionResponse response) {
@@ -333,6 +384,7 @@ public class GithubService {
     return start.format(fmt) + " - " + end.format(fmt);
   }
 
+  // --- Fetch Top Languages ---
   public Mono<List<LanguageStat>> fetchTopLanguages(String username) {
     String query = """
         query($login: String!) {
@@ -359,7 +411,28 @@ public class GithubService {
         .bodyValue(Map.of("query", query, "variables", Map.of("login", username)))
         .retrieve()
         .bodyToMono(com.n33miaz.stats.dto.TopLanguageResponse.class)
-        .map(this::aggregateLanguages);
+        .map(this::aggregateLanguages)
+        .doOnNext(stats -> {
+          // salva
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
+          if (cache != null)
+            cache.put(username, stats);
+        })
+        .onErrorResume(e -> {
+          // recupera
+          System.err.println("Erro ao buscar linguagens: " + e.getMessage());
+          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
+          if (cache != null) {
+            // valor genérico do wrapper do cache
+            var wrapper = cache.get(username);
+            if (wrapper != null && wrapper.get() instanceof List) {
+              @SuppressWarnings("unchecked")
+              List<LanguageStat> cached = (List<LanguageStat>) wrapper.get();
+              return Mono.just(cached);
+            }
+          }
+          return Mono.error(e);
+        });
   }
 
   public record LanguageStat(String name, String color, long size, double percent) {

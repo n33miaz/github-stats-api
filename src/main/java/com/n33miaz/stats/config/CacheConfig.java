@@ -15,6 +15,7 @@ public class CacheConfig {
 
     public static final String GITHUB_REPO = "github_repo";
     public static final String GITHUB_STATS = "github_stats";
+    public static final String GITHUB_STREAK = "github_streak";
     public static final String GITHUB_CONTRIB = "github_contrib";
     public static final String GITHUB_LANGS = "github_langs";
     public static final String WAKATIME_SUMMARY = "wakatime_summary";
