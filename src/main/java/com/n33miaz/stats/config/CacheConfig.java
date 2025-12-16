@@ -23,6 +23,7 @@ public class CacheConfig {
     public static final String WAKATIME_ALL_TIME = "wakatime_all_time";
     public static final String LASTFM_DATA = "lastfm_data";
     public static final String LASTFM_DASHBOARD = "lastfm_dashboard";
+    public static final String LASTFM_STATIC = "lastfm_static"; 
     public static final String IMAGES = "images"; 
 
     @Bean

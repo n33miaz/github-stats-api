@@ -37,40 +37,114 @@ public class LastFmService {
 
     // --- MÉTODO PRINCIPAL ---
     public Mono<MusicDashboardData> getDashboardData(String username, String period) {
-        String cacheKey = username + "_" + period;
-        Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
+        // busca os dados estáticos (Artistas e Álbuns com cache)
+        Mono<StaticDashboardData> staticDataMono = getCachedStaticData(username, period);
 
-        if (cache != null) {
-            var cached = cache.get(cacheKey, MusicDashboardData.class);
-            if (cached != null)
-                return Mono.just(cached);
-        }
+        // busca música atual (sem cache)
+        Mono<TrackInfo> recentTrackMono = getRecentTrack(username)
+                .flatMap(track -> getTrackPlayCount(username, track))
+                .onErrorResume(e -> {
+                    return Mono.just(new TrackInfo("Error loading track", "Unknown", "", "", false, "", 0));
+                });
 
-        fetchDashboardDataFromApi(username, period, cacheKey).subscribe(
-                success -> System.out.println("Cache updated (LastFM): " + cacheKey),
-                error -> System.err.println("Background fetch failed (LastFM): " + error.getMessage()));
-
-        return Mono.empty();
+        return Mono.zip(recentTrackMono, staticDataMono)
+                .map(tuple -> new MusicDashboardData(tuple.getT1(), tuple.getT2().topArtists(),
+                        tuple.getT2().topAlbums()));
     }
 
-    private Mono<MusicDashboardData> fetchDashboardDataFromApi(String username, String period, String cacheKey) {
-        Mono<TrackInfo> recentTrackMono = getRecentTrack(username)
-                .flatMap(track -> getTrackPlayCount(username, track));
+    private Mono<StaticDashboardData> getCachedStaticData(String username, String period) {
+        String cacheKey = username + "_" + period;
+        Cache cache = cacheManager.getCache(CacheConfig.LASTFM_STATIC);
 
-        Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
-        Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
+        if (cache != null) {
+            StaticDashboardData cached = cache.get(cacheKey, StaticDashboardData.class);
+            if (cached != null) {
+                return Mono.just(cached);
+            }
+        }
 
-        return Mono.zip(recentTrackMono, topArtistsMono, topAlbumsMono)
-                .map(tuple -> new MusicDashboardData(tuple.getT1(), tuple.getT2(), tuple.getT3()))
+        return fetchStaticDataFromApi(username, period)
                 .doOnNext(data -> {
-                    // salva
-                    Cache cache = cacheManager.getCache(CacheConfig.LASTFM_DASHBOARD);
-                    if (cache != null)
+                    if (cache != null) {
                         cache.put(cacheKey, data);
+                        System.out.println("Cache updated (LastFM Static): " + cacheKey);
+                    }
                 });
     }
 
+    private Mono<StaticDashboardData> fetchStaticDataFromApi(String username, String period) {
+        Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
+        Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
+
+        return Mono.zip(topArtistsMono, topAlbumsMono)
+                .map(tuple -> new StaticDashboardData(tuple.getT1(), tuple.getT2()))
+                .doOnError(
+                        error -> System.err.println("Background fetch failed (LastFM Static): " + error.getMessage()));
+    }
+
+    // --- RECENT TRACK ---
+    private Mono<TrackInfo> getRecentTrack(String username) {
+        return webClient.get()
+                .uri(uri -> uri.queryParam("method", "user.getrecenttracks")
+                        .queryParam("user", username)
+                        .queryParam("api_key", apiKey)
+                        .queryParam("format", "json")
+                        .queryParam("limit", "1").build())
+                .retrieve()
+                .bodyToMono(LastFmResponse.class)
+                .flatMap(response -> {
+                    if (response.recenttracks() == null || response.recenttracks().track().isEmpty())
+                        return Mono.just(new TrackInfo("No Track", "Unknown", "", "", false, "Never", 0));
+
+                    var track = response.recenttracks().track().get(0);
+                    boolean isPlaying = track.attr() != null && "true".equals(track.attr().nowplaying());
+                    String imageUrl = getImageUrl(track.images());
+
+                    String timeAgo = isPlaying ? "Now Playing" : calculateTimeAgo(track.date());
+
+                    return downloadImageAsBase64(imageUrl)
+                            .map(imgBase64 -> new TrackInfo(
+                                    track.name(),
+                                    track.artist().name(),
+                                    track.album().name(),
+                                    imgBase64,
+                                    isPlaying,
+                                    timeAgo,
+                                    0));
+                });
+    }
+
+    private Mono<TrackInfo> getTrackPlayCount(String username, TrackInfo track) {
+        if (track.name().equals("No Track"))
+            return Mono.just(track);
+
+        return webClient.get()
+                .uri(uri -> uri.queryParam("method", "track.getInfo")
+                        .queryParam("user", username)
+                        .queryParam("artist", track.artist())
+                        .queryParam("track", track.name())
+                        .queryParam("api_key", apiKey)
+                        .queryParam("format", "json").build())
+                .retrieve()
+                .bodyToMono(LastFmResponse.class)
+                .map(response -> {
+                    int plays = 0;
+                    if (response.track() != null && response.track().userplaycount() != null) {
+                        try {
+                            plays = Integer.parseInt(response.track().userplaycount());
+                        } catch (Exception e) {
+                        }
+                    }
+                    return new TrackInfo(track.name(), track.artist(), track.album(), track.imageBase64(),
+                            track.isPlaying(), track.timeAgo(), plays);
+                })
+                .onErrorResume(e -> Mono.just(track));
+    }
+
     // --- ARTISTAS ---
+    public record StaticDashboardData(List<SimpleItem> topArtists, List<SimpleItem> topAlbums) {
+    }
+
     private Mono<List<SimpleItem>> getTopArtists(String username, String period) {
         return webClient.get()
                 .uri(uri -> uri.queryParam("method", "user.gettopartists")
@@ -121,38 +195,6 @@ public class LastFmService {
                 .onErrorResume(e -> Mono.just(""));
     }
 
-    // --- RECENT TRACK ---
-    private Mono<TrackInfo> getRecentTrack(String username) {
-        return webClient.get()
-                .uri(uri -> uri.queryParam("method", "user.getrecenttracks")
-                        .queryParam("user", username)
-                        .queryParam("api_key", apiKey)
-                        .queryParam("format", "json")
-                        .queryParam("limit", "1").build())
-                .retrieve()
-                .bodyToMono(LastFmResponse.class)
-                .flatMap(response -> {
-                    if (response.recenttracks() == null || response.recenttracks().track().isEmpty())
-                        return Mono.just(new TrackInfo("No Track", "Unknown", "", "", false, "Never", 0));
-
-                    var track = response.recenttracks().track().get(0);
-                    boolean isPlaying = track.attr() != null && "true".equals(track.attr().nowplaying());
-                    String imageUrl = getImageUrl(track.images());
-
-                    String timeAgo = isPlaying ? "Now Playing" : calculateTimeAgo(track.date());
-
-                    return downloadImageAsBase64(imageUrl)
-                            .map(imgBase64 -> new TrackInfo(
-                                    track.name(),
-                                    track.artist().name(),
-                                    track.album().name(),
-                                    imgBase64,
-                                    isPlaying,
-                                    timeAgo,
-                                    0));
-                });
-    }
-
     // --- ALBUMS ---
     private Mono<List<SimpleItem>> getTopAlbums(String username, String period) {
         return webClient.get()
@@ -172,33 +214,6 @@ public class LastFmService {
                                     album.playcount() + " plays"));
                 })
                 .collectList();
-    }
-
-    private Mono<TrackInfo> getTrackPlayCount(String username, TrackInfo track) {
-        if (track.name().equals("No Track"))
-            return Mono.just(track);
-
-        return webClient.get()
-                .uri(uri -> uri.queryParam("method", "track.getInfo")
-                        .queryParam("user", username)
-                        .queryParam("artist", track.artist())
-                        .queryParam("track", track.name())
-                        .queryParam("api_key", apiKey)
-                        .queryParam("format", "json").build())
-                .retrieve()
-                .bodyToMono(LastFmResponse.class)
-                .map(response -> {
-                    int plays = 0;
-                    if (response.track() != null && response.track().userplaycount() != null) {
-                        try {
-                            plays = Integer.parseInt(response.track().userplaycount());
-                        } catch (Exception e) {
-                        }
-                    }
-                    return new TrackInfo(track.name(), track.artist(), track.album(), track.imageBase64(),
-                            track.isPlaying(), track.timeAgo(), plays);
-                })
-                .onErrorResume(e -> Mono.just(track));
     }
 
     // --- DOWNLOAD DE IMAGEM ---
