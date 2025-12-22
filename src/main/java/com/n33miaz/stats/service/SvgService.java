@@ -177,7 +177,7 @@ public class SvgService {
 
         StringBuilder content = new StringBuilder();
         int currentY = 1;
-        int rowHeight = 45;
+        int rowHeight = 35;
         int delay = 0;
 
         for (List<BadgeItem> row : rows) {
@@ -459,16 +459,13 @@ public class SvgService {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
-        // Usamos a cor do título para o ícone também, para manter consistência
         String iconColor = titleColor;
+        String arrowColor = "39d353";
 
         int width = 800;
-        int height = 280; // Altura ajustada para o conteúdo
+        int height = 280;
 
-        // Ícone (Caminhos fornecidos)
-        // O SVG original é 216x216. Vamos escalar para ficar com aprox 100px de altura
-        // Scale 0.5 reduz para 108px.
-        // Para centralizar: (800 - 108) / 2 = 346 no eixo X.
+        // Ícone
         double scale = 0.5;
         int iconOriginalSize = 216;
         double iconSize = iconOriginalSize * scale;
@@ -488,9 +485,27 @@ public class SvgService {
         int subY = titleY + 25;
         int tagY = subY + 35;
 
-        // Tag (TCC)
+        // Tag
         int tagWidth = estimateTextWidthBold(tag) + 40;
         int tagX = (width - tagWidth) / 2;
+
+        // --- Setas ---
+        String arrowPath = "M0 0 L12 12 L24 0";
+
+        int arrowsY = tagY - 55;
+
+        int leftArrowX = 130;
+        int rightArrowX = width - 154;
+
+        String arrowGroup = String.format("""
+                <g class="arrow-group">
+                    <path d="%s" class="arrow-anim" style="animation-delay: 0s" />
+                    <path d="%s" class="arrow-anim" style="animation-delay: 0.15s" transform="translate(0, 14)" />
+                    <path d="%s" class="arrow-anim" style="animation-delay: 0.30s" transform="translate(0, 28)" />
+                    <path d="%s" class="arrow-anim" style="animation-delay: 0.45s" transform="translate(0, 42)" />
+                    <path d="%s" class="arrow-anim" style="animation-delay: 0.60s" transform="translate(0, 56)" />
+                </g>
+                """, arrowPath, arrowPath, arrowPath, arrowPath, arrowPath);
 
         return String.format(java.util.Locale.US,
                 """
@@ -500,37 +515,55 @@ public class SvgService {
                                 .banner-sub { font: 400 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.9; }
                                 .banner-tag { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; letter-spacing: 1.5px; text-transform: uppercase; }
 
-                                /* Animação suave de entrada */
                                 .fade-in { animation: fadeIn 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; opacity: 0; }
                                 @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+
+                                /* setas */
+                                .arrow-anim {
+                                    stroke: #%s;
+                                    stroke-width: 4;
+                                    stroke-linecap: round;
+                                    stroke-linejoin: round;
+                                    fill: none;
+                                    opacity: 0;
+                                    animation: arrowFade 2s infinite ease-in-out;
+                                }
+
+                                @keyframes arrowFade {
+                                    0%% { opacity: 0; transform: translateY(-3px); }
+                                    30%% { opacity: 1; transform: translateY(0); }
+                                    100%% { opacity: 0; transform: translateY(3px); }
+                                }
                             </style>
 
                             <g class="fade-in">
-                                <!-- Ícone Centralizado -->
-                                <g transform="translate(%.1f, %.1f) scale(%.1f)">
+                                <g transform="translate(%.1f, %.1f) scale(%.1f)">%s</g>
+                                <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
+                                <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
+                                <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
+                                <text x="50%%" y="%d" text-anchor="middle" dominant-baseline="middle" class="banner-tag">%s</text>
+
+                                <!-- Setas Esquerda -->
+                                <g transform="translate(%d, %d)">
                                     %s
                                 </g>
 
-                                <!-- Título -->
-                                <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
-
-                                <!-- Subtítulo -->
-                                <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
-
-                                <!-- Tag (TCC) -->
-                                <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
-                                <text x="50%%" y="%d" text-anchor="middle" dominant-baseline="middle" class="banner-tag">%s</text>
+                                <!-- Setas Direita -->
+                                <g transform="translate(%d, %d)">
+                                    %s
+                                </g>
                             </g>
                         </svg>
                         """,
                 width, height, width, height,
-                titleColor, textColor, titleColor, // CSS Colors
-                iconX, iconY, scale, iconPaths, // Icon transform & paths
+                titleColor, textColor, titleColor, arrowColor,
+                iconX, iconY, scale, iconPaths,
                 titleY, escapeHtml(title),
                 subY, escapeHtml(subtitle),
-                tagX, tagY, tagWidth, titleColor, titleColor, // Tag Rect
-                tagY + 14, escapeHtml(tag) // Tag Text
-        );
+                tagX, tagY, tagWidth, titleColor, titleColor,
+                tagY + 14, escapeHtml(tag),
+                leftArrowX, arrowsY, arrowGroup,
+                rightArrowX, arrowsY, arrowGroup);
     }
 
     // --- CARD DE ESTATÍSTICAS ---

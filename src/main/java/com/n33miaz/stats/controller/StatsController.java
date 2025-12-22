@@ -384,7 +384,7 @@ public class StatsController {
                     List<com.n33miaz.stats.service.SvgService.SvgMergeItem> items = List.of(
                             new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT1(), null),
                             new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT2(), null));
-                    String merged = svgService.mergeSvgsHorizontal(items, 20);
+                    String merged = svgService.mergeSvgsHorizontal(items, 5);
                     return createSvgResponse(merged, 3600);
                 })
                 .onErrorResume(e -> {
