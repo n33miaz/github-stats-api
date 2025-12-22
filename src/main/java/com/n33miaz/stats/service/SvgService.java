@@ -253,7 +253,7 @@ public class SvgService {
                 textX, textY, escapeHtml(item.label));
     }
 
-    public String generateStandaloneBadge(String label, String iconBase64, Map<String, String> colors) {
+    public String generateStandaloneBadge(String label, String iconBase64, Map<String, String> colors, String linkUrl) {
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "30363d");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -278,22 +278,28 @@ public class SvgService {
                     iconX, iconY, iconBase64);
         }
 
+        String content = String.format(java.util.Locale.US,
+                """
+                            <rect x="0.5" y="0.5" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="0.6" />
+                            %s
+                            <text x="%d" y="%d" dominant-baseline="middle" class="badge-text">%s</text>
+                        """,
+                width - 1, height - 1, bgColor, borderColor,
+                iconContent,
+                textX, textY, escapeHtml(label));
+
         return String.format(java.util.Locale.US,
                 """
                         <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <style>
                                 .badge-text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
                             </style>
-                            <rect x="0.5" y="0.5" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="0.6" />
                             %s
-                            <text x="%d" y="%d" dominant-baseline="middle" class="badge-text">%s</text>
                         </svg>
                         """,
                 width, height, width, height,
                 textColor,
-                width - 1, height - 1, bgColor, borderColor,
-                iconContent,
-                textX, textY, escapeHtml(label));
+                wrapWithLink(content, linkUrl));
     }
 
     private int estimateTextWidthBold(String text) {
@@ -455,7 +461,8 @@ public class SvgService {
             String title,
             String subtitle,
             String tag,
-            Map<String, String> colors) {
+            Map<String, String> colors,
+            String linkUrl) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -465,7 +472,6 @@ public class SvgService {
         int width = 800;
         int height = 280;
 
-        // Ícone
         double scale = 0.5;
         int iconOriginalSize = 216;
         double iconSize = iconOriginalSize * scale;
@@ -480,20 +486,13 @@ public class SvgService {
                 """
                 .formatted(iconColor);
 
-        // Layout de Texto
         int titleY = (int) (iconY + iconSize + 40);
         int subY = titleY + 25;
         int tagY = subY + 35;
-
-        // Tag
         int tagWidth = estimateTextWidthBold(tag) + 40;
         int tagX = (width - tagWidth) / 2;
-
-        // --- Setas ---
         String arrowPath = "M0 0 L12 12 L24 0";
-
         int arrowsY = tagY - 55;
-
         int leftArrowX = 130;
         int rightArrowX = width - 154;
 
@@ -506,6 +505,34 @@ public class SvgService {
                     <path d="%s" class="arrow-anim" style="animation-delay: 0.60s" transform="translate(0, 56)" />
                 </g>
                 """, arrowPath, arrowPath, arrowPath, arrowPath, arrowPath);
+
+        String content = String.format(java.util.Locale.US,
+                """
+                            <g class="fade-in">
+                                <g transform="translate(%.1f, %.1f) scale(%.1f)">%s</g>
+                                <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
+                                <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
+                                <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
+                                <text x="50%%" y="%d" text-anchor="middle" dominant-baseline="middle" class="banner-tag">%s</text>
+
+                                <!-- Setas Esquerda -->
+                                <g transform="translate(%d, %d)">
+                                    %s
+                                </g>
+
+                                <!-- Setas Direita -->
+                                <g transform="translate(%d, %d)">
+                                    %s
+                                </g>
+                            </g>
+                        """,
+                iconX, iconY, scale, iconPaths,
+                titleY, escapeHtml(title),
+                subY, escapeHtml(subtitle),
+                tagX, tagY, tagWidth, titleColor, titleColor,
+                tagY + 14, escapeHtml(tag),
+                leftArrowX, arrowsY, arrowGroup,
+                rightArrowX, arrowsY, arrowGroup);
 
         return String.format(java.util.Locale.US,
                 """
@@ -535,35 +562,12 @@ public class SvgService {
                                     100%% { opacity: 0; transform: translateY(3px); }
                                 }
                             </style>
-
-                            <g class="fade-in">
-                                <g transform="translate(%.1f, %.1f) scale(%.1f)">%s</g>
-                                <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
-                                <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
-                                <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
-                                <text x="50%%" y="%d" text-anchor="middle" dominant-baseline="middle" class="banner-tag">%s</text>
-
-                                <!-- Setas Esquerda -->
-                                <g transform="translate(%d, %d)">
-                                    %s
-                                </g>
-
-                                <!-- Setas Direita -->
-                                <g transform="translate(%d, %d)">
-                                    %s
-                                </g>
-                            </g>
+                            %s
                         </svg>
                         """,
                 width, height, width, height,
                 titleColor, textColor, titleColor, arrowColor,
-                iconX, iconY, scale, iconPaths,
-                titleY, escapeHtml(title),
-                subY, escapeHtml(subtitle),
-                tagX, tagY, tagWidth, titleColor, titleColor,
-                tagY + 14, escapeHtml(tag),
-                leftArrowX, arrowsY, arrowGroup,
-                rightArrowX, arrowsY, arrowGroup);
+                wrapWithLink(content, linkUrl));
     }
 
     // --- CARD DE ESTATÍSTICAS ---
@@ -820,7 +824,8 @@ public class SvgService {
             List<com.n33miaz.stats.service.GithubService.LanguageStat> ghLangs,
             com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
             Map<String, String> colors,
-            boolean hideBorder) {
+            boolean hideBorder,
+            String linkUrl) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -934,17 +939,9 @@ public class SvgService {
 
         String commonCss = getCommonStyles(colors);
 
-        return String.format(java.util.Locale.US,
+        // Conteúdo interno
+        String content = String.format(java.util.Locale.US,
                 """
-                        <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <style>
-                                %s
-                                .donut-segment { opacity: 0; animation: fadeIn 1s ease-out forwards; }
-                                .center-txt { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                                .center-lbl { font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.8; }
-                                @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-                            </style>
-
                             <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
                             <g class="fade-in d-1">
@@ -969,10 +966,7 @@ public class SvgService {
                                 <text x="%.1f" y="%.1f" text-anchor="middle" class="center-lbl">Langs</text>
                                 %s
                             </g>
-                        </svg>
                         """,
-                width, height, width, height,
-                commonCss, titleColor, textColor,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                 leftTitleX, rightTitleX,
                 halfWidth, halfWidth, height - 25, textColor,
@@ -984,6 +978,23 @@ public class SvgService {
                 rightDonutX, centerY - 5, filteredWaka.size(),
                 rightDonutX, centerY + 12,
                 wakaLegendSvg.toString());
+
+        return String.format(java.util.Locale.US,
+                """
+                        <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <style>
+                                %s
+                                .donut-segment { opacity: 0; animation: fadeIn 1s ease-out forwards; }
+                                .center-txt { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .center-lbl { font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.8; }
+                                @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+                            </style>
+                            %s
+                        </svg>
+                        """,
+                width, height, width, height,
+                commonCss, titleColor, textColor,
+                wrapWithLink(content, linkUrl));
     }
 
     // --- GRÁFICO DE CONTRIBUIÇÃO (GitHub + WakaTime) ---
@@ -1166,7 +1177,7 @@ public class SvgService {
 
     // --- DASHBOARD DE MÚSICA ---
     public String generateMusicDashboard(MusicDashboardData data, java.util.Map<String, String> colors,
-            boolean hideBorder, String periodText) {
+            boolean hideBorder, String periodText, String linkUrl) {
 
         String titleColor = colors.getOrDefault("title_color", "2f80ed");
         String textColor = colors.getOrDefault("text_color", "434d58");
@@ -1222,64 +1233,69 @@ public class SvgService {
 
         String trackName = capitalizeTitle(data.currentTrack().name());
 
-        return """
-                <svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <style>
-                        %s
-                        .section-header { font: 700 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; text-transform: uppercase; letter-spacing: 1px; }
-                        .track-title { font: 700 19px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .track-artist { font: 400 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.9; }
-                        .stat-title { font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
-                        .album-art { filter: drop-shadow(0px 8px 16px rgba(0,0,0,0.3)); }
-                    </style>
-
-                    <rect x="0.5" y="0.5" rx="10" height="214" width="799" fill="#%s" stroke="#%s" stroke-opacity="%s" />
-
-                    <defs>
-                        <clipPath id="clip-main"><rect x="%d" y="%d" width="%d" height="%d" rx="6" /></clipPath>
-                        <clipPath id="clip-circle"><circle cx="16" cy="16" r="16" /></clipPath>
-                        <clipPath id="clip-square"><rect x="0" y="0" width="32" height="32" rx="4" /></clipPath>
-                    </defs>
-
-                    <!-- ESQUERDA -->
-                    <g class="fade-in d-1">
-                        <text x="%d" y="30" text-anchor="middle" class="section-header">%s</text>
-                        %s
-                        <text x="%d" y="90" text-anchor="start" class="track-title">%s</text>
-                        <text x="%d" y="115" text-anchor="start" class="track-artist">%s</text>
-                        %s %s
-                    </g>
-
-                    <line x1="%d" y1="30" x2="%d" y2="%d" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
-
-                    <!-- DIREITA -->
-                    <g class="fade-in d-2">
-                        <text x="%d" y="30" text-anchor="middle" class="section-header">Top Artists</text>
-                        %s
-                    </g>
-
-                    <g class="fade-in d-3">
-                        <text x="%d" y="30" text-anchor="middle" class="section-header">Top Albums</text>
-                        %s
-                    </g>
-
-                    %s
-                </svg>
+        String content = String.format(java.util.Locale.US,
                 """
-                .formatted(
-                        commonCss, titleColor, titleColor, textColor, textColor, textColor,
-                        bgColor, borderColor, hideBorder ? "0" : "1",
-                        imgX, imgY, imgSize, imgSize,
-                        leftCenter, statusText,
-                        coverImage,
-                        textX, escapeHtml(truncate(trackName, 16)),
-                        textX, escapeHtml(truncate(data.currentTrack().artist(), 25)),
-                        equalizer, playsBadge,
-                        dividerX, dividerX, bottomY, textColor,
-                        col1X + 90, artistsList,
-                        col2X + 90, albumsList,
-                        periodBadge);
+                            <rect x="0.5" y="0.5" rx="10" height="214" width="799" fill="#%s" stroke="#%s" stroke-opacity="%s" />
+
+                            <defs>
+                                <clipPath id="clip-main"><rect x="%d" y="%d" width="%d" height="%d" rx="6" /></clipPath>
+                                <clipPath id="clip-circle"><circle cx="16" cy="16" r="16" /></clipPath>
+                                <clipPath id="clip-square"><rect x="0" y="0" width="32" height="32" rx="4" /></clipPath>
+                            </defs>
+
+                            <!-- ESQUERDA -->
+                            <g class="fade-in d-1">
+                                <text x="%d" y="30" text-anchor="middle" class="section-header">%s</text>
+                                %s
+                                <text x="%d" y="90" text-anchor="start" class="track-title">%s</text>
+                                <text x="%d" y="115" text-anchor="start" class="track-artist">%s</text>
+                                %s %s
+                            </g>
+
+                            <line x1="%d" y1="30" x2="%d" y2="%d" stroke="#%s" stroke-width="1" stroke-opacity="0.2" />
+
+                            <!-- DIREITA -->
+                            <g class="fade-in d-2">
+                                <text x="%d" y="30" text-anchor="middle" class="section-header">Top Artists</text>
+                                %s
+                            </g>
+
+                            <g class="fade-in d-3">
+                                <text x="%d" y="30" text-anchor="middle" class="section-header">Top Albums</text>
+                                %s
+                            </g>
+
+                            %s
+                        """,
+                bgColor, borderColor, hideBorder ? "0" : "1",
+                imgX, imgY, imgSize, imgSize,
+                leftCenter, statusText,
+                coverImage,
+                textX, escapeHtml(truncate(trackName, 16)),
+                textX, escapeHtml(truncate(data.currentTrack().artist(), 25)),
+                equalizer, playsBadge,
+                dividerX, dividerX, bottomY, textColor,
+                col1X + 90, artistsList,
+                col2X + 90, albumsList,
+                periodBadge);
+
+        return String.format(java.util.Locale.US,
+                """
+                        <svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <style>
+                                %s
+                                .section-header { font: 700 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; text-transform: uppercase; letter-spacing: 1px; }
+                                .track-title { font: 700 19px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .track-artist { font: 400 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.9; }
+                                .stat-title { font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; opacity: 0.7; }
+                                .album-art { filter: drop-shadow(0px 8px 16px rgba(0,0,0,0.3)); }
+                            </style>
+                            %s
+                        </svg>
+                        """,
+                commonCss, titleColor, titleColor, textColor, textColor, textColor,
+                wrapWithLink(content, linkUrl));
     }
 
     // --- HELPERS ---
@@ -1567,6 +1583,13 @@ public class SvgService {
     }
 
     // --- UTILS ---
+
+    private String wrapWithLink(String content, String url) {
+        if (url == null || url.isEmpty()) {
+            return content;
+        }
+        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", url, content);
+    }
 
     private String escapeHtml(String s) {
         if (s == null)

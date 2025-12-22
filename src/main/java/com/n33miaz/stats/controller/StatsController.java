@@ -164,7 +164,7 @@ public class StatsController {
                 });
     }
 
-    @Operation(summary = "Banner do Projeto", description = "Gera um banner largo com título, subtítulo e tag (estilo LumiLivre).")
+    @Operation(summary = "Banner do Projeto", description = "Gera um banner largo com título, subtítulo e tag.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/banner")
     public ResponseEntity<String> getProjectBanner(
@@ -180,7 +180,9 @@ public class StatsController {
         if (text_color != null)
             colors.put("text_color", text_color);
 
-        String svg = svgService.generateProjectBanner(title, subtitle, tag, colors);
+        String linkUrl = "https://github.com/TCC-DS-2025";
+
+        String svg = svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl);
         return createSvgResponse(svg, 86400);
     }
 
@@ -402,7 +404,8 @@ public class StatsController {
             @Parameter(description = "Texto do badge (opcional)") @RequestParam(required = false) String label,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Link ao clicar (opcional)") @RequestParam(required = false) String link) {
 
         Map<String, String> colors = new HashMap<>();
         if (bg_color != null)
@@ -417,7 +420,7 @@ public class StatsController {
         return badgeService.getIconBase64(icon)
                 .defaultIfEmpty("")
                 .map(base64 -> {
-                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors);
+                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, link);
                     return createSvgResponse(svg, 86400);
                 });
     }
@@ -473,7 +476,7 @@ public class StatsController {
         });
     }
 
-    @Operation(summary = "Top Linguagens", description = "Gráfico de rosca mostrando linguagens mais usadas (GitHub) e foco semanal (WakaTime).")
+    @Operation(summary = "Top Linguagens", description = "Gráfico de rosca mostrando linguagens mais usadas.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/langs")
     public Mono<ResponseEntity<String>> getLanguagesCard(
@@ -500,6 +503,8 @@ public class StatsController {
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
+        String linkUrl = "https://wakatime.com/@" + finalWakaUser;
+
         return Mono.zip(
                 githubService.fetchTopLanguages(username),
                 wakaTimeService.getWeeklyStats(finalWakaUser)
@@ -509,7 +514,7 @@ public class StatsController {
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
                     var wakaData = tuple.getT2();
-                    String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border);
+                    String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border, linkUrl);
                     return createSvgResponse(svg, 3600 * 24);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -568,18 +573,19 @@ public class StatsController {
                 }));
     }
 
-    @Operation(summary = "Dashboard de Música (LastFM)", description = "Mostra a música tocando agora (ou última), top artistas e top álbuns.")
+    @Operation(summary = "Dashboard de Música (LastFM)", description = "Mostra a música tocando agora e top artistas.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/music")
     public Mono<ResponseEntity<String>> getMusicCard(
             @Parameter(description = "Usuário LastFM") @RequestParam String user,
-            @Parameter(description = "Período (overall, 7day, 1month, 3month, 12month)") @RequestParam(required = false, defaultValue = "7day") String period,
+            @Parameter(description = "Período") @RequestParam(required = false, defaultValue = "7day") String period,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
             @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
             colors.put("title_color", title_color);
@@ -601,9 +607,11 @@ public class StatsController {
             default -> "7 Days";
         };
 
+        String linkUrl = "https://www.last.fm/user/" + user;
+
         return lastFmService.getDashboardData(user, period)
                 .map(data -> {
-                    String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText);
+                    String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText, linkUrl);
                     return createSvgResponse(svg, 60);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
