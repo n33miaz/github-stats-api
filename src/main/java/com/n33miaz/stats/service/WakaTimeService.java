@@ -54,6 +54,9 @@ public class WakaTimeService {
         LocalDate start = end.minusDays(days);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
+        String url = "/users/" + username + "/summaries?start=" + start.format(fmt) + "&end=" + end.format(fmt);
+        System.out.println("Fetching WakaTime: " + url);
+
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/summaries")
                         .queryParam("api_key", apiKey)
@@ -63,9 +66,13 @@ public class WakaTimeService {
                 .retrieve()
                 .bodyToMono(WakaTimeSummaryResponse.class)
                 .doOnNext(response -> {
+                    System.out.println("WakaTime Success for " + username);
                     Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
                     if (cache != null)
                         cache.put(cacheKey, response);
+                })
+                .doOnError(e -> {
+                    System.err.println("ERRO WakaTime (" + username + "): " + e.getMessage());
                 });
     }
 

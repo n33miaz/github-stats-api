@@ -28,6 +28,7 @@ Este projeto foi construído com base em ideias e conceitos visuais de grandes p
 
 - **Java 17**
 - **Spring Boot 3.4** (WebFlux/Reactor)
+- **Spring Scheduling** (Automação de tarefas de manutenção)
 - **Project Reactor** (Programação Reativa para chamadas assíncronas não-bloqueantes)
 - **Caffeine Cache** (Gerenciamento de cache em memória de alta performance)
 - **GraphQL** (Consumo otimizado da API do GitHub)
@@ -38,6 +39,18 @@ Este projeto foi construído com base em ideias e conceitos visuais de grandes p
 
 A API não usa bibliotecas pesadas de processamento de imagem (como AWT ou Java2D) para manter o container leve. **Ela gera XML (SVG) puro via manipulação de Strings.**
 
+### Ciclo de Vida & Cache Inteligente
+
+Para resolver o problema de dados desatualizados (como _streaks_ travados) sem sacrificar a performance, a API utiliza um sistema híbrido de cache:
+
+1.  **Cache Seletivo:** Imagens pesadas (capas de álbuns, ícones em Base64) ficam em cache por **7 dias**. Dados voláteis (commits do dia, música atual) têm ciclos de vida curtos.
+2.  **Maintenance Service (Background):**
+    - **00:00 (Limpeza):** Um _Scheduler_ limpa automaticamente os caches de estatísticas diárias para garantir a virada do dia.
+    - **04:00 (Warm-up):** O sistema executa um "aquecimento" automático, buscando os dados mais recentes do GitHub e WakaTime na madrugada.
+    - **Resultado:** Quando acesso meu perfil pela manhã, os gráficos já estão atualizados e o SVG é servido instantaneamente do cache (0ms de latência de processamento).
+
+### Fluxo de Requisição
+
 1.  **Request:** O cliente (GitHub Profile) pede uma imagem (ex: `/api/stats`).
 2.  **Filter Check:** O `UserRestrictionFilter` verifica se o usuário é permitido.
 3.  **Cache Check:** Verifica se já existe esse SVG gerado e válido no Caffeine Cache.
@@ -46,35 +59,32 @@ A API não usa bibliotecas pesadas de processamento de imagem (como AWT ou Java2
     - WakaTime API (para tempo de codificação).
     - Last.fm API (para música atual).
 5.  **SVG Assembly:** Os dados são injetados em templates de Strings que formam o SVG.
-    - _Nota:_ Imagens externas (capas de álbum, ícones) são baixadas e convertidas para **Base64** no backend para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
+    - _Nota:_ Imagens externas são convertidas para **Base64** no backend para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
 6.  **Response:** Retorna o SVG com headers de cache apropriados.
 
 ## 🚧 Desafios e Soluções
 
 Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:
 
-1.  **Cálculo de Largura de Texto sem Fontes:**
+1.  **Dados Estagnados vs. Performance:**
+    - _Problema:_ Cachear por muito tempo fazia o _Streak_ travar no dia anterior. Cachear por pouco tempo causava lentidão e atingia o rate-limit das APIs externas.
+    - _Solução:_ Implementação de **Cache Eviction & Warm-up**. O sistema se "auto-atualiza" na madrugada, garantindo dados frescos no início do dia sem penalizar o tempo de resposta do usuário.
 
+2.  **Cálculo de Largura de Texto sem Fontes:**
     - _Problema:_ Como o SVG é gerado no backend sem uma engine gráfica instalada no OS, centralizar textos ou calcular o tamanho do background de um badge é difícil.
     - _Solução:_ Criei um algoritmo heurístico (`estimateTextWidth`) que "chuta" a largura baseada na largura média dos caracteres da fonte Segoe UI (maiúsculas ocupam mais, 'i' ocupa menos, etc.).
 
-2.  **Rate Limiting do GitHub:**
-
-    - _Problema:_ A API do GitHub é restrita. Fazer requisições a cada _page load_ do perfil derrubaria a API rapidamente.
-    - _Solução:_ Implementação agressiva de Cache (Caffeine). Dados pesados expiram em dias, dados voláteis (música tocando) expiram em segundos ou minutos.
-
 3.  **Imagens Externas no GitHub (Camo Proxy):**
-
     - _Problema:_ O GitHub usa um proxy (Camo) para anonimizar imagens. Se o SVG linkar uma imagem externa (ex: capa do álbum do Last.fm via URL http), muitas vezes o Camo bloqueia ou falha.
     - _Solução:_ A API baixa a imagem no backend, converte para Base64 e embuti a string da imagem direto no SVG. Isso aumentou o tamanho do payload, mas garantiu a renderização 100% das vezes.
 
 4.  **Hospedagem Gratuita (Cold Start):**
     - _Problema:_ O plano free do Render "hiberna" após inatividade. O primeiro request pode demorar ~50 segundos.
-    - _Solução:_ Otimizei o startup do Spring Boot removendo dependências desnecessárias, mas o "cold start" é inevitável no free tier. O cache ajuda nas requisições subsequentes.
+    - _Solução:_ Otimizei o startup do Spring Boot removendo dependências desnecessárias e configurei o _Warm-up_ para manter a aplicação "quente" nos horários críticos.
 
 ## 🚀 Endpoints Principais
 
-A documentação interativa (Swagger) está disponível em: 
+A documentação interativa (Swagger) está disponível em:
 <br>
 https://github-stats-api-fmwm.onrender.com/swagger-ui/index.html#/.
 
