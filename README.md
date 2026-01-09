@@ -1,10 +1,12 @@
 # Github Stats API
 
 API em Java/Spring Boot para gerar métricas, dashboards e cards SVG dinâmicos para perfis do GitHub.
+<br><br>
+A documentação interativa (Swagger) está disponível em: [github-stats-api.duckdns.org/swagger-ui](https://github-stats-api.duckdns.org/swagger-ui/index.html#/).
 
 ## ⚠️ Restrição de Uso
 
-Como esta API está hospedada no **plano gratuito do Render**, os recursos de infraestrutura (CPU/RAM) são limitados. Para garantir a estabilidade do serviço e evitar que a aplicação fique indisponível por excesso de uso, implementei um **filtro de segurança**.
+Como esta API está hospedada com o **Free Tier do OCI** (Oracle Cloud Infrastructure), os recursos (CPU/RAM) são limitados. Para garantir a estabilidade do serviço e evitar que a aplicação fique indisponível por excesso de uso, implementei um **filtro de uso**.
 
 **Atualmente, a API está restrita exclusivamente para o uso no perfil `@n33miaz`.**
 
@@ -81,17 +83,3 @@ Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:
 4.  **Hospedagem Gratuita (Cold Start):**
     - _Problema:_ O plano free do Render "hiberna" após inatividade. O primeiro request pode demorar ~50 segundos.
     - _Solução:_ Otimizei o startup do Spring Boot removendo dependências desnecessárias e configurei o _Warm-up_ para manter a aplicação "quente" nos horários críticos.
-
-## 🚀 Endpoints Principais
-
-A documentação interativa (Swagger) está disponível em:
-<br>
-https://github-stats-api-fmwm.onrender.com/swagger-ui/index.html#/.
-
-- `/api/stats`: Card geral com commits, PRs, Issues e Rank.
-- `/api/streak`: Contador de dias consecutivos codando.
-- `/api/langs`: Gráfico de rosca com linguagens mais usadas (GitHub + WakaTime).
-- `/api/graph`: Gráfico de área (estilo stock market) de contribuições.
-- `/api/music`: Dashboard do Last.fm (Música atual + Top Artistas).
-- `/api/pin`: Card customizado para repositórios.
-- `/api/layout/*`: Endpoints que combinam múltiplos cards em uma única imagem horizontal.
