@@ -18,25 +18,18 @@ public class MaintenanceController {
     @Autowired
     private CacheMaintenanceService maintenanceService;
 
-    private static final String ADMIN_SECRET = "admin123";
+    @org.springframework.beans.factory.annotation.Value("${admin.secret:admin123}")
+    private String adminSecret;
 
-    @Operation(summary = "Limpar Cache", description = "Força a limpeza imediata dos caches de estatísticas.")
-    @PostMapping("/clear")
-    public ResponseEntity<String> clearCache(@RequestParam String secret) {
-        if (!ADMIN_SECRET.equals(secret)) {
+    @Operation(summary = "Forçar Atualização", description = "Dispara o processo de atualização de cache imediatamente (sem limpar o anterior).")
+    @PostMapping("/refresh")
+    public ResponseEntity<String> refreshCache(@RequestParam String secret) {
+        if (!adminSecret.equals(secret)) {
             return ResponseEntity.status(403).body("Forbidden");
         }
-        maintenanceService.evictDailyCaches();
-        return ResponseEntity.ok("Caches de estatísticas limpos com sucesso.");
-    }
 
-    @Operation(summary = "Rodar Warm-up", description = "Força a atualização dos dados (GitHub/WakaTime) agora.")
-    @PostMapping("/warm")
-    public ResponseEntity<String> runWarmUp(@RequestParam String secret) {
-        if (!ADMIN_SECRET.equals(secret)) {
-            return ResponseEntity.status(403).body("Forbidden");
-        }
-        new Thread(() -> maintenanceService.warmUpCache()).start();
-        return ResponseEntity.ok("Processo de aquecimento iniciado em background. Verifique os logs.");
+        new Thread(() -> maintenanceService.scheduledRefresh()).start();
+
+        return ResponseEntity.ok("Processo de atualização iniciado em background. Verifique os logs.");
     }
 }

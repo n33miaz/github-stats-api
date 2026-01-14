@@ -135,4 +135,34 @@ public class WakaTimeService {
                         cache.put(username, response);
                 });
     }
+
+    // --- MÉTODOS REFRESH ---
+
+    public Mono<Void> refreshDailySummaries(String username, int days) {
+        String cacheKey = username + "_" + days;
+        return fetchDailySummariesFromApi(username, days, cacheKey)
+                .then()
+                .onErrorResume(e -> {
+                    System.err.println("Erro ao atualizar WakaTime Daily: " + e.getMessage());
+                    return Mono.empty();
+                });
+    }
+
+    public Mono<Void> refreshAllTimeStats(String username) {
+        return fetchAllTimeStatsFromApi(username)
+                .then()
+                .onErrorResume(e -> {
+                    System.err.println("Erro ao atualizar WakaTime AllTime: " + e.getMessage());
+                    return Mono.empty();
+                });
+    }
+
+    public Mono<Void> refreshWeeklyStats(String username) {
+        return fetchWeeklyStatsFromApi(username)
+                .then()
+                .onErrorResume(e -> {
+                    System.err.println("Erro ao atualizar WakaTime Weekly: " + e.getMessage());
+                    return Mono.empty();
+                });
+    }
 }

@@ -29,6 +29,17 @@ public class LastFmService {
 
     private static final String PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
 
+    private static final String FALLBACK_IMAGE_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+                <rect width="100" height="100" fill="#161b22" rx="4"/>
+                <text x="50" y="45" font-family="Segoe UI, sans-serif" font-size="30" fill="#d73a49" text-anchor="middle">⚠️</text>
+                <text x="50" y="75" font-family="Segoe UI, sans-serif" font-size="14" fill="#8b949e" text-anchor="middle">Reload</text>
+            </svg>
+            """;
+
+    private static final String FALLBACK_BASE64 = "data:image/svg+xml;base64," +
+            java.util.Base64.getEncoder().encodeToString(FALLBACK_IMAGE_SVG.getBytes());
+
     public LastFmService(WebClient.Builder webClientBuilder) {
         this.webClient = webClientBuilder
                 .baseUrl("http://ws.audioscrobbler.com/2.0/")
@@ -218,10 +229,11 @@ public class LastFmService {
 
     // --- DOWNLOAD DE IMAGEM ---
     private Mono<String> downloadImageAsBase64(String url) {
-        if (isInvalidImage(url))
+        if (isInvalidImage(url)) {
             return Mono.just("");
+        }
 
-        // pega o cache
+        // Pega do cache
         Cache cache = cacheManager.getCache(CacheConfig.IMAGES);
         if (cache != null) {
             String cachedImage = cache.get(url, String.class);
@@ -230,20 +242,18 @@ public class LastFmService {
             }
         }
 
-        // se não tem cache, baixa
+        // Baixa da web
         return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
                 .map(bytes -> {
                     String base64 = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes);
-
-                    // salva
                     if (cache != null) {
                         cache.put(url, base64);
                     }
                     return base64;
                 })
                 .onErrorResume(e -> {
-                    System.out.println("      [Erro Download] Falha ao baixar imagem: " + url);
-                    return Mono.just("");
+                    System.out.println("      [Erro Download] Falha ao baixar imagem: " + url + " -> Usando Fallback");
+                    return Mono.just(FALLBACK_BASE64);
                 });
     }
 
@@ -293,5 +303,16 @@ public class LastFmService {
     }
 
     public record MusicDashboardData(TrackInfo currentTrack, List<SimpleItem> topArtists, List<SimpleItem> topAlbums) {
+    }
+
+    // --- MÉTODOS REFRESH ---
+
+    public Mono<Void> refreshDashboardData(String username, String period) {
+        return fetchStaticDataFromApi(username, period)
+                .then()
+                .onErrorResume(e -> {
+                    System.err.println("Erro ao atualizar LastFM Dashboard: " + e.getMessage());
+                    return Mono.empty();
+                });
     }
 }

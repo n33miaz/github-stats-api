@@ -128,8 +128,9 @@ public class GithubService {
     Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
     if (cache != null) {
       StatsData cachedStats = cache.get(username, StatsData.class);
-      if (cachedStats != null)
+      if (cachedStats != null) {
         return Mono.just(cachedStats);
+      }
     }
     return fetchUserStatsFromApi(username);
   }
@@ -433,5 +434,56 @@ public class GithubService {
         .sorted((a, b) -> Long.compare(b.size(), a.size()))
         .limit(20)
         .toList();
+  }
+
+  // --- MÉTODOS REFRESH ---
+
+  public Mono<Void> refreshUserStats(String username) {
+    return fetchUserStatsFromApi(username)
+        .map(stats -> {
+          return stats;
+        })
+        .then()
+        .onErrorResume(e -> {
+          System.err.println("Erro ao atualizar Stats (mantendo cache antigo): " + e.getMessage());
+          return Mono.empty();
+        });
+  }
+
+  public Mono<Void> refreshStreakStats(String username) {
+    return fetchStreakStatsFromApi(username)
+        .then()
+        .onErrorResume(e -> {
+          System.err.println("Erro ao atualizar Streak: " + e.getMessage());
+          return Mono.empty();
+        });
+  }
+
+  public Mono<Void> refreshContributions(String username) {
+    return fetchContributionsFromApi(username)
+        .then()
+        .onErrorResume(e -> {
+          System.err.println("Erro ao atualizar Contribuições: " + e.getMessage());
+          return Mono.empty();
+        });
+  }
+
+  public Mono<Void> refreshTopLanguages(String username) {
+    return fetchTopLanguagesFromApi(username)
+        .then()
+        .onErrorResume(e -> {
+          System.err.println("Erro ao atualizar Linguagens: " + e.getMessage());
+          return Mono.empty();
+        });
+  }
+
+  public Mono<Void> refreshRepository(String owner, String name) {
+    String cacheKey = owner + "/" + name;
+    return fetchRepositoryFromApi(owner, name, cacheKey)
+        .then()
+        .onErrorResume(e -> {
+          System.err.println("Erro ao atualizar Repo " + name + ": " + e.getMessage());
+          return Mono.empty();
+        });
   }
 }

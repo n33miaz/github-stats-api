@@ -17,6 +17,17 @@ public class BadgeService {
 
     private static final Map<String, String> ETERNAL_ICON_CACHE = new ConcurrentHashMap<>();
 
+    private static final String FALLBACK_ICON_SVG = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#8b949e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            """;
+
+    private static final String FALLBACK_ICON_BASE64 = "data:image/svg+xml;base64," +
+            java.util.Base64.getEncoder().encodeToString(FALLBACK_ICON_SVG.getBytes());
+
     static {
         String gmailSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"#EA4335\"><path d=\"M24 4.5v15c0 .85-.65 1.5-1.5 1.5H1.5C.65 21 0 20.35 0 19.5v-15C0 3.65.65 3 1.5 3h21C23.35 3 24 3.65 24 4.5zM12 12.81L21.3 6.25h-18.6L12 12.81zM3.25 18h17.5V8.34L12.5 13.75 3.25 8.34V18z\"/></svg>";
         String gmailBase64 = "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(gmailSvg.getBytes());
@@ -66,12 +77,17 @@ public class BadgeService {
                     String base64 = "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(bytes);
                     ETERNAL_ICON_CACHE.put(cacheKey, base64);
                     return base64;
+                })
+                .onErrorResume(e -> {
+                    System.err.println("Erro ao baixar ícone: " + cacheKey);
+                    return Mono.just(FALLBACK_ICON_BASE64);
                 });
     }
 
     public Mono<String> fetchImageBase64(String url) {
-        if (url == null || url.isEmpty()) return Mono.just("");
-        
+        if (url == null || url.isEmpty())
+            return Mono.just("");
+
         if (ETERNAL_ICON_CACHE.containsKey(url)) {
             return Mono.just(ETERNAL_ICON_CACHE.get(url));
         }
@@ -79,9 +95,9 @@ public class BadgeService {
         return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
                 .map(bytes -> {
                     String base64 = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
-                    ETERNAL_ICON_CACHE.put(url, base64); 
+                    ETERNAL_ICON_CACHE.put(url, base64);
                     return base64;
                 })
-                .onErrorReturn("");
+                .onErrorResume(e -> Mono.just(FALLBACK_ICON_BASE64));
     }
 }
