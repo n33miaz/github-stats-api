@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -38,19 +39,49 @@ public class GithubService {
         .build();
   }
 
+  // =========================================================
+  // Read-through helper: fresh hit → fetch → shadow fallback
+  // =========================================================
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
+                                  Class<T> type, Mono<T> fetcher) {
+    Cache fresh = cacheManager.getCache(freshName);
+    if (fresh != null) {
+      T cached = fresh.get(key, type);
+      if (cached != null) return Mono.just(cached);
+    }
+    return fetcher
+        .timeout(Duration.ofSeconds(8))
+        .onErrorResume(err -> {
+          System.err.println("GitHub fetch failed (" + freshName + "/" + key + "): "
+              + err.getMessage() + " — tentando shadow cache");
+          Cache shadow = cacheManager.getCache(shadowName);
+          if (shadow != null) {
+            T stale = shadow.get(key, type);
+            if (stale != null) {
+              System.out.println("    ↳ servindo dado stale de " + shadowName);
+              return Mono.just(stale);
+            }
+          }
+          return Mono.empty();
+        });
+  }
+
+  private void storeBoth(String freshName, String shadowName, String key, Object value) {
+    Cache fresh = cacheManager.getCache(freshName);
+    Cache shadow = cacheManager.getCache(shadowName);
+    if (fresh != null) fresh.put(key, value);
+    if (shadow != null) shadow.put(key, value);
+  }
+
   // --- Fetch Repository (Pins) ---
   public Mono<GithubResponse.Repository> fetchRepository(String owner, String name) {
     String cacheKey = owner + "/" + name;
-    Cache cache = cacheManager.getCache(CacheConfig.GITHUB_REPO);
-
-    if (cache != null) {
-      GithubResponse.Repository cachedRepo = cache.get(cacheKey, GithubResponse.Repository.class);
-      if (cachedRepo != null) {
-        return Mono.just(cachedRepo);
-      }
-    }
-
-    return fetchRepositoryFromApi(owner, name, cacheKey);
+    return readThrough(
+        CacheConfig.GITHUB_REPO,
+        CacheConfig.GITHUB_REPO_FALLBACK,
+        cacheKey,
+        GithubResponse.Repository.class,
+        fetchRepositoryFromApi(owner, name, cacheKey));
   }
 
   private Mono<GithubResponse.Repository> fetchRepositoryFromApi(String owner, String name, String cacheKey) {
@@ -79,22 +110,20 @@ public class GithubService {
           }
           return response.data().repository();
         })
-        .doOnNext(repo -> {
-          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_REPO);
-          if (cache != null)
-            cache.put(cacheKey, repo);
-        });
+        .doOnNext(repo -> storeBoth(
+            CacheConfig.GITHUB_REPO,
+            CacheConfig.GITHUB_REPO_FALLBACK,
+            cacheKey, repo));
   }
 
   // --- Fetch Contributions ---
   public Mono<GithubContributionResponse> fetchContributions(String username) {
-    Cache cache = cacheManager.getCache(CacheConfig.GITHUB_CONTRIB);
-    if (cache != null) {
-      var cached = cache.get(username, GithubContributionResponse.class);
-      if (cached != null)
-        return Mono.just(cached);
-    }
-    return fetchContributionsFromApi(username);
+    return readThrough(
+        CacheConfig.GITHUB_CONTRIB,
+        CacheConfig.GITHUB_CONTRIB_FALLBACK,
+        username,
+        GithubContributionResponse.class,
+        fetchContributionsFromApi(username));
   }
 
   private Mono<GithubContributionResponse> fetchContributionsFromApi(String username) {
@@ -116,23 +145,20 @@ public class GithubService {
         .bodyValue(Map.of("query", query, "variables", Map.of("username", username)))
         .retrieve()
         .bodyToMono(GithubContributionResponse.class)
-        .doOnNext(response -> {
-          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_CONTRIB);
-          if (cache != null)
-            cache.put(username, response);
-        });
+        .doOnNext(response -> storeBoth(
+            CacheConfig.GITHUB_CONTRIB,
+            CacheConfig.GITHUB_CONTRIB_FALLBACK,
+            username, response));
   }
 
   // --- User Stats ---
   public Mono<StatsData> fetchUserStats(String username) {
-    Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
-    if (cache != null) {
-      StatsData cachedStats = cache.get(username, StatsData.class);
-      if (cachedStats != null) {
-        return Mono.just(cachedStats);
-      }
-    }
-    return fetchUserStatsFromApi(username);
+    return readThrough(
+        CacheConfig.GITHUB_STATS,
+        CacheConfig.GITHUB_STATS_FALLBACK,
+        username,
+        StatsData.class,
+        fetchUserStatsFromApi(username));
   }
 
   private Mono<StatsData> fetchUserStatsFromApi(String username) {
@@ -152,11 +178,10 @@ public class GithubService {
           return new StatsData(totalCommits, user.repositoriesContributedTo().totalCount(),
               user.pullRequests().totalCount(), user.issues().totalCount(), rank);
         })
-        .doOnNext(stats -> {
-          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STATS);
-          if (cache != null)
-            cache.put(username, stats);
-        });
+        .doOnNext(stats -> storeBoth(
+            CacheConfig.GITHUB_STATS,
+            CacheConfig.GITHUB_STATS_FALLBACK,
+            username, stats));
   }
 
   private Mono<GithubStatsDto> fetchGraphQlStats(String username) {
@@ -256,23 +281,21 @@ public class GithubService {
 
   // --- Fetch Streak Stats ---
   public Mono<StreakStatsDto> fetchStreakStats(String username) {
-    Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STREAK);
-    if (cache != null) {
-      var cached = cache.get(username, StreakStatsDto.class);
-      if (cached != null)
-        return Mono.just(cached);
-    }
-    return fetchStreakStatsFromApi(username);
+    return readThrough(
+        CacheConfig.GITHUB_STREAK,
+        CacheConfig.GITHUB_STREAK_FALLBACK,
+        username,
+        StreakStatsDto.class,
+        fetchStreakStatsFromApi(username));
   }
 
   private Mono<StreakStatsDto> fetchStreakStatsFromApi(String username) {
     return fetchContributionsFromApi(username)
         .map(this::calculateStreak)
-        .doOnNext(stats -> {
-          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_STREAK);
-          if (cache != null)
-            cache.put(username, stats);
-        });
+        .doOnNext(stats -> storeBoth(
+            CacheConfig.GITHUB_STREAK,
+            CacheConfig.GITHUB_STREAK_FALLBACK,
+            username, stats));
   }
 
   private StreakStatsDto calculateStreak(GithubContributionResponse response) {
@@ -361,17 +384,28 @@ public class GithubService {
   }
 
   // --- Fetch Top Languages ---
+  @SuppressWarnings("unchecked")
   public Mono<List<LanguageStat>> fetchTopLanguages(String username) {
-    Cache cache = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
-    if (cache != null) {
-      var wrapper = cache.get(username);
+    Cache fresh = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
+    if (fresh != null) {
+      var wrapper = fresh.get(username);
       if (wrapper != null && wrapper.get() instanceof List) {
-        @SuppressWarnings("unchecked")
-        List<LanguageStat> cached = (List<LanguageStat>) wrapper.get();
-        return Mono.just(cached);
+        return Mono.just((List<LanguageStat>) wrapper.get());
       }
     }
-    return fetchTopLanguagesFromApi(username);
+    return fetchTopLanguagesFromApi(username)
+        .timeout(Duration.ofSeconds(8))
+        .onErrorResume(err -> {
+          System.err.println("GitHub langs fetch failed: " + err.getMessage() + " — tentando shadow cache");
+          Cache shadow = cacheManager.getCache(CacheConfig.GITHUB_LANGS_FALLBACK);
+          if (shadow != null) {
+            var wrapper = shadow.get(username);
+            if (wrapper != null && wrapper.get() instanceof List) {
+              return Mono.just((List<LanguageStat>) wrapper.get());
+            }
+          }
+          return Mono.empty();
+        });
   }
 
   private Mono<List<LanguageStat>> fetchTopLanguagesFromApi(String username) {
@@ -395,11 +429,10 @@ public class GithubService {
         .retrieve()
         .bodyToMono(com.n33miaz.stats.dto.TopLanguageResponse.class)
         .map(this::aggregateLanguages)
-        .doOnNext(stats -> {
-          Cache cache = cacheManager.getCache(CacheConfig.GITHUB_LANGS);
-          if (cache != null)
-            cache.put(username, stats);
-        });
+        .doOnNext(stats -> storeBoth(
+            CacheConfig.GITHUB_LANGS,
+            CacheConfig.GITHUB_LANGS_FALLBACK,
+            username, stats));
   }
 
   public record LanguageStat(String name, String color, long size, double percent) {
@@ -440,9 +473,6 @@ public class GithubService {
 
   public Mono<Void> refreshUserStats(String username) {
     return fetchUserStatsFromApi(username)
-        .map(stats -> {
-          return stats;
-        })
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Stats (mantendo cache antigo): " + e.getMessage());

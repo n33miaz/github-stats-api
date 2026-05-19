@@ -846,13 +846,15 @@ public class SvgService {
         double rightDonutX = halfWidth + donutOffset;
         double rightLegendX = halfWidth + 190;
 
-        // Filtros
+        // Filtros + normalização
         var ignoredGh = java.util.Set.of("Jupyter Notebook", "CSS", "HTML", "SCSS", "Makefile");
-        var ignoredWaka = java.util.Set.of("JSON", "Bash", "YAML", "XML", "Text", "Other", "INI", "Git Config", "TOML");
+        var ignoredWaka = java.util.Set.of(
+                "JSON", "Bash", "YAML", "XML", "Text", "Plain Text", "Other", "INI", "Git Config",
+                "TOML", "Properties", "Env File", "Log", "CSV", "TSV", "Diff", "Git", "GitHub Actions");
 
-        // GitHub
-        var filteredGh = ghLangs.stream()
-                .filter(l -> !ignoredGh.contains(l.name()))
+        // GitHub — aplica aliases (CSHTML/Razor → C#, TSX → TypeScript etc.) e agrega
+        var ghAggregated = aggregateGhWithAliases(ghLangs, ignoredGh);
+        var filteredGh = ghAggregated.stream()
                 .sorted((a, b) -> Long.compare(b.size(), a.size()))
                 .limit(6).toList();
         long totalSizeGh = Math.max(
@@ -885,22 +887,9 @@ public class SvgService {
             legendY_Gh += 22;
         }
 
-        // WakaTime
-        List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka = new ArrayList<>();
-        if (wakaData != null && wakaData.languages() != null) {
-            java.util.Map<String, com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> mergedMap = new java.util.HashMap<>();
-            for (var item : wakaData.languages()) {
-                if (ignoredWaka.contains(item.name()))
-                    continue;
-                String name = "Java Properties".equals(item.name()) ? "Java" : item.name();
-                mergedMap.compute(name,
-                        (k, v) -> (v == null) ? item
-                                : new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(name,
-                                        v.percent() + item.percent(), v.text()));
-            }
-            filteredWaka = mergedMap.values().stream().sorted((a, b) -> Double.compare(b.percent(), a.percent()))
-                    .limit(6).toList();
-        }
+        // WakaTime — aliases + ignorados + redistribuição (Binary, Image → 100%, Markdown → mantém 30%)
+        List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
+                processWakaLanguages(wakaData, ignoredWaka);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
@@ -1315,6 +1304,178 @@ public class SvgService {
 
         return String.format(java.util.Locale.US, "M %.2f %.2f A %.2f %.2f 0 %d 1 %.2f %.2f",
                 startX, startY, radius, radius, largeArc, endX, endY);
+    }
+
+    // =========================================================
+    // WEEKLY FOCUS — aliases, ignorados e redistribuição
+    // =========================================================
+
+    /**
+     * Linguagens "irmãs" que devem ser somadas à principal.
+     * Ex: tempo escrevendo CSHTML/Razor é tempo de C#; TSX é TypeScript; JSX é JavaScript.
+     */
+    private static final java.util.Map<String, String> LANG_ALIASES = java.util.Map.ofEntries(
+            // .NET / Razor stack
+            java.util.Map.entry("CSHTML", "C#"),
+            java.util.Map.entry("Razor", "C#"),
+            java.util.Map.entry("Razor Component", "C#"),
+            java.util.Map.entry("ASP.NET", "C#"),
+            java.util.Map.entry("Blazor", "C#"),
+            java.util.Map.entry("XAML", "C#"),
+            // React / JS ecosystem
+            java.util.Map.entry("TSX", "TypeScript"),
+            java.util.Map.entry("JSX", "JavaScript"),
+            // Vue / Svelte (templates contam como a linguagem-mãe)
+            java.util.Map.entry("Vue.js", "Vue"),
+            java.util.Map.entry("Vue Component", "Vue"),
+            java.util.Map.entry("Svelte", "JavaScript"),
+            // CSS family (se você quiser que SCSS/SASS conte como CSS — já tem ignorado, então sem efeito padrão)
+            java.util.Map.entry("SCSS", "CSS"),
+            java.util.Map.entry("SASS", "CSS"),
+            java.util.Map.entry("LESS", "CSS"),
+            java.util.Map.entry("Stylus", "CSS"),
+            java.util.Map.entry("PostCSS", "CSS"),
+            // Backend stacks
+            java.util.Map.entry("Java Properties", "Java"),
+            java.util.Map.entry("Java Server Pages", "Java"),
+            java.util.Map.entry("Blade", "PHP"),
+            java.util.Map.entry("Twig", "PHP"),
+            java.util.Map.entry("ERB", "Ruby"),
+            // Mobile
+            java.util.Map.entry("Objective-C++", "Objective-C"),
+            // Templates HTML
+            java.util.Map.entry("Handlebars", "HTML"),
+            java.util.Map.entry("Pug", "HTML"),
+            java.util.Map.entry("EJS", "HTML"),
+            java.util.Map.entry("Jinja", "HTML"),
+            java.util.Map.entry("Thymeleaf", "HTML"));
+
+    /** Linguagens cujo tempo é 100% distribuído entre as outras (ruído, não trabalho real). */
+    private static final java.util.Set<String> REDISTRIBUTE_FULL = java.util.Set.of(
+            "Binary", "Image", "Images", "PDF", "Lock", "Unknown", "Plain Text", "GitIgnore File", "Gradle");
+
+    /** Linguagens que mantêm uma fração do tempo (resto é redistribuído). Valor = fração retida. */
+    private static final java.util.Map<String, Double> REDISTRIBUTE_PARTIAL = java.util.Map.of(
+            "Markdown", 0.30,        // doc real, mas exagera o card
+            "reStructuredText", 0.30,
+            "AsciiDoc", 0.30);
+
+    private String aliasOf(String name) {
+        return LANG_ALIASES.getOrDefault(name, name);
+    }
+
+    private List<com.n33miaz.stats.service.GithubService.LanguageStat> aggregateGhWithAliases(
+            List<com.n33miaz.stats.service.GithubService.LanguageStat> raw, java.util.Set<String> ignored) {
+        java.util.Map<String, long[]> sizes = new java.util.LinkedHashMap<>(); // {size, totalSizeAll}
+        java.util.Map<String, String> colors = new java.util.HashMap<>();
+        long grandTotal = 0;
+        for (var s : raw) {
+            String canonical = aliasOf(s.name());
+            if (ignored.contains(canonical)) continue;
+            sizes.computeIfAbsent(canonical, k -> new long[]{0})[0] += s.size();
+            colors.putIfAbsent(canonical, s.color());
+            grandTotal += s.size();
+        }
+        final long total = Math.max(grandTotal, 1);
+        return sizes.entrySet().stream()
+                .map(e -> new com.n33miaz.stats.service.GithubService.LanguageStat(
+                        e.getKey(),
+                        colors.getOrDefault(e.getKey(), "#858585"),
+                        e.getValue()[0],
+                        (e.getValue()[0] * 100.0) / total))
+                .toList();
+    }
+
+    /**
+     * Pipeline:
+     * 1. alias rename
+     * 2. drop ignored
+     * 3. separa pool a redistribuir (Binary/Image = 100%, Markdown = 70%)
+     * 4. distribui o pool proporcional ao percent das linguagens restantes
+     * 5. ajusta texto de duração na mesma proporção
+     * 6. ordena desc + limit 6
+     */
+    private List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> processWakaLanguages(
+            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData, java.util.Set<String> ignored) {
+        if (wakaData == null || wakaData.languages() == null) return List.of();
+
+        record Accum(String name, double percent, double seconds) {}
+        java.util.Map<String, Accum> bucket = new java.util.LinkedHashMap<>();
+        for (var raw : wakaData.languages()) {
+            String name = aliasOf(raw.name());
+            if (ignored.contains(name)) continue;
+            double seconds = parseDurationToSeconds(raw.text());
+            bucket.merge(name, new Accum(name, raw.percent(), seconds),
+                    (a, b) -> new Accum(a.name, a.percent + b.percent, a.seconds + b.seconds));
+        }
+
+        double redistributePercent = 0.0;
+        double redistributeSeconds = 0.0;
+        java.util.Map<String, Accum> kept = new java.util.LinkedHashMap<>();
+        for (var e : bucket.entrySet()) {
+            String name = e.getKey();
+            Accum acc = e.getValue();
+            if (REDISTRIBUTE_FULL.contains(name)) {
+                redistributePercent += acc.percent;
+                redistributeSeconds += acc.seconds;
+                continue;
+            }
+            Double keepRatio = REDISTRIBUTE_PARTIAL.get(name);
+            if (keepRatio != null) {
+                double keptPercent = acc.percent * keepRatio;
+                double keptSeconds = acc.seconds * keepRatio;
+                redistributePercent += acc.percent - keptPercent;
+                redistributeSeconds += acc.seconds - keptSeconds;
+                kept.put(name, new Accum(name, keptPercent, keptSeconds));
+                continue;
+            }
+            kept.put(name, acc);
+        }
+
+        double sumKeptPercent = kept.values().stream().mapToDouble(Accum::percent).sum();
+        if (sumKeptPercent > 0 && redistributePercent > 0) {
+            java.util.Map<String, Accum> distributed = new java.util.LinkedHashMap<>();
+            for (var e : kept.entrySet()) {
+                Accum acc = e.getValue();
+                double share = acc.percent / sumKeptPercent;
+                distributed.put(e.getKey(), new Accum(
+                        acc.name,
+                        acc.percent + redistributePercent * share,
+                        acc.seconds + redistributeSeconds * share));
+            }
+            kept = distributed;
+        }
+
+        return kept.values().stream()
+                .sorted((a, b) -> Double.compare(b.percent, a.percent))
+                .limit(6)
+                .map(a -> new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
+                        a.name, a.percent, formatDurationFromSeconds((long) a.seconds)))
+                .toList();
+    }
+
+    private double parseDurationToSeconds(String text) {
+        if (text == null || text.isBlank()) return 0;
+        double total = 0;
+        var matcher = java.util.regex.Pattern.compile("(\\d+)\\s*(h|m|s|hrs?|mins?|secs?)").matcher(text.toLowerCase());
+        while (matcher.find()) {
+            int value = Integer.parseInt(matcher.group(1));
+            String unit = matcher.group(2);
+            if (unit.startsWith("h")) total += value * 3600.0;
+            else if (unit.startsWith("m")) total += value * 60.0;
+            else if (unit.startsWith("s")) total += value;
+        }
+        return total;
+    }
+
+    private String formatDurationFromSeconds(long totalSeconds) {
+        if (totalSeconds <= 0) return "0 secs";
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        if (hours > 0 && minutes > 0) return hours + " hrs " + minutes + " mins";
+        if (hours > 0) return hours + " hrs";
+        if (minutes > 0) return minutes + " mins";
+        return totalSeconds + " secs";
     }
 
     private String getLangColor(String lang) {

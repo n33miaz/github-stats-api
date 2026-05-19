@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
@@ -32,30 +33,76 @@ public class WakaTimeService {
                 .build();
     }
 
+    // =========================================================
+    // GET — real-first com fallback para cache stale (shadow)
+    // =========================================================
+
     public Mono<WakaTimeSummaryResponse> getDailySummaries(String username, int days) {
         String cacheKey = username + "_" + days;
-        Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
+        return readThrough(
+                CacheConfig.WAKATIME_SUMMARY,
+                CacheConfig.WAKATIME_SUMMARY_FALLBACK,
+                cacheKey,
+                WakaTimeSummaryResponse.class,
+                fetchDailySummariesFromApi(username, days, cacheKey));
+    }
 
-        if (cache != null) {
-            var cached = cache.get(cacheKey, WakaTimeSummaryResponse.class);
-            if (cached != null)
-                return Mono.just(cached);
+    public Mono<WakaTimeAllTimeResponse> getAllTimeStats(String username) {
+        return readThrough(
+                CacheConfig.WAKATIME_ALL_TIME,
+                CacheConfig.WAKATIME_ALL_TIME_FALLBACK,
+                username,
+                WakaTimeAllTimeResponse.class,
+                fetchAllTimeStatsFromApi(username));
+    }
+
+    public Mono<WakaTimeStatsResponse> getWeeklyStats(String username) {
+        return readThrough(
+                CacheConfig.WAKATIME_STATS,
+                CacheConfig.WAKATIME_STATS_FALLBACK,
+                username,
+                WakaTimeStatsResponse.class,
+                fetchWeeklyStatsFromApi(username));
+    }
+
+    /**
+     * 1. Fresh cache hit → retorna direto.
+     * 2. Tenta fetch real (com timeout curto).
+     * 3. Em erro: cai no shadow cache (mesmo que stale).
+     */
+    private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
+                                    Class<T> type, Mono<T> fetcher) {
+        Cache fresh = cacheManager.getCache(freshName);
+        if (fresh != null) {
+            T cached = fresh.get(key, type);
+            if (cached != null) return Mono.just(cached);
         }
 
-        fetchDailySummariesFromApi(username, days, cacheKey).subscribe(
-                success -> System.out.println("Cache updated (Waka Summary): " + cacheKey),
-                error -> System.err.println("Background fetch failed (Waka Summary): " + error.getMessage()));
-
-        return Mono.empty();
+        return fetcher
+                .timeout(Duration.ofSeconds(8))
+                .onErrorResume(err -> {
+                    System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
+                            + err.getMessage() + " — tentando shadow cache");
+                    Cache shadow = cacheManager.getCache(shadowName);
+                    if (shadow != null) {
+                        T stale = shadow.get(key, type);
+                        if (stale != null) {
+                            System.out.println("    ↳ servindo dado stale de " + shadowName);
+                            return Mono.just(stale);
+                        }
+                    }
+                    return Mono.empty();
+                });
     }
+
+    // =========================================================
+    // FETCH — chama API e popula fresh + shadow
+    // =========================================================
 
     private Mono<WakaTimeSummaryResponse> fetchDailySummariesFromApi(String username, int days, String cacheKey) {
         LocalDate end = LocalDate.now();
         LocalDate start = end.minusDays(days);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-
-        String url = "/users/" + username + "/summaries?start=" + start.format(fmt) + "&end=" + end.format(fmt);
-        System.out.println("Fetching WakaTime: " + url);
 
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/summaries")
@@ -65,31 +112,10 @@ public class WakaTimeService {
                         .build(username))
                 .retrieve()
                 .bodyToMono(WakaTimeSummaryResponse.class)
-                .doOnNext(response -> {
-                    System.out.println("WakaTime Success for " + username);
-                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_SUMMARY);
-                    if (cache != null)
-                        cache.put(cacheKey, response);
-                })
-                .doOnError(e -> {
-                    System.err.println("ERRO WakaTime (" + username + "): " + e.getMessage());
-                });
-    }
-
-    public Mono<WakaTimeAllTimeResponse> getAllTimeStats(String username) {
-        Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
-
-        if (cache != null) {
-            var cached = cache.get(username, WakaTimeAllTimeResponse.class);
-            if (cached != null)
-                return Mono.just(cached);
-        }
-
-        fetchAllTimeStatsFromApi(username).subscribe(
-                success -> System.out.println("Cache updated (Waka AllTime): " + username),
-                error -> System.err.println("Background fetch failed (Waka AllTime): " + error.getMessage()));
-
-        return Mono.empty();
+                .doOnNext(response -> storeBoth(
+                        CacheConfig.WAKATIME_SUMMARY,
+                        CacheConfig.WAKATIME_SUMMARY_FALLBACK,
+                        cacheKey, response));
     }
 
     private Mono<WakaTimeAllTimeResponse> fetchAllTimeStatsFromApi(String username) {
@@ -99,27 +125,10 @@ public class WakaTimeService {
                         .build(username))
                 .retrieve()
                 .bodyToMono(WakaTimeAllTimeResponse.class)
-                .doOnNext(response -> {
-                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_ALL_TIME);
-                    if (cache != null)
-                        cache.put(username, response);
-                });
-    }
-
-    public Mono<WakaTimeStatsResponse> getWeeklyStats(String username) {
-        Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
-
-        if (cache != null) {
-            var cached = cache.get(username, WakaTimeStatsResponse.class);
-            if (cached != null)
-                return Mono.just(cached);
-        }
-
-        fetchWeeklyStatsFromApi(username).subscribe(
-                success -> System.out.println("Cache updated (Waka Weekly): " + username),
-                error -> System.err.println("Background fetch failed (Waka Weekly): " + error.getMessage()));
-
-        return Mono.empty();
+                .doOnNext(response -> storeBoth(
+                        CacheConfig.WAKATIME_ALL_TIME,
+                        CacheConfig.WAKATIME_ALL_TIME_FALLBACK,
+                        username, response));
     }
 
     private Mono<WakaTimeStatsResponse> fetchWeeklyStatsFromApi(String username) {
@@ -129,14 +138,22 @@ public class WakaTimeService {
                         .build(username))
                 .retrieve()
                 .bodyToMono(WakaTimeStatsResponse.class)
-                .doOnNext(response -> {
-                    Cache cache = cacheManager.getCache(CacheConfig.WAKATIME_STATS);
-                    if (cache != null)
-                        cache.put(username, response);
-                });
+                .doOnNext(response -> storeBoth(
+                        CacheConfig.WAKATIME_STATS,
+                        CacheConfig.WAKATIME_STATS_FALLBACK,
+                        username, response));
     }
 
-    // --- MÉTODOS REFRESH ---
+    private void storeBoth(String freshName, String shadowName, String key, Object value) {
+        Cache fresh = cacheManager.getCache(freshName);
+        Cache shadow = cacheManager.getCache(shadowName);
+        if (fresh != null) fresh.put(key, value);
+        if (shadow != null) shadow.put(key, value);
+    }
+
+    // =========================================================
+    // REFRESH — chamado pelo CacheMaintenanceService
+    // =========================================================
 
     public Mono<Void> refreshDailySummaries(String username, int days) {
         String cacheKey = username + "_" + days;
