@@ -2,7 +2,7 @@
 
 API em Java/Spring Boot para gerar métricas, dashboards e cards SVG dinâmicos para perfis do GitHub.
 <br><br>
-A documentação interativa (Swagger) está disponível em: [github-stats-api-onkr.onrender.com/swagger-ui](https://github-stats-api-onkr.onrender.com/swagger-ui/index.html#/).
+A documentação interativa (Swagger) está disponível em: [github-stats-api-rfi2.onrender.com/swagger-ui](https://github-stats-api.com/swagger-ui/index.html#/).
 
 ## ⚠️ Restrição de Uso
 
