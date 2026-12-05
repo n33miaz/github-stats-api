@@ -33,7 +33,7 @@ class WakaTimeServiceTests {
                     .body("{}")
                     .build());
         };
-        WakaTimeService service = new WakaTimeService(WebClient.builder().exchangeFunction(stub));
+        WakaTimeService service = new WakaTimeService(WebClient.builder().exchangeFunction(stub), java.time.Clock.systemDefaultZone());
         ReflectionTestUtils.setField(service, "apiKey", FAKE_KEY);
         ReflectionTestUtils.setField(service, "cacheManager", new ConcurrentMapCacheManager());
         return service;
