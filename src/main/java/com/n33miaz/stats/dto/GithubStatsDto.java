@@ -13,7 +13,8 @@ public record GithubStatsDto(Data data) {
             Issues issues,
             RepositoriesContributedTo repositoriesContributedTo,
             Followers followers,
-            Repositories repositories) {
+            Repositories repositories,
+            ContributionsCollection contributionsCollection) {
     }
 
     public record PullRequests(int totalCount) {
@@ -23,6 +24,12 @@ public record GithubStatsDto(Data data) {
     }
 
     public record RepositoriesContributedTo(int totalCount) {
+    }
+
+    public record ContributionsCollection(ContributionCalendar contributionCalendar) {
+    }
+
+    public record ContributionCalendar(int totalContributions) {
     }
 
     public record Followers(int totalCount) {
