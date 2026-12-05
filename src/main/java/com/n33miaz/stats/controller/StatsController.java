@@ -46,7 +46,7 @@ public class StatsController {
     static final String DEFAULT_BANNER_TAG = "Project";
     static final String DEFAULT_BANNER_LINK = "https://github.com/TCC-DS-2025";
 
-    private static final Pattern HEX_COLOR = Pattern.compile("^[0-9a-fA-F]{3,8}$");
+    private static final Pattern HEX_COLOR = Pattern.compile("^(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
     private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)", Pattern.CASE_INSENSITIVE);
 
     @Autowired

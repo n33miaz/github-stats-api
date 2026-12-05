@@ -137,6 +137,15 @@ class StatsControllerInjectionTest {
         assertTrue(out.contains("fill=\"#AbC123\""), out);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "12345", "1234567" })
+    void colourWithAnImpossibleLengthKeepsTheTheme(String colour) throws Exception {
+        String out = body(get("/api/pin").param("username", "n33miaz").param("repo", "demo")
+                .param("theme", "dracula").param("bg_color", colour));
+
+        assertTrue(out.contains("fill=\"#282a36\""), out);
+    }
+
     @Test
     void manualCodingTimeIsEscaped() throws Exception {
         String out = body(get("/api/streak").param("username", "n33miaz").param("timeCoded", BREAKOUT));
