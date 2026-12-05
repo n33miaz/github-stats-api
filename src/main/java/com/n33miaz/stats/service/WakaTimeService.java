@@ -169,7 +169,7 @@ public class WakaTimeService {
 
     private <T> Mono<T> viaOAuth(Function<UriBuilder, URI> uri, Class<T> type) {
         if (tokenProvider == null || !tokenProvider.isConfigured()) return Mono.empty();
-        return tokenProvider.accessToken()
+        return Mono.defer(tokenProvider::accessToken)
                 .flatMap(token -> request(uri, "Bearer " + token, type)
                         .doOnError(WebClientResponseException.Unauthorized.class,
                                 e -> tokenProvider.invalidate(token)))
