@@ -1,0 +1,100 @@
+package com.n33miaz.stats.filter;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+import java.util.Locale;
+import java.util.Map;
+
+import static com.n33miaz.stats.filter.UserRestrictionFilter.DEFAULT_ALLOWED_USER;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class UserRestrictionFilterTest {
+
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(UserRestrictionFilter.class);
+
+    @Test
+    void defaultAcceptsOnlyTheDefaultUser() {
+        runner.run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            for (String param : new String[] { "username", "user", "login" }) {
+                assertAccepted(filter, param, DEFAULT_ALLOWED_USER);
+                assertAccepted(filter, param, DEFAULT_ALLOWED_USER.toUpperCase(Locale.ROOT));
+                assertRejected(filter, param, "someone-else");
+            }
+        });
+    }
+
+    @Test
+    void configuredListAcceptsItsUsersAndRejectsOthers() {
+        runner.withPropertyValues("stats.allowed-users= alice, Bob ,").run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            assertAccepted(filter, "username", "ALICE");
+            assertAccepted(filter, "user", "bob");
+            assertRejected(filter, "username", "carol");
+            assertRejected(filter, "username", "alice,Bob");
+            assertRejected(filter, "username", DEFAULT_ALLOWED_USER);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "  ", " , ," })
+    void listWithoutUsernamesKeepsTheDefault(String configured) {
+        runner.withPropertyValues("stats.allowed-users=" + configured).run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            assertAccepted(filter, "username", DEFAULT_ALLOWED_USER);
+            assertRejected(filter, "username", "someone-else");
+            assertRejected(filter, "username", "");
+        });
+    }
+
+    @Test
+    void listCanComeFromAnEnvironmentVariable() {
+        runner.withInitializer(context -> context.getEnvironment().getPropertySources().replace(
+                StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                new SystemEnvironmentPropertySource(
+                        StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                        Map.of("STATS_ALLOWED_USERS", "alice,bob"))))
+                .run(context -> {
+                    UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+                    assertAccepted(filter, "username", "bob");
+                    assertRejected(filter, "username", "carol");
+                });
+    }
+
+    private static void assertAccepted(UserRestrictionFilter filter, String param, String value) throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request(param, value), new MockHttpServletResponse(), chain);
+
+        assertThat(chain.getRequest()).as("%s=%s", param, value).isNotNull();
+    }
+
+    private static void assertRejected(UserRestrictionFilter filter, String param, String value) throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request(param, value), response, chain);
+
+        assertThat(chain.getRequest()).as("%s=%s", param, value).isNull();
+        assertThat(response.getContentType()).startsWith("image/svg+xml");
+    }
+
+    private static MockHttpServletRequest request(String param, String value) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/stats");
+        request.addParameter(param, value);
+        return request;
+    }
+}

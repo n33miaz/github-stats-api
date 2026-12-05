@@ -5,12 +5,19 @@ import com.n33miaz.stats.service.LastFmService.MusicDashboardData;
 import com.n33miaz.stats.service.LastFmService.SimpleItem;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class SvgService {
+
+    private final Clock clock;
+
+    public SvgService(Clock clock) {
+        this.clock = clock;
+    }
 
     // --- TESTE ---
     public String generateTestSvg(String text) {
@@ -102,6 +109,7 @@ public class SvgService {
 
         java.util.regex.Pattern widthPat = java.util.regex.Pattern.compile("width=\"(\\d+)\"");
         java.util.regex.Pattern heightPat = java.util.regex.Pattern.compile("height=\"(\\d+)\"");
+        java.util.regex.Pattern viewBoxPat = java.util.regex.Pattern.compile("viewBox=\"([^\"]*)\"");
 
         for (SvgMergeItem item : items) {
             String svg = item.svgContent();
@@ -124,12 +132,18 @@ public class SvgService {
             if (headerEndIndex > 0 && footerStartIndex > headerEndIndex) {
                 String innerContent = svg.substring(headerEndIndex + 1, footerStartIndex);
 
-                String group = String.format("<g transform=\"translate(%d, 0)\">%s</g>", currentX, innerContent);
+                // A nested <svg> keeps percentage coordinates relative to the card, not the row.
+                java.util.regex.Matcher vM = viewBoxPat.matcher(svg.substring(0, headerEndIndex));
+                String viewBox = vM.find() ? vM.group(1) : "0 0 " + w + " " + h;
+                String card = String.format(java.util.Locale.US,
+                        "<svg x=\"%d\" y=\"0\" width=\"%d\" height=\"%d\" viewBox=\"%s\">%s</svg>",
+                        currentX, w, h, viewBox, innerContent);
 
                 if (item.linkUrl() != null && !item.linkUrl().isEmpty()) {
-                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>", item.linkUrl(), group));
+                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>",
+                            escapeHtml(item.linkUrl()), card));
                 } else {
-                    content.append(group);
+                    content.append(card);
                 }
 
                 currentX += w + gap;
@@ -144,6 +158,31 @@ public class SvgService {
                     %s
                 </svg>
                 """, totalWidth, maxHeight, totalWidth, maxHeight, content.toString());
+    }
+
+    /**
+     * Places the items in one row and scales the row down so that it is at most
+     * {@code maxWidth} wide. A row that already fits keeps its size.
+     */
+    public String mergeSvgsRowScaled(List<SvgMergeItem> items, int gap, int maxWidth) {
+        String merged = mergeSvgsHorizontal(items, gap);
+        java.util.regex.Matcher size = java.util.regex.Pattern
+                .compile("^\\s*<svg width=\"(\\d+)\" height=\"(\\d+)\"").matcher(merged);
+        if (!size.find()) {
+            return merged;
+        }
+        int width = Integer.parseInt(size.group(1));
+        int height = Integer.parseInt(size.group(2));
+        if (width <= 0 || width <= maxWidth) {
+            return merged;
+        }
+        double scale = (double) maxWidth / width;
+        int scaledHeight = (int) Math.ceil(height * scale);
+        int bodyStart = merged.indexOf('>') + 1;
+        int bodyEnd = merged.lastIndexOf("</svg>");
+        return String.format(java.util.Locale.US, """
+                <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">%s</svg>
+                """, maxWidth, scaledHeight, width, height, merged.substring(bodyStart, bodyEnd));
     }
 
     public record BadgeItem(String label, String iconBase64) {
@@ -321,21 +360,7 @@ public class SvgService {
     }
 
     private int estimateTextWidthBold(String text) {
-        if (text == null)
-            return 0;
-        int width = 0;
-        for (char c : text.toCharArray()) {
-            if (Character.isUpperCase(c)) {
-                width += 9;
-            } else if (c == 'm' || c == 'w') {
-                width += 11;
-            } else if (c == 'i' || c == 'l' || c == 't' || c == ' ' || c == '.' || c == '-' || c == ',') {
-                width += 4;
-            } else {
-                width += 7;
-            }
-        }
-        return width;
+        return BadgeTextMetrics.textWidth(text);
     }
 
     private static final int REPO_MAX_DESC_LINES = 2;
@@ -467,7 +492,7 @@ public class SvgService {
                         totalHeight - 1, cardWidth - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                         centerX, headerY, escapeHtml(displayTitle),
                         descSvg.toString(),
-                        footerY - 5, langColor, footerY, escapeHtml(langName),
+                        footerY - 5, escapeHtml(langColor), footerY, escapeHtml(langName),
                         40 + estimateTextWidth(langName) + 10,
                         footerY,
                         commits,
@@ -602,7 +627,7 @@ public class SvgService {
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
         int width = 450;
-        int height = 220;
+        int height = 250;
         int paddingX = 25;
         int lineHeight = 33;
 
@@ -610,6 +635,7 @@ public class SvgService {
         String iconCommits = "M1.643 3.143L.427 1.927A.25.25 0 000 2.104V5.75c0 .138.112.25.25.25h3.646a.25.25 0 00.177-.427L2.715 4.215a6.5 6.5 0 11-1.18 4.458.75.75 0 10-1.493.154 8.001 8.001 0 101.6-5.684zM7.75 4a.75.75 0 01.75.75v2.992l2.028.812a.75.75 0 01-.557 1.392l-2.5-1A.75.75 0 017 8.25v-3.5A.75.75 0 017.75 4z";
         String iconPRs = "M7.177 3.073L9.573.677A.25.25 0 0110 .854v4.792a.25.25 0 01-.427.177L7.177 3.427a.25.25 0 010-.354zM3.75 2.5a.75.75 0 100 1.5.75.75 0 000-1.5zm-2.25.75a2.25 2.25 0 113 2.122v5.256a2.251 2.251 0 11-1.5 0V5.372A2.25 2.25 0 011.5 3.25zM11 2.5h-1V4h1a1 1 0 011 1v5.628a2.251 2.251 0 101.5 0V5A2.5 2.5 0 0011 2.5zm1 10.25a.75.75 0 111.5 0 .75.75 0 01-1.5 0zM3.75 12a.75.75 0 100 1.5.75.75 0 000-1.5z";
         String iconIssues = "M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm9 3a1 1 0 11-2 0 1 1 0 012 0zm-.25-6.25a.75.75 0 00-1.5 0v3.5a.75.75 0 001.5 0v-3.5z";
+        String iconContributedTo = "M2 2.5A2.5 2.5 0 014.5 0h8.75a.75.75 0 01.75.75v12.5a.75.75 0 01-.75.75h-2.5a.75.75 0 110-1.5h1.75v-2h-8a1 1 0 00-.714 1.7.75.75 0 01-1.072 1.05A2.495 2.495 0 012 11.5v-9zm10.5-1V9h-8c-.356 0-.694.074-1 .208V2.5a1 1 0 011-1h8z";
         String iconContribs = "M2 2.5A2.5 2.5 0 014.5 0h8.75a.75.75 0 01.75.75v12.5a.75.75 0 01-.75.75h-2.5a.75.75 0 110-1.5h1.75v-2h-8a1 1 0 00-.714 1.7.75.75 0 01-1.072 1.05A2.495 2.495 0 012 11.5v-9zm10.5-1V9h-8c-.356 0-.694.074-1 .208V2.5a1 1 0 011-1h8zM5 12.25v3.25a.25.25 0 00.4.2l1.45-1.087a.25.25 0 01.3 0L8.6 15.7a.25.25 0 00.4-.2v-3.25a.25.25 0 00-.25-.25h-3.5a.25.25 0 00-.25.25z";
 
         StringBuilder rowsSvg = new StringBuilder();
@@ -620,6 +646,9 @@ public class SvgService {
                 iconColor, textColor));
         currentY += lineHeight;
         rowsSvg.append(createStatRow(0, currentY, iconContribs, "Total Contributions",
+                kFormatter(stats.totalContributions()), iconColor, textColor));
+        currentY += lineHeight;
+        rowsSvg.append(createStatRow(0, currentY, iconContributedTo, "Contributed to",
                 kFormatter(stats.contributedTo()), iconColor, textColor));
         currentY += lineHeight;
         rowsSvg.append(createStatRow(0, currentY, iconPRs, "Total Pull Requests", kFormatter(stats.prs()), iconColor,
@@ -645,7 +674,7 @@ public class SvgService {
                                 <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
                             </g>
                             """,
-                    width / 2, height - 35, timeText);
+                    width / 2, height - 35, escapeHtml(timeText));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -737,7 +766,7 @@ public class SvgService {
         int centerY = 75, radius = 38;
 
         // Progresso do dia
-        java.time.LocalTime now = java.time.LocalTime.now();
+        java.time.LocalTime now = java.time.LocalTime.now(clock);
         int totalMinutes = now.getHour() * 60 + now.getMinute();
         double dayProgress = (double) totalMinutes / 1440.0;
         double circumference = 2 * Math.PI * radius;
@@ -754,7 +783,7 @@ public class SvgService {
                                 <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
                             </g>
                             """,
-                    col2X, height - 35, timeCoded);
+                    col2X, height - 35, escapeHtml(timeCoded));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -843,7 +872,8 @@ public class SvgService {
             com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
             Map<String, String> colors,
             boolean hideBorder,
-            String linkUrl) {
+            String linkUrl,
+            WeeklyFocus.Mode focus) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -891,7 +921,7 @@ public class SvgService {
                 String path = describeArc(leftDonutX, centerY, radius, startAngleGh, startAngleGh + segmentAngle);
                 ghDonutSvg.append(String.format(java.util.Locale.US,
                         "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
-                        path, lang.color(), strokeWidth, delayGh));
+                        path, escapeHtml(lang.color()), strokeWidth, delayGh));
                 startAngleGh += segmentAngle;
                 delayGh += 450;
             }
@@ -901,13 +931,13 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="130" y="9" class="desc" text-anchor="end" style="font-size: 11px">%.1f%%</text>
                         </g>
-                    """, leftLegendX, legendY_Gh, lang.color(), truncate(lang.name(), 12), percent));
+                    """, leftLegendX, legendY_Gh, escapeHtml(lang.color()), escapeHtml(truncate(lang.name(), 12)), percent));
             legendY_Gh += 22;
         }
 
-        // WakaTime — aliases + ignorados + redistribuição (Binary, Image → 100%, Markdown → mantém 30%)
+        // WakaTime — aliases, ignorados, redistribuição e modo de foco
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                processWakaLanguages(wakaData, ignoredWaka);
+                WeeklyFocus.compute(wakaData, ignoredWaka, focus);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
@@ -935,7 +965,7 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="160" y="9" class="desc" text-anchor="end" style="font-size: 11px">%s</text>
                         </g>
-                    """, rightLegendX, legendY_Waka, color, truncate(item.name(), 12), item.text()));
+                    """, rightLegendX, legendY_Waka, color, escapeHtml(truncate(item.name(), 12)), escapeHtml(item.text())));
             legendY_Waka += 22;
         }
         if (filteredWaka.isEmpty()) {
@@ -1010,7 +1040,8 @@ public class SvgService {
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
             Map<String, String> colors,
             boolean hideBorder,
-            String username) {
+            String username,
+            int days) {
 
         // Cores e Estilos Comuns
         String commonCss = getCommonStyles(colors);
@@ -1021,7 +1052,9 @@ public class SvgService {
         String wakaColor = "39d353";
 
         // Dados
-        List<DailyStat> stats = mergeData(githubData, wakaData, 7);
+        List<DailyStat> stats = mergeData(githubData, wakaData, days);
+        int labelStep = axisLabelStep(stats.size());
+        String graphTitle = days == 7 ? "Weekly Activity" : "Last " + days + " Days Activity";
         int maxCommits = Math.max(stats.stream().mapToInt(DailyStat::commits).max().orElse(5), 5);
         double maxSeconds = Math.max(stats.stream().mapToDouble(DailyStat::seconds).max().orElse(3600.0), 3600.0);
 
@@ -1032,6 +1065,7 @@ public class SvgService {
         int graphHeight = height - padTop - padBottom;
         int graphWidth = width - padLeft - padRight;
         double stepX = (double) graphWidth / (stats.size() - 1);
+        double hitRadius = Math.min(15, stepX / 2);
 
         // Grid e Labels
         StringBuilder gridSvg = new StringBuilder();
@@ -1070,15 +1104,19 @@ public class SvgService {
             wakaPoints.add(new Point(x, yWaka));
 
             // Grid Vertical
-            if (i > 0 && i < stats.size() - 1) {
+            boolean showLabel = i == stats.size() - 1
+                    || (i % labelStep == 0 && stats.size() - 1 - i >= labelStep);
+            if (showLabel && i > 0 && i < stats.size() - 1) {
                 gridSvg.append(String.format(java.util.Locale.US,
                         "<line x1='%.2f' y1='%d' x2='%.2f' y2='%d' class='grid' />", x, padTop, x, height - padBottom));
             }
             // Eixo X
-            String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
-            xAxisSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15, textAnchor,
-                    formatDateDDMM(stat.date)));
+            if (showLabel) {
+                String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
+                xAxisSvg.append(String.format(java.util.Locale.US,
+                        "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15,
+                        textAnchor, formatDateDDMM(stat.date)));
+            }
 
             // Delay progressivo
             double pointDelay = delayOffset + ((double) i / (stats.size() - 1)) * totalAnimationDuration;
@@ -1092,14 +1130,14 @@ public class SvgService {
 
             if (overlap && hasWaka) {
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
-                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay));
+                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay, hitRadius));
             } else {
                 if (hasWaka) {
                     pointsAndTooltipsSvg.append(generateInteractivePoint(x, yWaka, wakaColor, bgColor, null, wakaColor,
-                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay));
+                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
                 }
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, titleColor, bgColor, titleColor, null,
-                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay));
+                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
             }
         }
 
@@ -1139,7 +1177,7 @@ public class SvgService {
 
                             <!-- EMPILHAMENTO -->
                             <g transform="translate(%d, 40)">
-                                <text x="0" y="0" class="header fade-in d-1">Weekly Activity</text>
+                                <text x="0" y="0" class="header fade-in d-1">%s</text>
                             </g>
 
                             <!-- LEGENDA -->
@@ -1174,7 +1212,7 @@ public class SvgService {
                 commonCss, textColor, titleColor,
                 totalAnimationDuration,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                padLeft, width - padRight - 170,
+                padLeft, graphTitle, width - padRight - 170,
                 titleColor, textColor, wakaColor, textColor,
                 gridSvg, labelsSvg, xAxisSvg,
                 titleColor, titleColor,
@@ -1307,6 +1345,13 @@ public class SvgService {
 
     // --- HELPERS ---
     private String describeArc(double x, double y, double radius, double startAngle, double endAngle) {
+        // A single arc whose ends coincide is not rendered, so a full turn takes two halves.
+        if (endAngle - startAngle >= 359.99) {
+            return String.format(java.util.Locale.US,
+                    "M %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f",
+                    x, y - radius, radius, radius, x, y + radius, radius, radius, x, y - radius);
+        }
+
         double startRad = Math.toRadians(startAngle);
         double endRad = Math.toRadians(endAngle);
 
@@ -1328,58 +1373,8 @@ public class SvgService {
     // WEEKLY FOCUS — aliases, ignorados e redistribuição
     // =========================================================
 
-    /**
-     * Linguagens "irmãs" que devem ser somadas à principal.
-     * Ex: tempo escrevendo CSHTML/Razor é tempo de C#; TSX é TypeScript; JSX é JavaScript.
-     */
-    private static final java.util.Map<String, String> LANG_ALIASES = java.util.Map.ofEntries(
-            // .NET / Razor stack
-            java.util.Map.entry("CSHTML", "C#"),
-            java.util.Map.entry("Razor", "C#"),
-            java.util.Map.entry("Razor Component", "C#"),
-            java.util.Map.entry("ASP.NET", "C#"),
-            java.util.Map.entry("Blazor", "C#"),
-            java.util.Map.entry("XAML", "C#"),
-            // React / JS ecosystem
-            java.util.Map.entry("TSX", "TypeScript"),
-            java.util.Map.entry("JSX", "JavaScript"),
-            // Vue / Svelte (templates contam como a linguagem-mãe)
-            java.util.Map.entry("Vue.js", "Vue"),
-            java.util.Map.entry("Vue Component", "Vue"),
-            java.util.Map.entry("Svelte", "JavaScript"),
-            // CSS family (se você quiser que SCSS/SASS conte como CSS — já tem ignorado, então sem efeito padrão)
-            java.util.Map.entry("SCSS", "CSS"),
-            java.util.Map.entry("SASS", "CSS"),
-            java.util.Map.entry("LESS", "CSS"),
-            java.util.Map.entry("Stylus", "CSS"),
-            java.util.Map.entry("PostCSS", "CSS"),
-            // Backend stacks
-            java.util.Map.entry("Java Properties", "Java"),
-            java.util.Map.entry("Java Server Pages", "Java"),
-            java.util.Map.entry("Blade", "PHP"),
-            java.util.Map.entry("Twig", "PHP"),
-            java.util.Map.entry("ERB", "Ruby"),
-            // Mobile
-            java.util.Map.entry("Objective-C++", "Objective-C"),
-            // Templates HTML
-            java.util.Map.entry("Handlebars", "HTML"),
-            java.util.Map.entry("Pug", "HTML"),
-            java.util.Map.entry("EJS", "HTML"),
-            java.util.Map.entry("Jinja", "HTML"),
-            java.util.Map.entry("Thymeleaf", "HTML"));
-
-    /** Linguagens cujo tempo é 100% distribuído entre as outras (ruído, não trabalho real). */
-    private static final java.util.Set<String> REDISTRIBUTE_FULL = java.util.Set.of(
-            "Binary", "Image", "Images", "PDF", "Lock", "Unknown", "Plain Text", "GitIgnore File", "Gradle");
-
-    /** Linguagens que mantêm uma fração do tempo (resto é redistribuído). Valor = fração retida. */
-    private static final java.util.Map<String, Double> REDISTRIBUTE_PARTIAL = java.util.Map.of(
-            "Markdown", 0.30,        // doc real, mas exagera o card
-            "reStructuredText", 0.30,
-            "AsciiDoc", 0.30);
-
     private String aliasOf(String name) {
-        return LANG_ALIASES.getOrDefault(name, name);
+        return WeeklyFocus.aliasOf(name);
     }
 
     private List<com.n33miaz.stats.service.GithubService.LanguageStat> aggregateGhWithAliases(
@@ -1402,98 +1397,6 @@ public class SvgService {
                         e.getValue()[0],
                         (e.getValue()[0] * 100.0) / total))
                 .toList();
-    }
-
-    /**
-     * Pipeline:
-     * 1. alias rename
-     * 2. drop ignored
-     * 3. separa pool a redistribuir (Binary/Image = 100%, Markdown = 70%)
-     * 4. distribui o pool proporcional ao percent das linguagens restantes
-     * 5. ajusta texto de duração na mesma proporção
-     * 6. ordena desc + limit 6
-     */
-    private List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> processWakaLanguages(
-            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData, java.util.Set<String> ignored) {
-        if (wakaData == null || wakaData.languages() == null) return List.of();
-
-        record Accum(String name, double percent, double seconds) {}
-        java.util.Map<String, Accum> bucket = new java.util.LinkedHashMap<>();
-        for (var raw : wakaData.languages()) {
-            String name = aliasOf(raw.name());
-            if (ignored.contains(name)) continue;
-            double seconds = parseDurationToSeconds(raw.text());
-            bucket.merge(name, new Accum(name, raw.percent(), seconds),
-                    (a, b) -> new Accum(a.name, a.percent + b.percent, a.seconds + b.seconds));
-        }
-
-        double redistributePercent = 0.0;
-        double redistributeSeconds = 0.0;
-        java.util.Map<String, Accum> kept = new java.util.LinkedHashMap<>();
-        for (var e : bucket.entrySet()) {
-            String name = e.getKey();
-            Accum acc = e.getValue();
-            if (REDISTRIBUTE_FULL.contains(name)) {
-                redistributePercent += acc.percent;
-                redistributeSeconds += acc.seconds;
-                continue;
-            }
-            Double keepRatio = REDISTRIBUTE_PARTIAL.get(name);
-            if (keepRatio != null) {
-                double keptPercent = acc.percent * keepRatio;
-                double keptSeconds = acc.seconds * keepRatio;
-                redistributePercent += acc.percent - keptPercent;
-                redistributeSeconds += acc.seconds - keptSeconds;
-                kept.put(name, new Accum(name, keptPercent, keptSeconds));
-                continue;
-            }
-            kept.put(name, acc);
-        }
-
-        double sumKeptPercent = kept.values().stream().mapToDouble(Accum::percent).sum();
-        if (sumKeptPercent > 0 && redistributePercent > 0) {
-            java.util.Map<String, Accum> distributed = new java.util.LinkedHashMap<>();
-            for (var e : kept.entrySet()) {
-                Accum acc = e.getValue();
-                double share = acc.percent / sumKeptPercent;
-                distributed.put(e.getKey(), new Accum(
-                        acc.name,
-                        acc.percent + redistributePercent * share,
-                        acc.seconds + redistributeSeconds * share));
-            }
-            kept = distributed;
-        }
-
-        return kept.values().stream()
-                .sorted((a, b) -> Double.compare(b.percent, a.percent))
-                .limit(6)
-                .map(a -> new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
-                        a.name, a.percent, formatDurationFromSeconds((long) a.seconds)))
-                .toList();
-    }
-
-    private double parseDurationToSeconds(String text) {
-        if (text == null || text.isBlank()) return 0;
-        double total = 0;
-        var matcher = java.util.regex.Pattern.compile("(\\d+)\\s*(h|m|s|hrs?|mins?|secs?)").matcher(text.toLowerCase());
-        while (matcher.find()) {
-            int value = Integer.parseInt(matcher.group(1));
-            String unit = matcher.group(2);
-            if (unit.startsWith("h")) total += value * 3600.0;
-            else if (unit.startsWith("m")) total += value * 60.0;
-            else if (unit.startsWith("s")) total += value;
-        }
-        return total;
-    }
-
-    private String formatDurationFromSeconds(long totalSeconds) {
-        if (totalSeconds <= 0) return "0 secs";
-        long hours = totalSeconds / 3600;
-        long minutes = (totalSeconds % 3600) / 60;
-        if (hours > 0 && minutes > 0) return hours + " hrs " + minutes + " mins";
-        if (hours > 0) return hours + " hrs";
-        if (minutes > 0) return minutes + " mins";
-        return totalSeconds + " secs";
     }
 
     private String getLangColor(String lang) {
@@ -1520,18 +1423,27 @@ public class SvgService {
         colors.put("Swift", "F05138");
         colors.put("Dart", "00B4AB");
         colors.put("Shell", "89e051");
+        // Groups of the grouped focus mode.
+        colors.put("Scripts", "89e051");
+        colors.put("Web", "ff8c00");
+        colors.put("Docs", "d946ef");
 
         return colors.getOrDefault(lang, "858585");
     }
 
-    private List<DailyStat> mergeData(
+    /** Show every n-th x-axis label so that at most about 15 fit the chart width. */
+    static int axisLabelStep(int points) {
+        return Math.max(1, (int) Math.ceil(points / 15.0));
+    }
+
+    List<DailyStat> mergeData(
             com.n33miaz.stats.dto.GithubContributionResponse gh,
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wk,
             int days) {
 
         java.util.TreeMap<String, DailyStat> map = new java.util.TreeMap<>();
         java.time.format.DateTimeFormatter iso = java.time.format.DateTimeFormatter.ISO_DATE;
-        java.time.LocalDate end = java.time.LocalDate.now();
+        java.time.LocalDate end = java.time.LocalDate.now(clock);
 
         java.time.LocalDate start = end.minusDays(days - 1);
 
@@ -1586,7 +1498,7 @@ public class SvgService {
         return minutes + "m";
     }
 
-    private record DailyStat(String date, int commits, double seconds) {
+    record DailyStat(String date, int commits, double seconds) {
     }
 
     private String formatDateDDMM(String isoDate) {
@@ -1639,7 +1551,7 @@ public class SvgService {
             String pointColor, String strokeColor,
             String commitTextColor, String wakaTextColor,
             int commits, String time, String date,
-            String anchor, boolean isMerged, double delaySeconds) {
+            String anchor, boolean isMerged, double delaySeconds, double hitRadius) {
 
         StringBuilder tooltipContent = new StringBuilder();
         int currentY = 18;
@@ -1673,7 +1585,7 @@ public class SvgService {
         return String.format(java.util.Locale.US,
                 """
                         <g class="point-group" transform="translate(%.2f, %.2f)">
-                            <circle cx="0" cy="0" r="15" fill="transparent" />
+                            <circle cx="0" cy="0" r="%.2f" fill="transparent" />
                             <circle cx="0" cy="0" r="5" fill="#%s" stroke="#%s" stroke-width="2" class="visible-point point-anim" style="animation-delay: %.2fs" />
                             <g class="tooltip-container" transform="translate(%d, %d)">
                                 <rect x="%d" y="0" width="%d" height="%d" class="tooltip-box" />
@@ -1681,7 +1593,7 @@ public class SvgService {
                             </g>
                         </g>
                         """,
-                x, y,
+                x, y, hitRadius,
                 pointColor, strokeColor, delaySeconds,
                 xOffset, boxY, -boxWidth / 2, boxWidth, boxHeight, tooltipContent.toString());
     }
@@ -1710,7 +1622,7 @@ public class SvgService {
                                     <circle cx='16' cy='16' r='16' fill='#%s' fill-opacity='0.5'/>
                                     <text x='16' y='21' text-anchor='middle' fill='#fff' font-weight='bold' font-size='14' font-family='Arial'>%s</text>
                                     """,
-                            color, initial);
+                            color, escapeHtml(String.valueOf(initial)));
                 } else {
                     imgContent = String.format(
                             "<image width='32' height='32' href='%s' clip-path='url(#%s)' preserveAspectRatio='xMidYMid slice' />",
@@ -1767,7 +1679,7 @@ public class SvgService {
         if (url == null || url.isEmpty()) {
             return content;
         }
-        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", url, content);
+        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", escapeHtml(url), content);
     }
 
     private String escapeHtml(String s) {

@@ -3,17 +3,38 @@ package com.n33miaz.stats.filter;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 public class UserRestrictionFilter implements Filter {
 
-    private static final String ALLOWED_USER = "n33miaz";
+    static final String DEFAULT_ALLOWED_USER = "n33miaz";
 
     private static final List<String> USER_PARAMS = List.of("username", "user", "login");
+
+    private final Set<String> allowedUsers;
+
+    /**
+     * @param allowedUsers comma-separated usernames from {@code stats.allowed-users};
+     *                     a value with no usernames keeps the default.
+     */
+    public UserRestrictionFilter(
+            @Value("${stats.allowed-users:" + DEFAULT_ALLOWED_USER + "}") String allowedUsers) {
+        Set<String> configured = Arrays.stream(allowedUsers.split(","))
+                .map(String::strip)
+                .filter(user -> !user.isEmpty())
+                .map(user -> user.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toUnmodifiableSet());
+        this.allowedUsers = configured.isEmpty() ? Set.of(DEFAULT_ALLOWED_USER) : configured;
+    }
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
@@ -32,7 +53,7 @@ public class UserRestrictionFilter implements Filter {
 
         for (String param : USER_PARAMS) {
             String value = req.getParameter(param);
-            if (value != null && !value.equalsIgnoreCase(ALLOWED_USER)) {
+            if (value != null && !allowedUsers.contains(value.toLowerCase(Locale.ROOT))) {
                 isRestricted = true;
                 break;
             }

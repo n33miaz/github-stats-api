@@ -25,14 +25,14 @@ import static org.mockito.Mockito.when;
 class StatsControllerDataAgeTest {
 
     private static final GithubService.StatsData STATS =
-            new GithubService.StatsData(120, 8, 30, 5, new GithubService.Rank("A", 40));
+            new GithubService.StatsData(120, 150, 8, 30, 5, new GithubService.Rank("A", 40));
     private static final WakaTimeAllTimeResponse ALL_TIME =
             new WakaTimeAllTimeResponse(new WakaTimeAllTimeResponse.Data("12 hrs 34 mins", 45240));
     private static final WakaTimeStatsResponse WEEKLY = new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(
             List.of(new WakaTimeStatsResponse.Item("Java", 100, "3 hrs")), List.of(), "3 hrs"));
 
     private final WakaTimeService wakaTimeService = new WakaTimeService(
-            org.springframework.web.reactive.function.client.WebClient.builder());
+            org.springframework.web.reactive.function.client.WebClient.builder(), java.time.Clock.systemUTC());
     private WakaTimeService wakaMock;
     private StatsController controller;
 
@@ -46,7 +46,7 @@ class StatsControllerDataAgeTest {
         when(wakaMock.dataAgeNotice(any())).thenAnswer(inv -> wakaTimeService.dataAgeNotice(inv.getArgument(0)));
 
         controller = new StatsController();
-        ReflectionTestUtils.setField(controller, "svgService", new SvgService());
+        ReflectionTestUtils.setField(controller, "svgService", new SvgService(java.time.Clock.systemUTC()));
         ReflectionTestUtils.setField(controller, "githubService", githubService);
         ReflectionTestUtils.setField(controller, "wakaTimeService", wakaMock);
     }
@@ -54,7 +54,7 @@ class StatsControllerDataAgeTest {
     private String statsCard(Instant fetchedAt) {
         when(wakaMock.getAllTimeStats(anyString())).thenReturn(Mono.just(new Timed<>(ALL_TIME, fetchedAt)));
         ResponseEntity<String> response = controller
-                .getGithubStats("someuser", null, null, null, null, null, null, false).block();
+                .getGithubStats("someuser", null, null, null, null, null, null, false, null).block();
         assertThat(response).isNotNull();
         return response.getBody();
     }
@@ -81,7 +81,7 @@ class StatsControllerDataAgeTest {
                 .thenReturn(Mono.just(new Timed<>(WEEKLY, Instant.now().minus(Duration.ofHours(30)))));
 
         ResponseEntity<String> response = controller
-                .getLanguagesCard("someuser", null, null, null, null, null, null, false).block();
+                .getLanguagesCard("someuser", null, null, null, null, null, null, false, "grouped", null).block();
 
         assertThat(response).isNotNull();
         assertThat(response.getBody()).contains("class=\"data-age\"");
@@ -92,7 +92,7 @@ class StatsControllerDataAgeTest {
         when(wakaMock.getAllTimeStats(anyString())).thenReturn(Mono.empty());
 
         ResponseEntity<String> response = controller
-                .getGithubStats("someuser", null, null, null, null, null, null, false).block();
+                .getGithubStats("someuser", null, null, null, null, null, null, false, null).block();
 
         assertThat(response).isNotNull();
         assertThat(response.getBody()).doesNotContain("data-age");

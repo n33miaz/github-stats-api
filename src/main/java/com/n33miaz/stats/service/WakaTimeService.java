@@ -43,8 +43,8 @@ public class WakaTimeService {
     @Value("${wakatime.stale-after:24h}")
     private Duration staleAfter = Duration.ofHours(24);
 
-    @Value("${wakatime.notice-zone:UTC}")
-    private ZoneId noticeZone = ZoneId.of("UTC");
+    @Value("${wakatime.notice-zone:${app.timezone:America/Sao_Paulo}}")
+    private ZoneId noticeZone = ZoneId.of("America/Sao_Paulo");
 
     @Autowired
     private CacheManager cacheManager;
@@ -52,11 +52,11 @@ public class WakaTimeService {
     @Autowired(required = false)
     private WakaTimeTokenProvider tokenProvider;
 
-    private Clock clock = Clock.systemUTC();
-
     private final WebClient webClient;
+    private final Clock clock;
 
-    public WakaTimeService(WebClient.Builder webClientBuilder) {
+    public WakaTimeService(WebClient.Builder webClientBuilder, Clock clock) {
+        this.clock = clock;
         this.webClient = webClientBuilder
                 .baseUrl("https://wakatime.com/api/v1")
                 .build();
@@ -134,7 +134,7 @@ public class WakaTimeService {
     // =========================================================
 
     private Mono<Timed<WakaTimeSummaryResponse>> fetchDailySummariesFromApi(String username, int days, String cacheKey) {
-        LocalDate end = LocalDate.now();
+        LocalDate end = LocalDate.now(clock);
         LocalDate start = end.minusDays(days);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -200,10 +200,8 @@ public class WakaTimeService {
         if (shadow != null) shadow.put(key, value);
     }
 
-    // =========================================================
-    // REFRESH — chamado pelo CacheMaintenanceService
-    // =========================================================
-
+    // ==================================================    // REFRESH — chamado pelo CacheMaintenanceService
+    // ==================================================
     public Mono<Void> refreshDailySummaries(String username, int days) {
         String cacheKey = username + "_" + days;
         return fetchDailySummariesFromApi(username, days, cacheKey)

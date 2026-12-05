@@ -59,10 +59,9 @@ class WakaTimeServiceTests {
     };
 
     private WakaTimeService newService() {
-        WakaTimeService service = new WakaTimeService(WebClient.builder().exchangeFunction(stub));
+        WakaTimeService service = new WakaTimeService(WebClient.builder().exchangeFunction(stub), clock);
         ReflectionTestUtils.setField(service, "apiKey", FAKE_KEY);
         ReflectionTestUtils.setField(service, "cacheManager", new ConcurrentMapCacheManager());
-        ReflectionTestUtils.setField(service, "clock", clock);
         return service;
     }
 
@@ -209,6 +208,15 @@ class WakaTimeServiceTests {
         assertThat(service.dataAgeNotice(new WakaTimeService.Timed<>("x", now.minus(Duration.ofHours(23)))))
                 .isNull();
         assertThat(service.dataAgeNotice(null)).isNull();
+    }
+
+    @Test
+    void dataAgeNoticeDatesInTheAppZoneByDefault() {
+        WakaTimeService service = newService();
+        Instant lateEvening = Instant.parse("2026-05-02T01:00:00Z");
+
+        assertThat(service.dataAgeNotice(new WakaTimeService.Timed<>("x", lateEvening)))
+                .isEqualTo("data from 2026-05-01");
     }
 
     @Test
