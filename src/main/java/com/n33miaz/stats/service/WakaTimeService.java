@@ -8,14 +8,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.time.Clock;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 
 @Service
 public class WakaTimeService {
@@ -36,10 +39,8 @@ public class WakaTimeService {
                 .build();
     }
 
-    // =========================================================
-    // GET — real-first com fallback para cache stale (shadow)
-    // =========================================================
-
+    // ==================================================    // GET — real-first com fallback para cache stale (shadow)
+    // ==================================================
     public Mono<WakaTimeSummaryResponse> getDailySummaries(String username, int days) {
         String cacheKey = username + "_" + days;
         return readThrough(
@@ -98,10 +99,8 @@ public class WakaTimeService {
                 });
     }
 
-    // =========================================================
-    // FETCH — chama API e popula fresh + shadow
-    // =========================================================
-
+    // ==================================================    // FETCH — chama API e popula fresh + shadow
+    // ==================================================
     private Mono<WakaTimeSummaryResponse> fetchDailySummariesFromApi(String username, int days, String cacheKey) {
         LocalDate end = LocalDate.now(clock);
         LocalDate start = end.minusDays(days);
@@ -109,10 +108,10 @@ public class WakaTimeService {
 
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/summaries")
-                        .queryParam("api_key", apiKey)
                         .queryParam("start", start.format(fmt))
                         .queryParam("end", end.format(fmt))
                         .build(username))
+                .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorizationHeader()))
                 .retrieve()
                 .bodyToMono(WakaTimeSummaryResponse.class)
                 .doOnNext(response -> storeBoth(
@@ -124,8 +123,8 @@ public class WakaTimeService {
     private Mono<WakaTimeAllTimeResponse> fetchAllTimeStatsFromApi(String username) {
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/all_time_since_today")
-                        .queryParam("api_key", apiKey)
                         .build(username))
+                .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorizationHeader()))
                 .retrieve()
                 .bodyToMono(WakaTimeAllTimeResponse.class)
                 .doOnNext(response -> storeBoth(
@@ -137,14 +136,18 @@ public class WakaTimeService {
     private Mono<WakaTimeStatsResponse> fetchWeeklyStatsFromApi(String username) {
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/stats/last_7_days")
-                        .queryParam("api_key", apiKey)
                         .build(username))
+                .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorizationHeader()))
                 .retrieve()
                 .bodyToMono(WakaTimeStatsResponse.class)
                 .doOnNext(response -> storeBoth(
                         CacheConfig.WAKATIME_STATS,
                         CacheConfig.WAKATIME_STATS_FALLBACK,
                         username, response));
+    }
+
+    private String authorizationHeader() {
+        return "Basic " + Base64.getEncoder().encodeToString(apiKey.getBytes(StandardCharsets.UTF_8));
     }
 
     private void storeBoth(String freshName, String shadowName, String key, Object value) {
@@ -154,10 +157,8 @@ public class WakaTimeService {
         if (shadow != null) shadow.put(key, value);
     }
 
-    // =========================================================
-    // REFRESH — chamado pelo CacheMaintenanceService
-    // =========================================================
-
+    // ==================================================    // REFRESH — chamado pelo CacheMaintenanceService
+    // ==================================================
     public Mono<Void> refreshDailySummaries(String username, int days) {
         String cacheKey = username + "_" + days;
         return fetchDailySummariesFromApi(username, days, cacheKey)
