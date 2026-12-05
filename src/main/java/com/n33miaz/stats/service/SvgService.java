@@ -1301,6 +1301,13 @@ public class SvgService {
 
     // --- HELPERS ---
     private String describeArc(double x, double y, double radius, double startAngle, double endAngle) {
+        // A single arc whose ends coincide is not rendered, so a full turn takes two halves.
+        if (endAngle - startAngle >= 359.99) {
+            return String.format(java.util.Locale.US,
+                    "M %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f",
+                    x, y - radius, radius, radius, x, y + radius, radius, radius, x, y - radius);
+        }
+
         double startRad = Math.toRadians(startAngle);
         double endRad = Math.toRadians(endAngle);
 
@@ -1372,6 +1379,10 @@ public class SvgService {
         colors.put("Swift", "F05138");
         colors.put("Dart", "00B4AB");
         colors.put("Shell", "89e051");
+        // Groups of the grouped focus mode.
+        colors.put("Scripts", "89e051");
+        colors.put("Web", "ff8c00");
+        colors.put("Docs", "d946ef");
 
         return colors.getOrDefault(lang, "858585");
     }
