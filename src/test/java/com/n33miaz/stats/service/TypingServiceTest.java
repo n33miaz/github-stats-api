@@ -73,6 +73,29 @@ class TypingServiceTest {
         parse(service.generateTyping("x\u0001y", null, null, null));
     }
 
+    private double maxRevealWidth(String lines, Integer size, Integer width) throws Exception {
+        Document d = parse(service.generateTyping(lines, null, size, width));
+        String values = ((org.w3c.dom.Element) d.getElementsByTagName("animate").item(0)).getAttribute("values");
+        return Double.parseDouble(values.split(";")[2]);
+    }
+
+    @Test
+    void fullWidthGlyphsGetRevealWidthCoveringTwoEm() throws Exception {
+        double w = maxRevealWidth("世界", 20, null);
+        assertTrue(w >= 2 * 20 + 2, "reveal width " + w + " clips full-width glyphs");
+        assertTrue(w <= TypingService.DEFAULT_WIDTH);
+    }
+
+    @Test
+    void fullWidthRevealWidthStaysWithinCanvas() throws Exception {
+        assertEquals(TypingService.MIN_WIDTH, maxRevealWidth("世".repeat(50), 20, 100), 0.001);
+    }
+
+    @Test
+    void latinRevealWidthKeepsCurrentValue() throws Exception {
+        assertEquals(5 * 20 * 0.6 + 2, maxRevealWidth("Hello", 20, null), 0.001);
+    }
+
     @Test
     void clampsSizeAndWidth() throws Exception {
         Document d = parse(service.generateTyping("a", null, 9999, 99999));

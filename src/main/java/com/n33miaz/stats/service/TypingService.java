@@ -55,7 +55,6 @@ public class TypingService {
         int canvasWidth = clamp(width == null ? DEFAULT_WIDTH : width, MIN_WIDTH, MAX_WIDTH);
         int height = fontSize * 2;
         int baseline = (int) Math.round(fontSize * 1.3);
-        double charWidth = fontSize * CHAR_RATIO;
 
         double[] durations = new double[lines.size()];
         double total = 0;
@@ -75,7 +74,7 @@ public class TypingService {
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
             int n = line.codePointCount(0, line.length());
-            double fullWidth = Math.min(n * charWidth + 2, canvasWidth);
+            double fullWidth = Math.min(renderedWidth(line, fontSize) + 2, canvasWidth);
             double typeEnd = start + n * TYPE_SECONDS_PER_CHAR;
             double holdEnd = typeEnd + HOLD_SECONDS;
             double deleteEnd = holdEnd + n * DELETE_SECONDS_PER_CHAR;
@@ -98,6 +97,25 @@ public class TypingService {
         }
         sb.append("</svg>");
         return sb.toString();
+    }
+
+    /** Estimates rendered text width: wide glyphs take 1em, the rest take {@link #CHAR_RATIO} em. */
+    static double renderedWidth(String line, int fontSize) {
+        double em = line.codePoints().mapToDouble(cp -> isWide(cp) ? 1.0 : CHAR_RATIO).sum();
+        return em * fontSize;
+    }
+
+    private static boolean isWide(int cp) {
+        return (cp >= 0x1100 && cp <= 0x115F)
+                || (cp >= 0x2E80 && cp <= 0xA4CF)
+                || (cp >= 0xAC00 && cp <= 0xD7A3)
+                || (cp >= 0xF900 && cp <= 0xFAFF)
+                || (cp >= 0xFE30 && cp <= 0xFE6F)
+                || (cp >= 0xFF00 && cp <= 0xFF60)
+                || (cp >= 0xFFE0 && cp <= 0xFFE6)
+                || (cp >= 0x1F300 && cp <= 0x1F64F)
+                || (cp >= 0x1F900 && cp <= 0x1F9FF)
+                || (cp >= 0x20000 && cp <= 0x3FFFD);
     }
 
     static String normalizeColor(String color) {
