@@ -22,6 +22,8 @@ class SvgServiceGraphDaysTest {
 
     private static final Pattern X_LABEL = Pattern.compile("class='axis-text'>\\d{2}/\\d{2}</text>");
 
+    private static final Pattern HIT_AREA = Pattern.compile("r=\"([0-9.]+)\" fill=\"transparent\"");
+
     private final SvgService svg = new SvgService(
             Clock.fixed(Instant.parse("2026-03-15T15:00:00Z"), ZoneId.of("America/Sao_Paulo")));
     private final WakaTimeSummaryResponse emptyWaka = new WakaTimeSummaryResponse(Collections.emptyList());
@@ -66,5 +68,18 @@ class SvgServiceGraphDaysTest {
         String quarter = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", 90);
         assertTrue(week.contains("Weekly Activity"));
         assertTrue(quarter.contains("Last 90 Days Activity"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "7,15.0", "30,11.72", "90,3.82" })
+    void hoverAreasDoNotReachNeighbouringPoints(int days, double radius) {
+        String out = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", days);
+        Matcher m = HIT_AREA.matcher(out);
+        int areas = 0;
+        while (m.find()) {
+            assertEquals(radius, Double.parseDouble(m.group(1)), 0.01);
+            areas++;
+        }
+        assertEquals(days, areas);
     }
 }

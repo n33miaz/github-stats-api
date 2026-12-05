@@ -1015,6 +1015,7 @@ public class SvgService {
         int graphHeight = height - padTop - padBottom;
         int graphWidth = width - padLeft - padRight;
         double stepX = (double) graphWidth / (stats.size() - 1);
+        double hitRadius = Math.min(15, stepX / 2);
 
         // Grid e Labels
         StringBuilder gridSvg = new StringBuilder();
@@ -1079,14 +1080,14 @@ public class SvgService {
 
             if (overlap && hasWaka) {
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
-                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay));
+                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay, hitRadius));
             } else {
                 if (hasWaka) {
                     pointsAndTooltipsSvg.append(generateInteractivePoint(x, yWaka, wakaColor, bgColor, null, wakaColor,
-                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay));
+                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
                 }
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, titleColor, bgColor, titleColor, null,
-                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay));
+                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
             }
         }
 
@@ -1500,7 +1501,7 @@ public class SvgService {
             String pointColor, String strokeColor,
             String commitTextColor, String wakaTextColor,
             int commits, String time, String date,
-            String anchor, boolean isMerged, double delaySeconds) {
+            String anchor, boolean isMerged, double delaySeconds, double hitRadius) {
 
         StringBuilder tooltipContent = new StringBuilder();
         int currentY = 18;
@@ -1534,7 +1535,7 @@ public class SvgService {
         return String.format(java.util.Locale.US,
                 """
                         <g class="point-group" transform="translate(%.2f, %.2f)">
-                            <circle cx="0" cy="0" r="15" fill="transparent" />
+                            <circle cx="0" cy="0" r="%.2f" fill="transparent" />
                             <circle cx="0" cy="0" r="5" fill="#%s" stroke="#%s" stroke-width="2" class="visible-point point-anim" style="animation-delay: %.2fs" />
                             <g class="tooltip-container" transform="translate(%d, %d)">
                                 <rect x="%d" y="0" width="%d" height="%d" class="tooltip-box" />
@@ -1542,7 +1543,7 @@ public class SvgService {
                             </g>
                         </g>
                         """,
-                x, y,
+                x, y, hitRadius,
                 pointColor, strokeColor, delaySeconds,
                 xOffset, boxY, -boxWidth / 2, boxWidth, boxHeight, tooltipContent.toString());
     }
