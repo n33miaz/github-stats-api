@@ -62,7 +62,7 @@ public class StatsController {
     public ResponseEntity<String> getTestSvg(
             @Parameter(description = "Texto a ser exibido no SVG") @RequestParam(defaultValue = "Hello n33miaz") String text) {
         String svg = svgService.generateTestSvg(text);
-        return createSvgResponse(svg, 0);
+        return createUncachedSvgResponse(svg);
     }
 
     @Operation(summary = "Card de Repositório (Pin)", description = "Gera um card estilo 'Pin' para um repositório específico.")
@@ -657,11 +657,14 @@ public class StatsController {
     private ResponseEntity<String> createSvgResponse(String svg, int cacheAge) {
         HttpHeaders headers = new HttpHeaders();
         headers.add("Content-Type", "image/svg+xml");
-        if (cacheAge > 0) {
-            headers.add("Cache-Control", "public, max-age=" + cacheAge);
-        } else {
-            headers.add("Cache-Control", "no-cache");
-        }
+        headers.add("Cache-Control", "public, max-age=" + Math.max(cacheAge, 0));
+        return new ResponseEntity<>(svg, headers, HttpStatus.OK);
+    }
+
+    private ResponseEntity<String> createUncachedSvgResponse(String svg) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Type", "image/svg+xml");
+        headers.add("Cache-Control", "no-cache");
         return new ResponseEntity<>(svg, headers, HttpStatus.OK);
     }
 }
