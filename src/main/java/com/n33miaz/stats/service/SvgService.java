@@ -915,7 +915,7 @@ public class SvgService {
             legendY_Gh += 22;
         }
 
-        // WakaTime — aliases, redistribuição e modo de foco
+        // WakaTime: aliases, redistribution and focus mode
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
                 WeeklyFocus.compute(wakaData, handedOver, focus);
         double totalPercentWaka = Math.max(

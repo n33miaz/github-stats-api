@@ -155,8 +155,10 @@ class WeeklyFocusTest {
                 new Item("Ruby", 5.5, "30 mins"),
                 new Item("Dart", 3.3, "20 mins"),
                 new Item("Markdown", 2.1, "10 mins"),
-                new Item("Binary", 2.0, "9 mins"));
-        List<Item> out = WeeklyFocus.compute(d, Set.of(), mode);
+                new Item("Binary", 2.0, "9 mins"),
+                new Item("PowerShell", 7.7, "45 mins"),
+                new Item("JSON", 4.4, "25 mins"));
+        List<Item> out = WeeklyFocus.compute(d, Set.of("PowerShell", "Markdown", "JSON"), mode);
 
         assertTrue(out.size() <= 6);
         assertEquals(100.0, sum(out), 1e-9);
