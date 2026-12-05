@@ -10,13 +10,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 @Service
 public class BadgeService {
 
     static final int DEFAULT_MAX_ICON_BYTES = 20 * 1024;
+    static final int DEFAULT_MAX_ICON_NAME_LENGTH = 64;
+
+    private static final Pattern SAFE_ICON_NAME = Pattern.compile("[a-z0-9+_-]+");
 
     private static final String SVG_DATA_PREFIX = "data:image/svg+xml;base64,";
 
@@ -35,6 +40,9 @@ public class BadgeService {
 
     @Value("${badge.icon.max-bytes:" + DEFAULT_MAX_ICON_BYTES + "}")
     private int maxIconBytes = DEFAULT_MAX_ICON_BYTES;
+
+    @Value("${badge.icon.max-name-length:" + DEFAULT_MAX_ICON_NAME_LENGTH + "}")
+    private int maxIconNameLength = DEFAULT_MAX_ICON_NAME_LENGTH;
 
     private static final class OversizeIconException extends RuntimeException {
         OversizeIconException(String url) {
@@ -90,12 +98,16 @@ public class BadgeService {
     }
 
     public Mono<String> getIconBase64(String iconName) {
-        String normalizedName = iconName.toLowerCase().replace(" ", "");
+        String normalizedName = iconName.toLowerCase(Locale.ROOT).replace(" ", "");
         normalizedName = ICON_ALIASES.getOrDefault(normalizedName, normalizedName.replace(".", "dot"));
 
         // built-in icons
         if (BUILT_IN_ICONS.containsKey(normalizedName)) {
             return Mono.just(BUILT_IN_ICONS.get(normalizedName));
+        }
+
+        if (!isSafeIconName(iconName, normalizedName)) {
+            return Mono.just(FALLBACK_ICON_BASE64);
         }
 
         // cache
@@ -119,6 +131,15 @@ public class BadgeService {
                     System.err.println("Failed to download icon: " + iconName);
                     return Mono.just(FALLBACK_ICON_BASE64);
                 });
+    }
+
+    // The devicon URLs use the name as received, where "." and ".." are path segments.
+    private boolean isSafeIconName(String iconName, String normalizedName) {
+        return iconName.length() <= maxIconNameLength
+                && normalizedName.length() <= maxIconNameLength
+                && !iconName.equals(".")
+                && !iconName.equals("..")
+                && SAFE_ICON_NAME.matcher(normalizedName).matches();
     }
 
     private Mono<String> downloadIcon(String url, String cacheKey) {
