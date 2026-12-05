@@ -73,7 +73,7 @@ When these environment variables are set, WakaTime data is read with a personal 
 | `WAKATIME_OAUTH_CLIENT_ID` | OAuth app client id |
 | `WAKATIME_OAUTH_CLIENT_SECRET` | OAuth app client secret |
 | `WAKATIME_OAUTH_REFRESH_TOKEN` | Refresh token from the authorization step |
-| `WAKATIME_OAUTH_REDIRECT_URI` | Redirect URI used in the authorization step (optional) |
+| `WAKATIME_OAUTH_REDIRECT_URI` | Redirect URI of the authorization step; WakaTime requires it to match |
 | `WAKATIME_STALE_AFTER` | Age after which WakaTime cards show a "data from &lt;date&gt;" note (default `24h`) |
 
 WakaTime may rotate the refresh token. The newest one is kept only in memory, so update `WAKATIME_OAUTH_REFRESH_TOKEN` if OAuth stops working after a restart.
