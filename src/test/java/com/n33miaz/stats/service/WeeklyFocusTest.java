@@ -124,15 +124,23 @@ class WeeklyFocusTest {
     }
 
     @Test
-    void unknownOrMissingFocusFallsBackToGrouped() {
-        assertEquals(Mode.GROUPED, Mode.DEFAULT);
-        assertEquals(Mode.GROUPED, Mode.parse(null));
-        assertEquals(Mode.GROUPED, Mode.parse(""));
-        assertEquals(Mode.GROUPED, Mode.parse("nonsense"));
+    void unknownOrMissingFocusFallsBackToTime() {
+        assertEquals(Mode.TIME, Mode.DEFAULT);
+        assertEquals(Mode.TIME, Mode.parse(null));
+        assertEquals(Mode.TIME, Mode.parse(""));
+        assertEquals(Mode.TIME, Mode.parse("nonsense"));
         assertEquals(Mode.TIME, Mode.parse("time"));
         assertEquals(Mode.CODE, Mode.parse("CODE"));
         assertEquals(Mode.HYBRID, Mode.parse(" hybrid "));
         assertEquals(Mode.GROUPED, Mode.parse("grouped"));
+    }
+
+    @Test
+    void unknownOrMissingFocusUsesTheGivenFallback() {
+        assertEquals(Mode.GROUPED, Mode.parse(null, Mode.GROUPED));
+        assertEquals(Mode.GROUPED, Mode.parse("", Mode.GROUPED));
+        assertEquals(Mode.GROUPED, Mode.parse("nonsense", Mode.GROUPED));
+        assertEquals(Mode.TIME, Mode.parse("time", Mode.GROUPED));
     }
 
     @ParameterizedTest
