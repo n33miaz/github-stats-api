@@ -48,7 +48,7 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
 1.  **Cache Seletivo:** Imagens pesadas (capas de álbuns, ícones em Base64) ficam em cache por **7 dias**. Dados voláteis (commits do dia, música atual) têm ciclos de vida curtos.
 2.  **Maintenance Service (Background):**
     - **Startup:** Cerca de 5 segundos após a aplicação iniciar, o sistema executa um aquecimento inicial do cache.
-    - **A cada 4 horas:** Um _Scheduler_ (`0 0 */4 * * *`, fuso `America/Sao_Paulo`, ou seja, 00:00, 04:00, 08:00, 12:00, 16:00 e 20:00) atualiza os dados de GitHub, WakaTime e Last.fm.
+    - **A cada 4 horas:** Um _Scheduler_ (`0 0 */4 * * *`, fuso `America/Sao_Paulo`, ou seja, 00:00, 04:00, 08:00, 12:00, 16:00 e 20:00) atualiza os dados de GitHub, WakaTime e Last.fm. O agendamento só roda com o serviço ativo: no plano gratuito do Render ele é suspenso após 15 minutos sem tráfego.
     - **Resultado:** Quando acesso meu perfil pela manhã, os gráficos já estão atualizados e o SVG é servido instantaneamente do cache (0ms de latência de processamento).
 
 ### Fluxo de Requisição

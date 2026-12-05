@@ -1,4 +1,4 @@
-> Original planning notes (in Portuguese), kept as written.
+> Original planning notes (in Portuguese). The credentials section was removed.
 
 # Github Stats API — Planejamento de Evolução
 
