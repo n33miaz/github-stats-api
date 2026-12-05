@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -757,7 +759,15 @@ public class SvgService {
             Map<String, String> colors,
             boolean hideBorder,
             String timeCoded) {
+        return generateStreakCard(stats, colors, hideBorder, timeCoded, LocalTime.now(clock));
+    }
 
+    public String generateStreakCard(
+            com.n33miaz.stats.dto.StreakStatsDto stats,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String timeCoded,
+            LocalTime localTime) {
         String titleColor = colors.getOrDefault("title_color", "2f80ed");
         String ringColor = colors.getOrDefault("ring", titleColor);
         String fireColor = colors.getOrDefault("fire", titleColor);
@@ -775,8 +785,7 @@ public class SvgService {
         int centerY = 75, radius = 38;
 
         // Progresso do dia
-        java.time.LocalTime now = java.time.LocalTime.now(clock);
-        int totalMinutes = now.getHour() * 60 + now.getMinute();
+        int totalMinutes = localTime.getHour() * 60 + localTime.getMinute();
         double dayProgress = (double) totalMinutes / 1440.0;
         double circumference = 2 * Math.PI * radius;
         double strokeDashOffset = circumference * (1 - dayProgress);
@@ -1049,7 +1058,17 @@ public class SvgService {
             boolean hideBorder,
             String username,
             int days) {
+        return generateContributionGraph(githubData, wakaData, colors, hideBorder, username, days, LocalDate.now(clock));
+    }
 
+    public String generateContributionGraph(
+            com.n33miaz.stats.dto.GithubContributionResponse githubData,
+            com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String username,
+            int days,
+            LocalDate end) {
         // Cores e Estilos Comuns
         String commonCss = getCommonStyles(colors);
         String titleColor = colors.getOrDefault("title_color", "762075");
@@ -1059,7 +1078,7 @@ public class SvgService {
         String wakaColor = "39d353";
 
         // Dados
-        List<DailyStat> stats = mergeData(githubData, wakaData, days);
+        List<DailyStat> stats = mergeData(githubData, wakaData, days, end);
         int labelStep = axisLabelStep(stats.size());
         String graphTitle = days == 7 ? "Weekly Activity" : "Last " + days + " Days Activity";
         int maxCommits = Math.max(stats.stream().mapToInt(DailyStat::commits).max().orElse(5), 5);
@@ -1446,13 +1465,12 @@ public class SvgService {
     List<DailyStat> mergeData(
             com.n33miaz.stats.dto.GithubContributionResponse gh,
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wk,
-            int days) {
+            int days,
+            LocalDate end) {
 
         java.util.TreeMap<String, DailyStat> map = new java.util.TreeMap<>();
         java.time.format.DateTimeFormatter iso = java.time.format.DateTimeFormatter.ISO_DATE;
-        java.time.LocalDate end = java.time.LocalDate.now(clock);
-
-        java.time.LocalDate start = end.minusDays(days - 1);
+        LocalDate start = end.minusDays(days - 1);
 
         start.datesUntil(end.plusDays(1)).forEach(d -> {
             map.put(d.format(iso), new DailyStat(d.format(iso), 0, 0.0));

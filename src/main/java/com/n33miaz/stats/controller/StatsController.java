@@ -29,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -51,6 +54,11 @@ public class StatsController {
 
     private static final Pattern HEX_COLOR = Pattern.compile("^(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
     private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)", Pattern.CASE_INSENSITIVE);
+    private static final Set<String> TIME_ZONES = ZoneId.getAvailableZoneIds();
+    private static final String TIME_ZONE_DESCRIPTION = "IANA time zone for local dates (defaults to app.timezone)";
+
+    @Autowired
+    private Clock clock;
 
     @Autowired
     private SvgService svgService;
@@ -313,6 +321,7 @@ public class StatsController {
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/stats")
     public Mono<ResponseEntity<String>> getGithubStats(
+            @Parameter(description = "IANA time zone (lifetime totals are independent of the zone)") @RequestParam(required = false) String tz,
             @Parameter(description = "Usuário GitHub") @RequestParam String username,
             @Parameter(description = "Usuário WakaTime (opcional, usa o mesmo do GitHub se omitido)") @RequestParam(required = false) String waka_user,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
@@ -355,6 +364,7 @@ public class StatsController {
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/streak")
     public Mono<ResponseEntity<String>> getStreakStats(
+            @Parameter(description = TIME_ZONE_DESCRIPTION) @RequestParam(required = false) String tz,
             @Parameter(description = "Usuário GitHub") @RequestParam String username,
             @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
@@ -382,11 +392,12 @@ public class StatsController {
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
+        ZonedDateTime requestTime = resolveRequestTime(tz);
         Mono<String> wakaTimeMono;
         if (timeCoded != null && !timeCoded.isEmpty()) {
             wakaTimeMono = Mono.just(timeCoded);
         } else {
-            wakaTimeMono = wakaTimeService.getDailySummaries(finalWakaUser, 0)
+            wakaTimeMono = wakaTimeService.getDailySummaries(finalWakaUser, 0, requestTime)
                     .map(response -> {
                         if (response != null && response.data() != null && !response.data().isEmpty()) {
                             var todayData = response.data().get(response.data().size() - 1);
@@ -399,11 +410,11 @@ public class StatsController {
                     .defaultIfEmpty("");
         }
 
-        return Mono.zip(githubService.fetchStreakStats(username), wakaTimeMono)
+        return Mono.zip(githubService.fetchStreakStats(username, requestTime), wakaTimeMono)
                 .map(tuple -> {
                     var stats = tuple.getT1();
                     var timeText = tuple.getT2();
-                    String svg = svgService.generateStreakCard(stats, colors, hide_border, timeText);
+                    String svg = svgService.generateStreakCard(stats, colors, hide_border, timeText, requestTime.toLocalTime());
                     return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -422,6 +433,7 @@ public class StatsController {
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/layout/stats")
     public Mono<ResponseEntity<String>> getCombinedStats(
+            @Parameter(description = TIME_ZONE_DESCRIPTION) @RequestParam(required = false) String tz,
             @Parameter(description = "Usuário GitHub") @RequestParam String username,
             @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
@@ -448,9 +460,10 @@ public class StatsController {
                         .defaultIfEmpty(""))
                 .map(tuple -> svgService.generateStatsCard(tuple.getT1(), colors, hide_border, tuple.getT2()));
 
+        ZonedDateTime requestTime = resolveRequestTime(tz);
         Mono<String> streakMono = Mono.zip(
-                githubService.fetchStreakStats(username),
-                wakaTimeService.getDailySummaries(finalWakaUser, 0)
+                githubService.fetchStreakStats(username, requestTime),
+                wakaTimeService.getDailySummaries(finalWakaUser, 0, requestTime)
                         .map(response -> {
                             if (response != null && response.data() != null && !response.data().isEmpty()) {
                                 var todayData = response.data().get(response.data().size() - 1);
@@ -459,7 +472,8 @@ public class StatsController {
                             }
                             return "";
                         }).defaultIfEmpty(""))
-                .map(tuple -> svgService.generateStreakCard(tuple.getT1(), colors, hide_border, tuple.getT2()));
+                .map(tuple -> svgService.generateStreakCard(tuple.getT1(), colors, hide_border, tuple.getT2(),
+                        requestTime.toLocalTime()));
 
         return Mono.zip(statsMono, streakMono)
                 .map(tuple -> {
@@ -550,6 +564,7 @@ public class StatsController {
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/langs")
     public Mono<ResponseEntity<String>> getLanguagesCard(
+            @Parameter(description = "IANA time zone (the weekly aggregate uses WakaTime's reporting range)") @RequestParam(required = false) String tz,
             @Parameter(description = "Usuário GitHub") @RequestParam String username,
             @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
@@ -600,6 +615,7 @@ public class StatsController {
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/graph")
     public Mono<ResponseEntity<String>> getContributionGraph(
+            @Parameter(description = TIME_ZONE_DESCRIPTION) @RequestParam(required = false) String tz,
             @Parameter(description = "Usuário GitHub") @RequestParam String username,
             @Parameter(description = "Usuário WakaTime") @RequestParam(required = false) String waka_user,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
@@ -614,16 +630,17 @@ public class StatsController {
 
         String finalWakaUser = waka_user != null ? waka_user : username;
         int window = resolveGraphDays(days);
+        ZonedDateTime requestTime = resolveRequestTime(tz);
 
         return Mono.zip(
                 githubService.fetchContributions(username),
-                wakaTimeService.getDailySummaries(finalWakaUser, window)
+                wakaTimeService.getDailySummaries(finalWakaUser, window, requestTime)
                         .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList())))
                 .map(tuple -> {
                     var githubData = tuple.getT1();
                     var wakaData = tuple.getT2();
                     String svg = svgService.generateContributionGraph(githubData, wakaData, colors, hide_border,
-                            username, window);
+                            username, window, requestTime.toLocalDate());
                     return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -631,6 +648,11 @@ public class StatsController {
                             hide_border);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }));
+    }
+
+    private ZonedDateTime resolveRequestTime(String tz) {
+        ZoneId zone = tz != null && TIME_ZONES.contains(tz) ? ZoneId.of(tz) : clock.getZone();
+        return ZonedDateTime.now(clock.withZone(zone));
     }
 
     static int resolveGraphDays(String raw) {

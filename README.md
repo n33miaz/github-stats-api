@@ -64,6 +64,12 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
     - _Nota:_ Imagens externas são convertidas para **Base64** no backend para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
 6.  **Response:** Retorna o SVG com headers de cache apropriados.
 
+### Card time zones
+
+Use `tz` with an IANA time zone ID, for example `/api/graph?username=example-user&tz=Europe/Lisbon`.
+`/api/streak`, `/api/layout/stats`, and `/api/graph` use it for local dates. Missing or invalid values fall back to `app.timezone`, which defaults to `America/Sao_Paulo`.
+`/api/stats` and `/api/langs` also accept `tz`. It does not change their output: lifetime and weekly totals use the reporting ranges of the upstream APIs.
+
 ## 🚧 Desafios e Soluções
 
 Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:

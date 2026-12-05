@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.n33miaz.stats.config.ClockConfig;
 import com.n33miaz.stats.config.HttpCacheConfig;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.BadgeService;
@@ -36,7 +37,7 @@ import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=cache-test", excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = UserRestrictionFilter.class))
-@Import(HttpCacheConfig.class)
+@Import({ HttpCacheConfig.class, ClockConfig.class })
 class StatsControllerCacheTest {
 
     private static final String SVG = "<svg>card</svg>";

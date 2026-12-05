@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.n33miaz.stats.config.ClockConfig;
 import com.n33miaz.stats.config.HttpCacheConfig;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.BadgeService;
@@ -38,7 +39,7 @@ import reactor.core.publisher.Mono;
         "cards.cache.max-age.music=0",
         "cards.cache.max-age.stats=-30"
 }, excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = UserRestrictionFilter.class))
-@Import(HttpCacheConfig.class)
+@Import({ HttpCacheConfig.class, ClockConfig.class })
 class StatsControllerZeroMaxAgeTest {
 
     private static final String SVG = "<svg>card</svg>";

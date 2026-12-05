@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collections;
 import java.util.HashMap;
@@ -41,7 +42,7 @@ class SvgServiceGraphDaysTest {
     @ParameterizedTest
     @ValueSource(ints = { 7, 30, 90 })
     void eachWindowHasOnePointPerDay(int days) {
-        assertEquals(days, svg.mergeData(null, emptyWaka, days).size());
+        assertEquals(days, svg.mergeData(null, emptyWaka, days, LocalDate.of(2026, 3, 15)).size());
     }
 
     @ParameterizedTest

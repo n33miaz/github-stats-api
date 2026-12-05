@@ -41,7 +41,8 @@ import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=injection-test")
-@org.springframework.context.annotation.Import(com.n33miaz.stats.config.HttpCacheConfig.class)
+@org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
+        com.n33miaz.stats.config.ClockConfig.class })
 class StatsControllerInjectionTest {
 
     private static final String PAYLOAD = "fff\" onmouseover=\"alert(1)";
@@ -79,12 +80,12 @@ class StatsControllerInjectionTest {
                 new GithubResponse.Repository("demo", "Demo", 1, 1, null, null)));
         when(github.fetchUserStats(anyString())).thenReturn(Mono.just(
                 new GithubService.StatsData(1, 1, 1, 1, 1, new GithubService.Rank("A", 50))));
-        when(github.fetchStreakStats(anyString())).thenReturn(Mono.just(
+        when(github.fetchStreakStats(anyString(), any())).thenReturn(Mono.just(
                 new StreakStatsDto(1, 1, "range", 1, "range")));
         when(github.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of()));
         when(github.fetchContributions(anyString())).thenReturn(Mono.empty());
         when(waka.getAllTimeStats(anyString())).thenReturn(Mono.empty());
-        when(waka.getDailySummaries(anyString(), anyInt())).thenReturn(Mono.empty());
+        when(waka.getDailySummaries(anyString(), anyInt(), any())).thenReturn(Mono.empty());
         when(waka.getWeeklyStats(anyString())).thenReturn(Mono.just(
                 new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null))));
         when(lastFm.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
