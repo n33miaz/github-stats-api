@@ -3,6 +3,9 @@ package com.n33miaz.stats.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.regex.Matcher;
@@ -19,7 +22,8 @@ class SvgServiceGraphDaysTest {
 
     private static final Pattern X_LABEL = Pattern.compile("class='axis-text'>\\d{2}/\\d{2}</text>");
 
-    private final SvgService svg = new SvgService();
+    private final SvgService svg = new SvgService(
+            Clock.fixed(Instant.parse("2026-03-15T15:00:00Z"), ZoneId.of("America/Sao_Paulo")));
     private final WakaTimeSummaryResponse emptyWaka = new WakaTimeSummaryResponse(Collections.emptyList());
 
     private int countXLabels(int days) {
@@ -53,9 +57,7 @@ class SvgServiceGraphDaysTest {
     @Test
     void lastDayIsAlwaysLabelled() {
         String out = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", 90);
-        String last = String.format("%02d/%02d", java.time.LocalDate.now().getDayOfMonth(),
-                java.time.LocalDate.now().getMonthValue());
-        assertTrue(out.contains("class='axis-text'>" + last + "</text>"));
+        assertTrue(out.contains("class='axis-text'>15/03</text>"));
     }
 
     @Test
