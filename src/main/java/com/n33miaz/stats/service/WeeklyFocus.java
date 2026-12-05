@@ -30,17 +30,22 @@ public final class WeeklyFocus {
         /** Average of the time and code shares. */
         HYBRID;
 
-        public static final Mode DEFAULT = GROUPED;
+        public static final Mode DEFAULT = TIME;
 
         /** Parses a request value; null, blank or unknown values fall back to {@link #DEFAULT}. */
         public static Mode parse(String value) {
+            return parse(value, DEFAULT);
+        }
+
+        /** Parses a request value; null, blank or unknown values give {@code fallback}. */
+        public static Mode parse(String value, Mode fallback) {
             if (value == null) {
-                return DEFAULT;
+                return fallback;
             }
             try {
                 return valueOf(value.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                return DEFAULT;
+                return fallback;
             }
         }
     }
