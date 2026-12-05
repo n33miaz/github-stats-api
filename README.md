@@ -70,7 +70,7 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
 
 - The state is kept in memory. After a restart every source is `stale` until the startup warm-up reaches it.
 - `failing`: the latest call of at least one kind of data failed. `stale`: no data yet, or the newest data is older than the limit.
-- Only calls for the configured owner (`stats.allowed-users`) and the warm-up of configured repositories count, so visitors cannot change the result with made-up parameters.
+- Only calls for the configured owner (`stats.allowed-users`) count. For repositories, any successful fetch counts, but only the warm-up of the configured ones can record a failure. Made-up user names or repository names do not change the result.
 
 | Application property | Default | Meaning |
 | --- | --- | --- |
