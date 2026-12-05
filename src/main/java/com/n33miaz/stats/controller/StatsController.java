@@ -18,6 +18,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -72,6 +73,9 @@ public class StatsController {
 
     @Autowired
     private CardCacheProperties cardCache = new CardCacheProperties();
+
+    @Value("${stats.weekly-focus.default-mode:time}")
+    private String defaultFocusMode;
 
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
@@ -532,12 +536,12 @@ public class StatsController {
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
-            @Parameter(description = "Weekly focus mode: time, code, grouped or hybrid") @RequestParam(defaultValue = "grouped") String focus,
+            @Parameter(description = "Weekly focus mode: time, code, grouped or hybrid (default: stats.weekly-focus.default-mode, time)") @RequestParam(required = false) String focus,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
-        WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus);
+        WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus, WeeklyFocus.Mode.parse(defaultFocusMode));
         String finalWakaUser = waka_user != null ? waka_user : username;
 
         String linkUrl = "https://wakatime.com/@" + finalWakaUser;
