@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -26,8 +27,10 @@ public class WakaTimeService {
     private CacheManager cacheManager;
 
     private final WebClient webClient;
+    private final Clock clock;
 
-    public WakaTimeService(WebClient.Builder webClientBuilder) {
+    public WakaTimeService(WebClient.Builder webClientBuilder, Clock clock) {
+        this.clock = clock;
         this.webClient = webClientBuilder
                 .baseUrl("https://wakatime.com/api/v1")
                 .build();
@@ -100,7 +103,7 @@ public class WakaTimeService {
     // =========================================================
 
     private Mono<WakaTimeSummaryResponse> fetchDailySummariesFromApi(String username, int days, String cacheKey) {
-        LocalDate end = LocalDate.now();
+        LocalDate end = LocalDate.now(clock);
         LocalDate start = end.minusDays(days);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 

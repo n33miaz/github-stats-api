@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -29,9 +30,12 @@ public class GithubService {
   private CacheManager cacheManager;
 
   private final WebClient restWebClient;
+  private final Clock clock;
 
   public GithubService(WebClient.Builder webClientBuilder,
-      @org.springframework.beans.factory.annotation.Value("${github.token}") String token) {
+      @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
+      Clock clock) {
+    this.clock = clock;
     this.restWebClient = webClientBuilder
         .baseUrl("https://api.github.com")
         .defaultHeader("Authorization", "Bearer " + token)
@@ -306,7 +310,7 @@ public class GithubService {
     }
     allDays.sort(Comparator.comparing(GithubContributionResponse.ContributionDay::date));
 
-    LocalDate today = LocalDate.now();
+    LocalDate today = LocalDate.now(clock);
     int currentYear = today.getYear();
     DateTimeFormatter rangeFmt = DateTimeFormatter.ofPattern("MMM dd", Locale.US);
 
