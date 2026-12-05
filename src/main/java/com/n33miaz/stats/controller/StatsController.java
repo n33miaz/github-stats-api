@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api")
@@ -44,6 +45,9 @@ public class StatsController {
     static final String DEFAULT_BANNER_SUBTITLE = "Project subtitle";
     static final String DEFAULT_BANNER_TAG = "Project";
     static final String DEFAULT_BANNER_LINK = "https://github.com/TCC-DS-2025";
+
+    private static final Pattern HEX_COLOR = Pattern.compile("^[0-9a-fA-F]{3,8}$");
+    private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     private SvgService svgService;
@@ -96,17 +100,7 @@ public class StatsController {
             @Parameter(description = "Mostrar descrição") @RequestParam(defaultValue = "true") boolean show_description,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         return githubService.fetchRepository(username, repo)
                 .map(repository -> {
@@ -146,17 +140,7 @@ public class StatsController {
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         var fetchRepo = new java.util.function.BiFunction<String, String, Mono<com.n33miaz.stats.service.SvgService.SvgMergeItem>>() {
             @Override
@@ -211,17 +195,7 @@ public class StatsController {
             return Mono.just(ResponseEntity.notFound().build());
         }
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         int maxWidth = Math.max(200, Math.min(width, 4000));
         var preset = showcase.get();
@@ -300,11 +274,7 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
+        Map<String, String> colors = requestColors(theme, title_color, null, text_color, null, null);
 
         String linkUrl = DEFAULT_BANNER_LINK;
 
@@ -341,17 +311,7 @@ public class StatsController {
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
@@ -400,35 +360,13 @@ public class StatsController {
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
-        if (ring != null)
-            colors.put("ring", ring);
-        else if (title_color != null)
-            colors.put("ring", title_color);
-        if (fire != null)
-            colors.put("fire", fire);
-        else if (title_color != null)
-            colors.put("fire", title_color);
-        if (currStreakNum != null)
-            colors.put("currStreakNum", currStreakNum);
-        else if (text_color != null)
-            colors.put("currStreakNum", text_color);
-        if (sideNums != null)
-            colors.put("sideNums", sideNums);
-        else if (text_color != null)
-            colors.put("sideNums", text_color);
-        if (sideLabels != null)
-            colors.put("sideLabels", sideLabels);
-        if (dates != null)
-            colors.put("dates", dates);
+        Map<String, String> colors = requestColors(theme, title_color, null, text_color, bg_color, border_color);
+        putColor(colors, "ring", ring, title_color);
+        putColor(colors, "fire", fire, title_color);
+        putColor(colors, "currStreakNum", currStreakNum, text_color);
+        putColor(colors, "sideNums", sideNums, text_color);
+        putColor(colors, "sideLabels", sideLabels);
+        putColor(colors, "dates", dates);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
@@ -482,26 +420,12 @@ public class StatsController {
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
-        if (title_color != null) {
-            colors.put("ring", title_color);
-            colors.put("fire", title_color);
-        }
-        if (text_color != null) {
-            colors.put("currStreakNum", text_color);
-            colors.put("sideNums", text_color);
-        }
+        putColor(colors, "ring", title_color);
+        putColor(colors, "fire", title_color);
+        putColor(colors, "currStreakNum", text_color);
+        putColor(colors, "sideNums", text_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
@@ -552,20 +476,14 @@ public class StatsController {
             @Parameter(description = "Link ao clicar (opcional)") @RequestParam(required = false) String link,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
+        Map<String, String> colors = requestColors(theme, null, null, text_color, bg_color, border_color);
 
         String finalLabel = (label != null) ? label : icon.substring(0, 1).toUpperCase() + icon.substring(1);
 
         return badgeService.getIconBase64(icon)
                 .defaultIfEmpty("")
                 .map(base64 -> {
-                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, link);
+                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, safeLink(link));
                     return createSvgResponse(svg, CardCacheProperties.BADGES);
                 });
     }
@@ -583,13 +501,7 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
+        Map<String, String> colors = requestColors(theme, null, null, text_color, bg_color, border_color);
 
         String[] iconList = icons.split(",");
         String[] labelList = (labels != null) ? labels.split(",") : iconList;
@@ -637,17 +549,7 @@ public class StatsController {
             @Parameter(description = "Weekly focus mode: time, code, grouped or hybrid") @RequestParam(defaultValue = "grouped") String focus,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus);
         String finalWakaUser = waka_user != null ? waka_user : username;
@@ -692,17 +594,7 @@ public class StatsController {
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Janela em dias: 7, 30 ou 90 (outro valor usa 7)") @RequestParam(required = false) String days,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
         int window = resolveGraphDays(days);
@@ -750,17 +642,7 @@ public class StatsController {
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
-        if (title_color != null)
-            colors.put("title_color", title_color);
-        if (icon_color != null)
-            colors.put("icon_color", icon_color);
-        if (text_color != null)
-            colors.put("text_color", text_color);
-        if (bg_color != null)
-            colors.put("bg_color", bg_color);
-        if (border_color != null)
-            colors.put("border_color", border_color);
+        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         String periodText = switch (period) {
             case "overall" -> "All Time";
@@ -788,6 +670,32 @@ public class StatsController {
                     String errorSvg = svgService.generateTestSvg("Music Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
+    }
+
+    /** Theme colours overridden by the valid colour parameters of the request. */
+    private static Map<String, String> requestColors(String theme, String title, String icon, String text, String bg,
+            String border) {
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
+        putColor(colors, "title_color", title);
+        putColor(colors, "icon_color", icon);
+        putColor(colors, "text_color", text);
+        putColor(colors, "bg_color", bg);
+        putColor(colors, "border_color", border);
+        return colors;
+    }
+
+    /** Only way a request value becomes a colour (written into the SVG as is): first hex wins. */
+    private static void putColor(Map<String, String> colors, String key, String... candidates) {
+        for (String value : candidates) {
+            if (value != null && HEX_COLOR.matcher(value).matches()) {
+                colors.put(key, value);
+                return;
+            }
+        }
+    }
+
+    private static String safeLink(String link) {
+        return link != null && SAFE_LINK.matcher(link).find() ? link : null;
     }
 
     private ResponseEntity<String> createSvgResponse(String svg, String cardType) {

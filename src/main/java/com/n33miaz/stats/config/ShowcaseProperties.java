@@ -8,7 +8,8 @@ import java.util.List;
 /**
  * Showcase presets. Each preset maps a name to a banner repository and a list
  * of pin repositories. Repositories are written as {@code owner/name}; a bare
- * {@code name} belongs to the profile owner.
+ * {@code name} belongs to the profile owner. One request renders at most
+ * {@code showcase.max-pins} pins of a preset (default 6).
  *
  * <pre>
  * showcase.default-preset=featured

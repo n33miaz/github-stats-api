@@ -44,9 +44,15 @@ public class ShowcaseCatalog {
     @Value("${cache.warmup.repositories:}")
     private List<String> legacyPins = List.of();
 
+    @Value("${showcase.max-pins:6}")
+    private int maxPins = 6;
+
+    /** The preset to render, with at most {@code showcase.max-pins} pins. */
     public Optional<Showcase> find(String name) {
         String wanted = name == null || name.isBlank() ? properties.defaultPreset() : name.trim();
-        return all().stream().filter(s -> s.name().equalsIgnoreCase(wanted)).findFirst();
+        return all().stream().filter(s -> s.name().equalsIgnoreCase(wanted)).findFirst()
+                .map(s -> new Showcase(s.name(), s.banner(),
+                        s.pins().stream().limit(Math.max(maxPins, 0)).toList()));
     }
 
     public List<Showcase> all() {

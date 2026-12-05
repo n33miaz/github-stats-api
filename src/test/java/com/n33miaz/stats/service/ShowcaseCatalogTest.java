@@ -33,6 +33,15 @@ class ShowcaseCatalogTest {
     }
 
     @Test
+    void requestedPresetIsLimitedToSixPinsButWarmupKeepsAll() {
+        List<String> seven = List.of("a", "b", "c", "d", "e", "f", "g");
+        ShowcaseCatalog c = catalog(new ShowcaseProperties("featured", List.of()), seven);
+
+        assertEquals(6, c.find(null).orElseThrow().pins().size());
+        assertEquals(7, c.warmupRepositories().size());
+    }
+
+    @Test
     void configuredPresetsAreFoundByNameAndDefault() {
         ShowcaseCatalog c = catalog(new ShowcaseProperties("two", List.of(
                 new ShowcaseProperties.Preset("one", "acme/one", List.of("acme/p1")),

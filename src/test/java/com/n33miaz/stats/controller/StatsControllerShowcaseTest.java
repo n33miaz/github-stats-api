@@ -92,13 +92,13 @@ class StatsControllerShowcaseTest {
         String out = body("/api/layout/showcase?project=demo&layout=row&width=800");
 
         assertTrue(out.startsWith("<svg width=\"800\""), out);
-        // banner link first, then both pins, each in its own translated group
+        // banner link first, then both pins, each in its own viewport
         int banner = out.indexOf("https://github.com/acme/demo-app");
         int pin1 = out.indexOf("https://github.com/acme/pin-one");
         int pin2 = out.indexOf("https://github.com/acme/pin-two");
         assertTrue(banner >= 0 && banner < pin1 && pin1 < pin2, "banner, pin-one, pin-two in order");
         assertTrue(out.contains("pin-one") && out.contains("pin-two"));
-        assertEquals(3, out.split("target=\"_blank\"><g transform=\"translate[(]", -1).length - 1, "banner and two pins");
+        assertEquals(3, out.split("target=\"_blank\"><svg x=", -1).length - 1, "banner and two pins");
     }
 
     @Test
