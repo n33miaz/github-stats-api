@@ -1,42 +1,111 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.config.WakaTimeOAuthProperties;
+import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class WakaTimeServiceTests {
 
     private static final String FAKE_KEY = "waka_00000000-test-key";
+    private static final String TOKEN_URL = "https://oauth.example.test/oauth/token";
+    private static final String BASIC = "Basic " + Base64.getEncoder()
+            .encodeToString(FAKE_KEY.getBytes(StandardCharsets.UTF_8));
+    private static final String ALL_TIME_JSON = "{\"data\":{\"text\":\"12 hrs 34 mins\",\"total_seconds\":45240}}";
 
     private final List<ClientRequest> requests = new ArrayList<>();
+    private final List<String> tokenBodies = new ArrayList<>();
+    private final Deque<ClientResponse> tokenResponses = new ArrayDeque<>();
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-06-01T12:00:00Z"));
+    private Function<String, ClientResponse> apiResponder = auth -> json(HttpStatus.OK, "{}");
+
+    private final ExchangeFunction stub = request -> {
+        requests.add(request);
+        if (request.url().toString().equals(TOKEN_URL)) {
+            tokenBodies.add(bodyOf(request));
+            return Mono.just(tokenResponses.isEmpty()
+                    ? json(HttpStatus.INTERNAL_SERVER_ERROR, "{}")
+                    : tokenResponses.poll());
+        }
+        return Mono.just(apiResponder.apply(request.headers().getFirst(HttpHeaders.AUTHORIZATION)));
+    };
 
     private WakaTimeService newService() {
-        ExchangeFunction stub = request -> {
-            requests.add(request);
-            return Mono.just(ClientResponse.create(HttpStatus.OK)
-                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .body("{}")
-                    .build());
-        };
         WakaTimeService service = new WakaTimeService(WebClient.builder().exchangeFunction(stub));
         ReflectionTestUtils.setField(service, "apiKey", FAKE_KEY);
         ReflectionTestUtils.setField(service, "cacheManager", new ConcurrentMapCacheManager());
+        ReflectionTestUtils.setField(service, "clock", clock);
         return service;
+    }
+
+    private WakaTimeService newServiceWithOAuth(WakaTimeOAuthProperties properties) {
+        WakaTimeService service = newService();
+        WakaTimeTokenProvider provider = new WakaTimeTokenProvider(
+                properties, WebClient.builder().exchangeFunction(stub), clock);
+        ReflectionTestUtils.setField(service, "tokenProvider", provider);
+        return service;
+    }
+
+    private static WakaTimeOAuthProperties configuredOAuth() {
+        WakaTimeOAuthProperties properties = new WakaTimeOAuthProperties();
+        properties.setClientId("client-id-test");
+        properties.setClientSecret("client-secret-test");
+        properties.setRefreshToken("refresh-token-initial");
+        properties.setTokenUrl(TOKEN_URL);
+        return properties;
+    }
+
+    private static ClientResponse json(HttpStatus status, String body) {
+        return ClientResponse.create(status)
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .body(body)
+                .build();
+    }
+
+    private static ClientResponse token(String access, String refresh, long expiresIn) {
+        return json(HttpStatus.OK, "{\"access_token\":\"" + access + "\",\"refresh_token\":\"" + refresh
+                + "\",\"expires_in\":" + expiresIn + ",\"token_type\":\"bearer\"}");
+    }
+
+    private static String bodyOf(ClientRequest request) {
+        MockClientHttpRequest mock = new MockClientHttpRequest(HttpMethod.POST, request.url());
+        request.writeTo(mock, ExchangeStrategies.withDefaults()).block();
+        return URLDecoder.decode(mock.getBodyAsString().block(), StandardCharsets.UTF_8);
+    }
+
+    private List<String> apiAuthorizations() {
+        return requests.stream()
+                .filter(r -> !r.url().toString().equals(TOKEN_URL))
+                .map(r -> r.headers().getFirst(HttpHeaders.AUTHORIZATION))
+                .toList();
     }
 
     @Test
@@ -48,12 +117,142 @@ class WakaTimeServiceTests {
         service.getWeeklyStats("someuser").block();
 
         assertThat(requests).hasSize(3);
-        String expected = "Basic " + Base64.getEncoder()
-                .encodeToString(FAKE_KEY.getBytes(StandardCharsets.UTF_8));
         for (ClientRequest request : requests) {
             String url = request.url().toString();
-            assertThat(request.headers().getFirst(HttpHeaders.AUTHORIZATION)).as(url).isEqualTo(expected);
+            assertThat(request.headers().getFirst(HttpHeaders.AUTHORIZATION)).as(url).isEqualTo(BASIC);
             assertThat(url).as(url).doesNotContain("api_key").doesNotContain(FAKE_KEY);
+        }
+    }
+
+    @Test
+    void unconfiguredOAuthKeepsApiKeyPathAndNeverCallsTokenEndpoint() {
+        WakaTimeOAuthProperties empty = new WakaTimeOAuthProperties();
+        empty.setTokenUrl(TOKEN_URL);
+        WakaTimeService service = newServiceWithOAuth(empty);
+
+        service.getDailySummaries("someuser", 7).block();
+        service.getAllTimeStats("someuser").block();
+        service.getWeeklyStats("someuser").block();
+
+        assertThat(tokenBodies).isEmpty();
+        assertThat(apiAuthorizations()).hasSize(3).containsOnly(BASIC);
+    }
+
+    @Test
+    void configuredOAuthUsesBearerTokenAndReusesIt() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        service.getAllTimeStats("someuser").block();
+        service.getWeeklyStats("someuser").block();
+
+        assertThat(tokenBodies).hasSize(1);
+        assertThat(tokenBodies.get(0))
+                .contains("grant_type=refresh_token")
+                .contains("refresh_token=refresh-token-initial")
+                .contains("client_id=client-id-test");
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", "Bearer access-1");
+    }
+
+    @Test
+    void renewsAccessTokenOnExpiryWithNewestRefreshToken() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        tokenResponses.add(token("access-2", "refresh-3", 3600));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        service.refreshAllTimeStats("someuser").block();
+        clock.advance(Duration.ofHours(2));
+        service.refreshAllTimeStats("someuser").block();
+
+        assertThat(tokenBodies).hasSize(2);
+        assertThat(tokenBodies.get(1)).contains("refresh_token=refresh-2");
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", "Bearer access-2");
+    }
+
+    @Test
+    void tokenEndpointFailureFallsBackToApiKey() {
+        tokenResponses.add(json(HttpStatus.BAD_REQUEST, "{\"error\":\"invalid_grant\"}"));
+        apiResponder = auth -> json(HttpStatus.OK, ALL_TIME_JSON);
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        WakaTimeService.Timed<WakaTimeAllTimeResponse> result = service.getAllTimeStats("someuser").block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.data().data().text()).isEqualTo("12 hrs 34 mins");
+        assertThat(tokenBodies).hasSize(1);
+        assertThat(apiAuthorizations()).containsExactly(BASIC);
+    }
+
+    @Test
+    void rejectedBearerFallsBackToApiKeyAndRenewsNextTime() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        tokenResponses.add(token("access-2", "refresh-3", 3600));
+        apiResponder = auth -> "Bearer access-1".equals(auth)
+                ? json(HttpStatus.UNAUTHORIZED, "{}")
+                : json(HttpStatus.OK, ALL_TIME_JSON);
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        assertThat(service.getAllTimeStats("someuser").block()).isNotNull();
+        service.refreshAllTimeStats("someuser").block();
+
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC, "Bearer access-2");
+    }
+
+    @Test
+    void dataAgeNoticeOnlyForDataOlderThanThreshold() {
+        WakaTimeService service = newService();
+        ReflectionTestUtils.setField(service, "noticeZone", ZoneId.of("UTC"));
+        Instant now = clock.instant();
+
+        assertThat(service.dataAgeNotice(new WakaTimeService.Timed<>("x", now.minus(Duration.ofHours(25)))))
+                .isEqualTo("data from 2026-05-31");
+        assertThat(service.dataAgeNotice(new WakaTimeService.Timed<>("x", now.minus(Duration.ofHours(23)))))
+                .isNull();
+        assertThat(service.dataAgeNotice(null)).isNull();
+    }
+
+    @Test
+    void servedShadowDataCarriesItsOriginalFetchTime() {
+        apiResponder = auth -> json(HttpStatus.OK, ALL_TIME_JSON);
+        ConcurrentMapCacheManager caches = new ConcurrentMapCacheManager();
+        WakaTimeService service = newService();
+        ReflectionTestUtils.setField(service, "cacheManager", caches);
+
+        service.refreshAllTimeStats("someuser").block();
+        caches.getCache(com.n33miaz.stats.config.CacheConfig.WAKATIME_ALL_TIME).clear();
+        clock.advance(Duration.ofDays(3));
+        apiResponder = auth -> json(HttpStatus.UNAUTHORIZED, "{}");
+
+        WakaTimeService.Timed<WakaTimeAllTimeResponse> served = service.getAllTimeStats("someuser").block();
+
+        assertThat(served).isNotNull();
+        assertThat(service.dataAgeNotice(served)).isEqualTo("data from 2026-06-01");
+    }
+
+    static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant start) {
+            this.now = start;
+        }
+
+        void advance(Duration d) {
+            now = now.plus(d);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
         }
     }
 }
