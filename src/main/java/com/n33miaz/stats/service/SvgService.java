@@ -456,7 +456,7 @@ public class SvgService {
                         cardWidth - 35, footerY, stars, forks);
     }
 
-    // --- PROJECT BANNER (LumiLivre Style) ---
+    // --- PROJECT BANNER ---
     public String generateProjectBanner(
             String title,
             String subtitle,
