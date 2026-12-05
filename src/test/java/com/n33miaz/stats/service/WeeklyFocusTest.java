@@ -162,6 +162,65 @@ class WeeklyFocusTest {
         assertEquals(100.0, sum(out), 1e-9);
     }
 
+    private static String textOf(List<Item> items, String name) {
+        return items.stream().filter(i -> i.name().equals(name)).findFirst().orElseThrow().text();
+    }
+
+    @Test
+    void handedOverLanguagesGivePercentAndTimeInProportion() {
+        Data d = data(
+                new Item("Java", 30, "3 hrs"),
+                new Item("Python", 10, "1 hr"),
+                new Item("PowerShell", 20, "2 hrs"),
+                new Item("Markdown", 30, "3 hrs"),
+                new Item("JSON", 10, "1 hr"));
+        List<Item> out = WeeklyFocus.compute(d, Set.of("PowerShell", "Markdown", "JSON"), Mode.TIME);
+
+        // Markdown gives away everything, not only its noise share; the 6 hrs are split 3:1.
+        assertEquals(List.of(
+                new Item("Java", 75.0, "7 hrs 30 mins"),
+                new Item("Python", 25.0, "2 hrs 30 mins")), out);
+    }
+
+    @Test
+    void handedOverNamesIgnoreCaseAndApplyAliases() {
+        Data d = data(
+                new Item("Java", 50, "5 hrs"),
+                new Item("TypeScript", 20, "2 hrs"),
+                new Item("TSX", 10, "1 hr"),
+                new Item("PowerShell", 20, "2 hrs"));
+        List<Item> out = WeeklyFocus.compute(d, Set.of("tsx", "POWERSHELL"), Mode.TIME);
+
+        assertEquals(List.of(new Item("Java", 100.0, "10 hrs")), out);
+    }
+
+    @Test
+    void handedOverLanguagesStayOutOfTheirGroup() {
+        Data d = data(
+                new Item("Shell", 30, "3 hrs"),
+                new Item("PowerShell", 40, "4 hrs"),
+                new Item("Java", 30, "3 hrs"));
+        List<Item> out = WeeklyFocus.compute(d, Set.of("PowerShell"), Mode.GROUPED);
+
+        assertEquals(50.0, percentOf(out, "Scripts"), 1e-9);
+        assertEquals("5 hrs", textOf(out, "Scripts"));
+        assertEquals("5 hrs", textOf(out, "Java"));
+    }
+
+    @Test
+    void nothingLeftToReceiveGivesAnEmptySplit() {
+        Data d = data(new Item("PowerShell", 60, "6 hrs"), new Item("JSON", 40, "4 hrs"));
+
+        assertTrue(WeeklyFocus.compute(d, Set.of("PowerShell", "JSON"), Mode.TIME).isEmpty());
+    }
+
+    @Test
+    void namesAreSplitOnCommasWithoutBlanks() {
+        assertEquals(Set.of("PowerShell", "Git Config"), WeeklyFocus.parseNames(" PowerShell , ,Git Config,"));
+        assertTrue(WeeklyFocus.parseNames("").isEmpty());
+        assertTrue(WeeklyFocus.parseNames(null).isEmpty());
+    }
+
     @Test
     void emptyDataGivesAnEmptySplit() {
         assertTrue(WeeklyFocus.compute(null, Set.of(), Mode.TIME).isEmpty());

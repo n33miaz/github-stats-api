@@ -62,7 +62,7 @@ class StatsControllerFocusConfiguredDefaultTest {
         when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeStatsResponse(
                 new WakaTimeStatsResponse.Data(List.of(
                         new WakaTimeStatsResponse.Item("TypeScript", 60, "6 hrs"),
-                        new WakaTimeStatsResponse.Item("PowerShell", 40, "4 hrs")), List.of(), null))));
+                        new WakaTimeStatsResponse.Item("Shell", 40, "4 hrs")), List.of(), null))));
     }
 
     private String card(String focus) throws Exception {
