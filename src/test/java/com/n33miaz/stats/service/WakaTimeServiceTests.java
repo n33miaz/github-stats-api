@@ -198,6 +198,41 @@ class WakaTimeServiceTests {
     }
 
     @Test
+    void noContentTokenResponseIsNotRetriedImmediately() {
+        assertEmptyTokenResponseIsExchangedOnce(ClientResponse.create(HttpStatus.NO_CONTENT).build());
+    }
+
+    @Test
+    void bodylessOkTokenResponseIsNotRetriedImmediately() {
+        assertEmptyTokenResponseIsExchangedOnce(ClientResponse.create(HttpStatus.OK)
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .build());
+    }
+
+    private void assertEmptyTokenResponseIsExchangedOnce(ClientResponse response) {
+        tokenResponses.add(response);
+        WakaTimeTokenProvider provider = new WakaTimeTokenProvider(
+                configuredOAuth(), WebClient.builder().exchangeFunction(stub), clock);
+
+        assertThat(provider.accessToken().block()).isNull();
+        assertThat(provider.accessToken().block()).isNull();
+
+        assertThat(tokenBodies).hasSize(1);
+    }
+
+    @Test
+    void plainHttpTokenUrlKeepsApiKeyPathAndSendsNoCredentials() {
+        WakaTimeOAuthProperties properties = configuredOAuth();
+        properties.setTokenUrl("http://oauth.example.test/oauth/token");
+        WakaTimeService service = newServiceWithOAuth(properties);
+
+        service.getAllTimeStats("someuser").block();
+
+        assertThat(requests).extracting(r -> r.url().getScheme()).containsOnly("https");
+        assertThat(apiAuthorizations()).containsExactly(BASIC);
+    }
+
+    @Test
     void dataAgeNoticeOnlyForDataOlderThanThreshold() {
         WakaTimeService service = newService();
         ReflectionTestUtils.setField(service, "noticeZone", ZoneId.of("UTC"));

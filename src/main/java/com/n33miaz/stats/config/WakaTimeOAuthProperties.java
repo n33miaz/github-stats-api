@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
 import java.time.Duration;
 
 /**
@@ -27,7 +28,17 @@ public class WakaTimeOAuthProperties {
 
     public boolean isConfigured() {
         return StringUtils.hasText(clientId) && StringUtils.hasText(clientSecret)
-                && StringUtils.hasText(refreshToken);
+                && StringUtils.hasText(refreshToken) && isHttps(tokenUrl);
+    }
+
+    /** The token request carries the client secret and refresh token, so only https is accepted. */
+    private static boolean isHttps(String url) {
+        if (!StringUtils.hasText(url)) return false;
+        try {
+            return "https".equalsIgnoreCase(URI.create(url).getScheme());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     public String getClientId() { return clientId; }

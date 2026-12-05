@@ -3,6 +3,7 @@ package com.n33miaz.stats.config;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
@@ -14,10 +15,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 class WakaTimeOAuthPropertiesTest {
 
     private static Binder binderFor(Map<String, Object> env) {
-        StandardEnvironment environment = new StandardEnvironment();
-        environment.getPropertySources().addFirst(new SystemEnvironmentPropertySource(
-                StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME + "-test", env));
-        return new Binder(ConfigurationPropertySources.from(environment.getPropertySources()));
+        MutablePropertySources sources = new MutablePropertySources();
+        sources.addFirst(new SystemEnvironmentPropertySource(
+                "test-" + StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env));
+        return new Binder(ConfigurationPropertySources.from(sources));
+    }
+
+    @Test
+    void onlyHttpsTokenUrlIsConfigured() {
+        WakaTimeOAuthProperties properties = new WakaTimeOAuthProperties();
+        properties.setClientId("id-test");
+        properties.setClientSecret("secret-test");
+        properties.setRefreshToken("refresh-test");
+
+        for (String url : new String[]{"http://example.test/token", "example.test/token", "https://bad url", "", null}) {
+            properties.setTokenUrl(url);
+            assertThat(properties.isConfigured()).as(url).isFalse();
+        }
+        properties.setTokenUrl("HTTPS://example.test/token");
+        assertThat(properties.isConfigured()).isTrue();
     }
 
     @Test

@@ -102,6 +102,7 @@ public class WakaTimeTokenProvider {
                 .body(BodyInserters.fromFormData(form))
                 .retrieve()
                 .bodyToMono(TokenResponse.class)
+                .switchIfEmpty(Mono.error(new IllegalStateException("empty token response")))
                 .timeout(properties.getAttemptTimeout())
                 .map(this::store);
     }
