@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.n33miaz.stats.config.ShowcaseProperties;
+
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -26,6 +29,7 @@ class CacheMaintenanceServiceTest {
     private GithubService github;
     private WakaTimeService waka;
     private LastFmService lastFm;
+    private ShowcaseCatalog catalog;
     private CacheMaintenanceService service;
 
     @BeforeEach
@@ -47,11 +51,13 @@ class CacheMaintenanceServiceTest {
         ReflectionTestUtils.setField(service, "githubService", github);
         ReflectionTestUtils.setField(service, "wakaTimeService", waka);
         ReflectionTestUtils.setField(service, "lastFmService", lastFm);
+        catalog = mock(ShowcaseCatalog.class);
+        ReflectionTestUtils.setField(service, "showcaseCatalog", catalog);
     }
 
     @Test
     void emptyListSkipsPinsAndKeepsOtherSteps() {
-        ReflectionTestUtils.setField(service, "warmupRepositories", List.of());
+        when(catalog.warmupRepositories()).thenReturn(List.of());
 
         StepVerifier.withVirtualTime(() -> service.executeRefreshChain())
                 .thenAwait(Duration.ofMinutes(1))
@@ -65,7 +71,9 @@ class CacheMaintenanceServiceTest {
 
     @Test
     void filledListRefreshesPinsInOrderWithDelay() {
-        ReflectionTestUtils.setField(service, "warmupRepositories", List.of("repo-a", "repo-b"));
+        when(catalog.warmupRepositories()).thenReturn(List.of(
+                new ShowcaseCatalog.RepoRef("owner-a", "repo-a"),
+                new ShowcaseCatalog.RepoRef("owner-b", "repo-b")));
 
         StepVerifier.withVirtualTime(() -> service.refreshPins())
                 .expectSubscription()
@@ -76,13 +84,13 @@ class CacheMaintenanceServiceTest {
                 .verifyComplete();
 
         InOrder order = inOrder(github);
-        order.verify(github).refreshRepository(any(), eq("repo-a"));
-        order.verify(github).refreshRepository(any(), eq("repo-b"));
+        order.verify(github).refreshRepository("owner-a", "repo-a");
+        order.verify(github).refreshRepository("owner-b", "repo-b");
     }
 
     @Test
     void filledListStillRunsOtherSteps() {
-        ReflectionTestUtils.setField(service, "warmupRepositories", List.of("repo-a"));
+        when(catalog.warmupRepositories()).thenReturn(List.of(new ShowcaseCatalog.RepoRef("owner-a", "repo-a")));
 
         StepVerifier.withVirtualTime(() -> service.executeRefreshChain())
                 .thenAwait(Duration.ofMinutes(1))
@@ -90,5 +98,26 @@ class CacheMaintenanceServiceTest {
 
         verify(github).refreshRepository(any(), eq("repo-a"));
         verify(lastFm).refreshDashboardData(anyString(), eq("7day"));
+    }
+
+    @Test
+    void warmUpIteratesTheConfiguredPresets() {
+        ShowcaseProperties properties = new ShowcaseProperties("alpha", List.of(
+                new ShowcaseProperties.Preset("alpha", "acme/alpha-banner", List.of("acme/alpha-1", "alpha-2")),
+                new ShowcaseProperties.Preset("beta", null, List.of("acme/beta-1", "acme/alpha-1"))));
+        ShowcaseCatalog real = new ShowcaseCatalog();
+        ReflectionTestUtils.setField(real, "properties", properties);
+        ReflectionTestUtils.setField(service, "showcaseCatalog", real);
+
+        StepVerifier.withVirtualTime(() -> service.refreshPins())
+                .thenAwait(Duration.ofMinutes(1))
+                .verifyComplete();
+
+        InOrder order = inOrder(github);
+        order.verify(github).refreshRepository("acme", "alpha-banner");
+        order.verify(github).refreshRepository("acme", "alpha-1");
+        order.verify(github).refreshRepository(ShowcaseCatalog.DEFAULT_OWNER, "alpha-2");
+        order.verify(github).refreshRepository("acme", "beta-1");
+        verify(github, times(4)).refreshRepository(anyString(), anyString());
     }
 }

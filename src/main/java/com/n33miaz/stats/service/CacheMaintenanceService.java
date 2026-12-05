@@ -1,7 +1,6 @@
 package com.n33miaz.stats.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -27,8 +26,8 @@ public class CacheMaintenanceService {
 
         private static final String MY_USER = "n33miaz";
 
-        @Value("${cache.warmup.repositories:}")
-        private List<String> warmupRepositories = List.of();
+        @Autowired
+        private ShowcaseCatalog showcaseCatalog;
 
         @EventListener(ApplicationReadyEvent.class)
         public void onStartup() {
@@ -47,22 +46,18 @@ public class CacheMaintenanceService {
         }
 
         Mono<Void> refreshPins() {
-                List<String> repositories = warmupRepositories == null ? List.<String>of()
-                                : warmupRepositories.stream()
-                                                .filter(r -> r != null && !r.isBlank())
-                                                .map(String::trim)
-                                                .toList();
+                List<ShowcaseCatalog.RepoRef> repositories = showcaseCatalog.warmupRepositories();
                 if (repositories.isEmpty()) {
-                        System.out.println("- [Maintenance] No warm-up repositories configured; skipping pin refresh");
+                        System.out.println("- [Maintenance] No showcase repositories configured; skipping pin refresh");
                         return Mono.empty();
                 }
                 return Flux.range(0, repositories.size())
                                 .concatMap(i -> {
-                                        String repo = repositories.get(i);
+                                        ShowcaseCatalog.RepoRef repo = repositories.get(i);
                                         Duration pause = Duration.ofSeconds(i == repositories.size() - 1 ? 2 : 1);
-                                        return githubService.refreshRepository(MY_USER, repo)
+                                        return githubService.refreshRepository(repo.owner(), repo.name())
                                                         .doOnSuccess(v -> System.out
-                                                                        .println("✓ Pin " + repo + " atualizado"))
+                                                                        .println("✓ Pin " + repo.name() + " atualizado"))
                                                         .then(Mono.delay(pause));
                                 })
                                 .then();

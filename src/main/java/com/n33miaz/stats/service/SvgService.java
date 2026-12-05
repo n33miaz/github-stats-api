@@ -153,6 +153,31 @@ public class SvgService {
                 """, totalWidth, maxHeight, totalWidth, maxHeight, content.toString());
     }
 
+    /**
+     * Places the items in one row and scales the row down so that it is at most
+     * {@code maxWidth} wide. A row that already fits keeps its size.
+     */
+    public String mergeSvgsRowScaled(List<SvgMergeItem> items, int gap, int maxWidth) {
+        String merged = mergeSvgsHorizontal(items, gap);
+        java.util.regex.Matcher size = java.util.regex.Pattern
+                .compile("^\\s*<svg width=\"(\\d+)\" height=\"(\\d+)\"").matcher(merged);
+        if (!size.find()) {
+            return merged;
+        }
+        int width = Integer.parseInt(size.group(1));
+        int height = Integer.parseInt(size.group(2));
+        if (width <= 0 || width <= maxWidth) {
+            return merged;
+        }
+        double scale = (double) maxWidth / width;
+        int scaledHeight = (int) Math.ceil(height * scale);
+        int bodyStart = merged.indexOf('>') + 1;
+        int bodyEnd = merged.lastIndexOf("</svg>");
+        return String.format(java.util.Locale.US, """
+                <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">%s</svg>
+                """, maxWidth, scaledHeight, width, height, merged.substring(bodyStart, bodyEnd));
+    }
+
     public record BadgeItem(String label, String iconBase64) {
     }
 

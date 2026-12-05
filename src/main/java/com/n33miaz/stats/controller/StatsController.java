@@ -5,6 +5,7 @@ import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.ShowcaseCatalog;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
@@ -36,6 +38,7 @@ public class StatsController {
     static final String DEFAULT_BANNER_TITLE = "Project Title";
     static final String DEFAULT_BANNER_SUBTITLE = "Project subtitle";
     static final String DEFAULT_BANNER_TAG = "Project";
+    static final String DEFAULT_BANNER_LINK = "https://github.com/TCC-DS-2025";
 
     @Autowired
     private SvgService svgService;
@@ -51,6 +54,9 @@ public class StatsController {
 
     @Autowired
     private BadgeService badgeService;
+
+    @Autowired
+    private ShowcaseCatalog showcaseCatalog;
 
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
@@ -168,6 +174,100 @@ public class StatsController {
                 });
     }
 
+    @Operation(summary = "Showcase do Projeto", description = "Gera uma imagem única com o banner do projeto e os pins configurados em uma única linha.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
+    @ApiResponse(responseCode = "404", description = "Preset desconhecido")
+    @GetMapping("/layout/showcase")
+    public Mono<ResponseEntity<String>> getShowcase(
+            @Parameter(description = "Nome do preset (padrão: preset padrão configurado)") @RequestParam(required = false) String project,
+            @Parameter(description = "Layout (apenas 'row')") @RequestParam(defaultValue = "row") String layout,
+            @Parameter(description = "Largura máxima da linha em pixels") @RequestParam(defaultValue = "1200") int width,
+            @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
+            @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
+            @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+
+        if (!"row".equalsIgnoreCase(layout)) {
+            return Mono.just(ResponseEntity.badRequest().build());
+        }
+        var showcase = showcaseCatalog.find(project);
+        if (showcase.isEmpty()) {
+            return Mono.just(ResponseEntity.notFound().build());
+        }
+
+        Map<String, String> colors = new HashMap<>();
+        if (title_color != null)
+            colors.put("title_color", title_color);
+        if (icon_color != null)
+            colors.put("icon_color", icon_color);
+        if (text_color != null)
+            colors.put("text_color", text_color);
+        if (bg_color != null)
+            colors.put("bg_color", bg_color);
+        if (border_color != null)
+            colors.put("border_color", border_color);
+
+        int maxWidth = Math.max(200, Math.min(width, 4000));
+        var preset = showcase.get();
+
+        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), colors);
+        Mono<List<SvgService.SvgMergeItem>> pins = Flux.fromIterable(preset.pins())
+                .concatMap(repo -> showcasePin(repo, colors, hide_border))
+                .collectList();
+
+        return Mono.zip(banner, pins).map(tuple -> {
+            List<SvgService.SvgMergeItem> items = new ArrayList<>();
+            items.add(tuple.getT1());
+            items.addAll(tuple.getT2());
+            return createSvgResponse(svgService.mergeSvgsRowScaled(items, 15, maxWidth), 3600);
+        });
+    }
+
+    private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, Map<String, String> colors) {
+        if (repo == null) {
+            return Mono.just(new SvgService.SvgMergeItem(
+                    svgService.generateProjectBanner(DEFAULT_BANNER_TITLE, DEFAULT_BANNER_SUBTITLE,
+                            DEFAULT_BANNER_TAG, colors, DEFAULT_BANNER_LINK),
+                    DEFAULT_BANNER_LINK));
+        }
+        String url = "https://github.com/" + repo.owner() + "/" + repo.name();
+        return githubService.fetchRepository(repo.owner(), repo.name())
+                .map(r -> new SvgService.SvgMergeItem(
+                        svgService.generateProjectBanner(
+                                r.name(),
+                                r.description() == null || r.description().isBlank() ? DEFAULT_BANNER_SUBTITLE
+                                        : r.description(),
+                                r.primaryLanguage() == null ? DEFAULT_BANNER_TAG : r.primaryLanguage().name(),
+                                colors, url),
+                        url))
+                .switchIfEmpty(Mono.fromSupplier(() -> plainBanner(repo, url, colors)))
+                .onErrorResume(e -> Mono.fromSupplier(() -> plainBanner(repo, url, colors)));
+    }
+
+    private SvgService.SvgMergeItem plainBanner(ShowcaseCatalog.RepoRef repo, String url, Map<String, String> colors) {
+        return new SvgService.SvgMergeItem(
+                svgService.generateProjectBanner(repo.name(), DEFAULT_BANNER_SUBTITLE, DEFAULT_BANNER_TAG, colors,
+                        url),
+                url);
+    }
+
+    private Mono<SvgService.SvgMergeItem> showcasePin(ShowcaseCatalog.RepoRef repo, Map<String, String> colors,
+            boolean hideBorder) {
+        String url = "https://github.com/" + repo.owner() + "/" + repo.name();
+        return githubService.fetchRepository(repo.owner(), repo.name())
+                .map(r -> new SvgService.SvgMergeItem(
+                        svgService.generateRepoCard(r, colors, hideBorder, true, null, 30, 300, 400), url))
+                .switchIfEmpty(Mono.fromSupplier(() -> notFoundPin(url, colors, hideBorder)))
+                .onErrorResume(e -> Mono.fromSupplier(() -> notFoundPin(url, colors, hideBorder)));
+    }
+
+    private SvgService.SvgMergeItem notFoundPin(String url, Map<String, String> colors, boolean hideBorder) {
+        return new SvgService.SvgMergeItem(
+                svgService.generateLoadingCard("Repo not found", 300, 150, colors, hideBorder), url);
+    }
+
     @Operation(summary = "Banner do Projeto", description = "Gera um banner largo com título, subtítulo e tag.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/banner")
@@ -184,7 +284,7 @@ public class StatsController {
         if (text_color != null)
             colors.put("text_color", text_color);
 
-        String linkUrl = "https://github.com/TCC-DS-2025";
+        String linkUrl = DEFAULT_BANNER_LINK;
 
         String svg = svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl);
         return createSvgResponse(svg, 86400);
