@@ -5,12 +5,19 @@ import com.n33miaz.stats.service.LastFmService.MusicDashboardData;
 import com.n33miaz.stats.service.LastFmService.SimpleItem;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class SvgService {
+
+    private final Clock clock;
+
+    public SvgService(Clock clock) {
+        this.clock = clock;
+    }
 
     // --- TESTE ---
     public String generateTestSvg(String text) {
@@ -723,7 +730,7 @@ public class SvgService {
         int centerY = 75, radius = 38;
 
         // Progresso do dia
-        java.time.LocalTime now = java.time.LocalTime.now();
+        java.time.LocalTime now = java.time.LocalTime.now(clock);
         int totalMinutes = now.getHour() * 60 + now.getMinute();
         double dayProgress = (double) totalMinutes / 1440.0;
         double circumference = 2 * Math.PI * radius;
@@ -1517,7 +1524,7 @@ public class SvgService {
 
         java.util.TreeMap<String, DailyStat> map = new java.util.TreeMap<>();
         java.time.format.DateTimeFormatter iso = java.time.format.DateTimeFormatter.ISO_DATE;
-        java.time.LocalDate end = java.time.LocalDate.now();
+        java.time.LocalDate end = java.time.LocalDate.now(clock);
 
         java.time.LocalDate start = end.minusDays(days - 1);
 
