@@ -56,12 +56,12 @@ class MaintenanceControllerTest {
     class WithoutSecretProperty extends Fixture {
 
         @Test
-        void answersNotFound() throws Exception {
+        void answersNotFoundWhenSecretIsMissing() throws Exception {
             assertFalse(environment.containsProperty("admin.secret"));
 
-            mockMvc.perform(post(REFRESH)).andExpect(status().isNotFound());
             mockMvc.perform(post(REFRESH).header(HEADER, "admin123").param("secret", "admin123"))
                     .andExpect(status().isNotFound());
+            mockMvc.perform(post(REFRESH)).andExpect(status().isNotFound());
 
             assertNoRefresh();
         }
@@ -72,7 +72,7 @@ class MaintenanceControllerTest {
     class WithEmptySecret extends Fixture {
 
         @Test
-        void answersNotFound() throws Exception {
+        void answersNotFoundWhenSecretIsEmpty() throws Exception {
             assertEquals("", environment.getProperty("admin.secret"));
 
             mockMvc.perform(post(REFRESH)).andExpect(status().isNotFound());
@@ -89,7 +89,7 @@ class MaintenanceControllerTest {
     class WithFormerDefaultSecret extends Fixture {
 
         @Test
-        void answersNotFound() throws Exception {
+        void answersNotFoundForFormerDefault() throws Exception {
             assertEquals("admin123", environment.getProperty("admin.secret"));
 
             mockMvc.perform(post(REFRESH).header(HEADER, "admin123").param("secret", "admin123"))
