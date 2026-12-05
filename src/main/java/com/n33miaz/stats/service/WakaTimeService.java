@@ -8,13 +8,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 
 @Service
 public class WakaTimeService {
@@ -106,10 +109,10 @@ public class WakaTimeService {
 
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/summaries")
-                        .queryParam("api_key", apiKey)
                         .queryParam("start", start.format(fmt))
                         .queryParam("end", end.format(fmt))
                         .build(username))
+                .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorizationHeader()))
                 .retrieve()
                 .bodyToMono(WakaTimeSummaryResponse.class)
                 .doOnNext(response -> storeBoth(
@@ -121,8 +124,8 @@ public class WakaTimeService {
     private Mono<WakaTimeAllTimeResponse> fetchAllTimeStatsFromApi(String username) {
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/all_time_since_today")
-                        .queryParam("api_key", apiKey)
                         .build(username))
+                .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorizationHeader()))
                 .retrieve()
                 .bodyToMono(WakaTimeAllTimeResponse.class)
                 .doOnNext(response -> storeBoth(
@@ -134,14 +137,18 @@ public class WakaTimeService {
     private Mono<WakaTimeStatsResponse> fetchWeeklyStatsFromApi(String username) {
         return webClient.get()
                 .uri(uri -> uri.path("/users/{user}/stats/last_7_days")
-                        .queryParam("api_key", apiKey)
                         .build(username))
+                .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorizationHeader()))
                 .retrieve()
                 .bodyToMono(WakaTimeStatsResponse.class)
                 .doOnNext(response -> storeBoth(
                         CacheConfig.WAKATIME_STATS,
                         CacheConfig.WAKATIME_STATS_FALLBACK,
                         username, response));
+    }
+
+    private String authorizationHeader() {
+        return "Basic " + Base64.getEncoder().encodeToString(apiKey.getBytes(StandardCharsets.UTF_8));
     }
 
     private void storeBoth(String freshName, String shadowName, String key, Object value) {
