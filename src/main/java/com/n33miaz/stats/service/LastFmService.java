@@ -10,7 +10,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -18,6 +28,8 @@ import java.util.List;
 
 @Service
 public class LastFmService {
+
+    private static final int MAX_COVER_SIZE = 64;
 
     @Value("${lastfm.api-key}")
     private String apiKey;
@@ -368,15 +380,56 @@ public class LastFmService {
 
         return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
                 .timeout(Duration.ofSeconds(6))
-                .map(bytes -> {
-                    String base64 = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes);
+                .flatMap(bytes -> Mono.fromCallable(() -> encodeCover(bytes))
+                        .subscribeOn(Schedulers.boundedElastic()))
+                .doOnNext(base64 -> {
                     if (cache != null) cache.put(url, base64);
-                    return base64;
                 })
+                .defaultIfEmpty(FALLBACK_BASE64)
                 .onErrorResume(e -> {
                     System.err.println("[Image Fallback] Falha em " + url + " → vinil placeholder");
                     return Mono.just(FALLBACK_BASE64);
                 });
+    }
+
+    private static String encodeCover(byte[] bytes) throws IOException {
+        BufferedImage original;
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                throw new IOException("Unsupported cover image");
+            }
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                original = reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+        }
+
+        double scale = Math.min(1.0, (double) MAX_COVER_SIZE / Math.max(original.getWidth(), original.getHeight()));
+        int width = Math.max(1, (int) Math.round(original.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(original.getHeight() * scale));
+        boolean transparent = original.getColorModel().hasAlpha();
+        int imageType = transparent ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+        BufferedImage cover = new BufferedImage(width, height, imageType);
+        Graphics2D graphics = cover.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            graphics.drawImage(original, 0, 0, width, height, null);
+        } finally {
+            graphics.dispose();
+        }
+
+        String format = transparent ? "png" : "jpeg";
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (var output = new MemoryCacheImageOutputStream(buffer)) {
+            if (!ImageIO.write(cover, format, output)) {
+                throw new IOException("Unsupported cover output format");
+            }
+        }
+        return "data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(buffer.toByteArray());
     }
 
     // =========================================================
