@@ -24,7 +24,7 @@ class SvgServiceLanguageCardTest {
 
     private String card(Mode mode, Item... items) {
         return svgService.generateLanguageCard(
-                List.of(), new Data(List.of(items), List.of(), null), Map.of(), false, null, mode);
+                List.of(), new Data(List.of(items), List.of(), null), Map.of(), false, null, mode, Set.of());
     }
 
     private static String legendColor(String svg, String name) {

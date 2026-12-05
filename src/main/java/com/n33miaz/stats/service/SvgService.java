@@ -882,7 +882,8 @@ public class SvgService {
             Map<String, String> colors,
             boolean hideBorder,
             String linkUrl,
-            WeeklyFocus.Mode focus) {
+            WeeklyFocus.Mode focus,
+            java.util.Set<String> handedOver) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -905,9 +906,6 @@ public class SvgService {
 
         // Filtros + normalização
         var ignoredGh = java.util.Set.of("Jupyter Notebook", "CSS", "HTML", "SCSS", "Makefile");
-        var ignoredWaka = java.util.Set.of(
-                "JSON", "Bash", "YAML", "XML", "Text", "Plain Text", "Other", "INI", "Git Config",
-                "TOML", "Properties", "Env File", "Log", "CSV", "TSV", "Diff", "Git", "GitHub Actions");
 
         // GitHub — aplica aliases (CSHTML/Razor → C#, TSX → TypeScript etc.) e agrega
         var ghAggregated = aggregateGhWithAliases(ghLangs, ignoredGh);
@@ -944,9 +942,9 @@ public class SvgService {
             legendY_Gh += 22;
         }
 
-        // WakaTime — aliases, ignorados, redistribuição e modo de foco
+        // WakaTime: aliases, redistribution and focus mode
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                WeeklyFocus.compute(wakaData, ignoredWaka, focus);
+                WeeklyFocus.compute(wakaData, handedOver, focus);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
