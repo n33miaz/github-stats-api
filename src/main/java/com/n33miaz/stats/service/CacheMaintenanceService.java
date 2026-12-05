@@ -1,14 +1,17 @@
 package com.n33miaz.stats.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class CacheMaintenanceService {
@@ -23,6 +26,9 @@ public class CacheMaintenanceService {
         private LastFmService lastFmService;
 
         private static final String MY_USER = "n33miaz";
+
+        @Value("${cache.warmup.repositories:}")
+        private List<String> warmupRepositories = List.of();
 
         @EventListener(ApplicationReadyEvent.class)
         public void onStartup() {
@@ -40,7 +46,29 @@ public class CacheMaintenanceService {
                 executeRefreshChain().subscribe();
         }
 
-        private Mono<Void> executeRefreshChain() {
+        Mono<Void> refreshPins() {
+                List<String> repositories = warmupRepositories == null ? List.<String>of()
+                                : warmupRepositories.stream()
+                                                .filter(r -> r != null && !r.isBlank())
+                                                .map(String::trim)
+                                                .toList();
+                if (repositories.isEmpty()) {
+                        System.out.println("- [Maintenance] No warm-up repositories configured; skipping pin refresh");
+                        return Mono.empty();
+                }
+                return Flux.range(0, repositories.size())
+                                .concatMap(i -> {
+                                        String repo = repositories.get(i);
+                                        Duration pause = Duration.ofSeconds(i == repositories.size() - 1 ? 2 : 1);
+                                        return githubService.refreshRepository(MY_USER, repo)
+                                                        .doOnSuccess(v -> System.out
+                                                                        .println("✓ Pin " + repo + " atualizado"))
+                                                        .then(Mono.delay(pause));
+                                })
+                                .then();
+        }
+
+        Mono<Void> executeRefreshChain() {
                 return Mono.empty()
                                 // ==========================================
                                 // GITHUB
@@ -63,17 +91,7 @@ public class CacheMaintenanceService {
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
                                 // Atualiza os Pins
-                                .then(githubService.refreshRepository(MY_USER, "lumilivre-web")
-                                                .doOnSuccess(v -> System.out.println("✓ Pin lumilivre-web atualizado")))
-                                .then(Mono.delay(Duration.ofSeconds(1)))
-
-                                .then(githubService.refreshRepository(MY_USER, "lumilivre-app")
-                                                .doOnSuccess(v -> System.out.println("✓ Pin lumilivre-app atualizado")))
-                                .then(Mono.delay(Duration.ofSeconds(1)))
-
-                                .then(githubService.refreshRepository(MY_USER, "lumilivre-api")
-                                                .doOnSuccess(v -> System.out.println("✓ Pin lumilivre-api atualizado")))
-                                .then(Mono.delay(Duration.ofSeconds(2)))
+                                .then(Mono.defer(this::refreshPins))
 
                                 // ==========================================
                                 // WAKATIME
