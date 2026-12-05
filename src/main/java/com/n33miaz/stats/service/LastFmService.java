@@ -30,6 +30,8 @@ import java.util.List;
 public class LastFmService {
 
     private static final int MAX_COVER_SIZE = 64;
+    private static final int MAX_SOURCE_SIDE = 4096;
+    private static final long MAX_SOURCE_PIXELS = 16_000_000L;
 
     @Value("${lastfm.api-key}")
     private String apiKey;
@@ -402,6 +404,12 @@ public class LastFmService {
             var reader = readers.next();
             try {
                 reader.setInput(input, true, true);
+                int sourceWidth = reader.getWidth(0);
+                int sourceHeight = reader.getHeight(0);
+                if (sourceWidth > MAX_SOURCE_SIDE || sourceHeight > MAX_SOURCE_SIDE
+                        || (long) sourceWidth * sourceHeight > MAX_SOURCE_PIXELS) {
+                    throw new IOException("Cover image dimensions exceed the limit");
+                }
                 original = reader.read(0);
             } finally {
                 reader.dispose();

@@ -2,6 +2,8 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
@@ -90,6 +92,27 @@ class LastFmServiceTests {
         assertThat(downloads.get()).isEqualTo(10);
         service.refreshDashboardData(USER, PERIOD).block(TIMEOUT);
         assertThat(downloads.get()).isEqualTo(20);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"4097,1", "1,4097", "4001,4000"})
+    void usesPlaceholderForOversizedCoverSources(int width, int height) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY), "png", output);
+        byte[] oversized = output.toByteArray();
+        LastFmService service = createService(() -> ClientResponse.create(HttpStatus.OK)
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.IMAGE_PNG_VALUE)
+                .body(Flux.just(DefaultDataBufferFactory.sharedInstance.wrap(oversized)))
+                .build());
+
+        var data = service.getDashboardData(USER, PERIOD).block(TIMEOUT);
+
+        assertThat(oversized).hasSizeLessThan(10_000);
+        assertThat(data.currentTrack().imageBase64()).startsWith("data:image/svg+xml;base64,");
+        assertThat(data.topArtists())
+                .allSatisfy(item -> assertThat(item.imageBase64()).startsWith("data:image/svg+xml;base64,"));
+        assertThat(data.topAlbums())
+                .allSatisfy(item -> assertThat(item.imageBase64()).startsWith("data:image/svg+xml;base64,"));
     }
 
     private LastFmService createService(Supplier<ClientResponse> coverResponse) {
