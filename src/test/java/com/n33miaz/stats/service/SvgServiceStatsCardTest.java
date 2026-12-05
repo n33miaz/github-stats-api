@@ -14,7 +14,7 @@ import com.n33miaz.stats.service.GithubService.StatsData;
 
 class SvgServiceStatsCardTest {
 
-    private final SvgService svgService = new SvgService();
+    private final SvgService svgService = new SvgService(java.time.Clock.systemDefaultZone());
 
     private static String valueFor(String svg, String label) {
         Matcher m = Pattern.compile(
