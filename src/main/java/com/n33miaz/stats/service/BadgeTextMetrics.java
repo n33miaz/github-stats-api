@@ -28,8 +28,8 @@ final class BadgeTextMetrics {
     }
 
     static boolean isInvisible(char c) {
-        return c == '­' || (c >= '​' && c <= '‏') || c == '⁠' || c == '﻿'
-                || (c >= '︀' && c <= '️');
+        int type = Character.getType(c);
+        return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK || type == Character.FORMAT;
     }
 
     static int textWidth(String text) {

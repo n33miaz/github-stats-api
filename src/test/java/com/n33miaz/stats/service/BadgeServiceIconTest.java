@@ -1,5 +1,6 @@
 package com.n33miaz.stats.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,6 +25,8 @@ class BadgeServiceIconTest {
     private static final String PREFIX = "data:image/svg+xml;base64,";
     private static final int CAP = 20 * 1024;
 
+    private static final byte[] NO_BODY = new byte[0];
+
     private final List<String> requested = new CopyOnWriteArrayList<>();
 
     private BadgeService service(Map<String, byte[]> responses) {
@@ -34,9 +37,12 @@ class BadgeServiceIconTest {
             if (body == null) {
                 return Mono.just(ClientResponse.create(HttpStatus.NOT_FOUND).build());
             }
-            return Mono.just(ClientResponse.create(HttpStatus.OK)
-                    .header("Content-Type", MediaType.parseMediaType("image/svg+xml").toString())
-                    .body(new String(body, StandardCharsets.UTF_8)).build());
+            ClientResponse.Builder ok = ClientResponse.create(HttpStatus.OK)
+                    .header("Content-Type", MediaType.parseMediaType("image/svg+xml").toString());
+            if (body != NO_BODY) {
+                ok.body(new String(body, StandardCharsets.UTF_8));
+            }
+            return Mono.just(ok.build());
         };
         return new BadgeService(WebClient.builder().exchangeFunction(fn));
     }
@@ -91,6 +97,48 @@ class BadgeServiceIconTest {
         String icon = s.getIconBase64("smallone").block();
 
         assertTrue(icon.endsWith(Base64.getEncoder().encodeToString(ok)));
+    }
+
+    private static final byte[] MONO = "<svg viewBox=\"0 0 24 24\"><path d=\"M1 1h2\"/></svg>"
+            .getBytes(StandardCharsets.UTF_8);
+    private static final byte[] PLAIN = "<svg viewBox=\"0 0 128 128\"><path d=\"M3 3h4\"/></svg>"
+            .getBytes(StandardCharsets.UTF_8);
+
+    @Test
+    void originalAboveTheCodecLimitIsReplacedByTheMonochromeVariant() {
+        BadgeService s = service(Map.of(
+                BASE + "codectux/codectux-original.svg", svgOfSize(300_000),
+                BASE + "codectux/codectux-plain.svg", PLAIN,
+                "https://cdn.simpleicons.org/codectux", MONO));
+
+        String icon = s.getIconBase64("codectux").block();
+
+        assertEquals(PREFIX + Base64.getEncoder().encodeToString(MONO), icon);
+        assertEquals("https://cdn.simpleicons.org/codectux", requested.get(1));
+    }
+
+    @Test
+    void emptyResponseFallsThroughToTheNextSource() {
+        BadgeService s = service(Map.of(
+                BASE + "blanktux/blanktux-original.svg", svgOfSize(60_000),
+                BASE + "blanktux/blanktux-plain.svg", PLAIN,
+                "https://cdn.simpleicons.org/blanktux", NO_BODY));
+
+        String icon = s.getIconBase64("blanktux").block();
+
+        assertEquals(PREFIX + Base64.getEncoder().encodeToString(PLAIN), icon);
+    }
+
+    @Test
+    void zeroLengthBodyFallsThroughToTheNextSource() {
+        BadgeService s = service(Map.of(
+                BASE + "hollowtux/hollowtux-original.svg", svgOfSize(60_000),
+                BASE + "hollowtux/hollowtux-plain.svg", PLAIN,
+                "https://cdn.simpleicons.org/hollowtux", "".getBytes(StandardCharsets.UTF_8)));
+
+        String icon = s.getIconBase64("hollowtux").block();
+
+        assertEquals(PREFIX + Base64.getEncoder().encodeToString(PLAIN), icon);
     }
 
     @Test

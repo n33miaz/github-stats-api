@@ -1,6 +1,7 @@
 package com.n33miaz.stats.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
@@ -122,6 +123,9 @@ public class BadgeService {
 
     private Mono<String> downloadIcon(String url, String cacheKey) {
         return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
+                .onErrorMap(BadgeService::exceedsCodecLimit, e -> new OversizeIconException(url))
+                .filter(bytes -> bytes.length > 0)
+                .switchIfEmpty(Mono.error(() -> new IllegalStateException("empty icon: " + url)))
                 .flatMap(bytes -> {
                     if (bytes.length > maxIconBytes) {
                         return Mono.error(new OversizeIconException(url));
@@ -130,6 +134,15 @@ public class BadgeService {
                     ETERNAL_ICON_CACHE.put(cacheKey, base64);
                     return Mono.just(base64);
                 });
+    }
+
+    private static boolean exceedsCodecLimit(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof DataBufferLimitException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Mono<String> fetchImageBase64(String url) {

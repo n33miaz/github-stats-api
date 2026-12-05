@@ -56,4 +56,20 @@ class BadgeWidthTest {
     void gridUsesTheSameWidthRule() {
         assertEquals(gridRectWidth("Go"), gridRectWidth("Go" + SOFT_HYPHEN.repeat(4)));
     }
+
+    @Test
+    void shortLabelIgnoresCombiningGraphemeJoinerPadding() {
+        assertEquals(43, standalone("Go" + "͏".repeat(4)));
+    }
+
+    @Test
+    void formatCharactersAndVariationSelectorsStayInvisible() {
+        String padding = "­​‌‍‎‏⁠﻿︀️⃝";
+        assertEquals(standalone("Go"), standalone("Go" + padding));
+    }
+
+    @Test
+    void gridIgnoresCombiningGraphemeJoinerPadding() {
+        assertEquals(gridRectWidth("Go"), gridRectWidth("Go" + "͏".repeat(4)));
+    }
 }
