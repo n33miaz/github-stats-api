@@ -169,13 +169,14 @@ public class GithubService {
         .map(tuple -> {
           var user = tuple.getT1().data().user();
           int totalCommits = tuple.getT2();
+          int totalContributions = user.contributionsCollection().contributionCalendar().totalContributions();
           int totalStars = user.repositories().nodes().stream().mapToInt(n -> n.stargazers().totalCount()).sum();
 
           Rank rank = calculateRank(true, totalCommits, user.pullRequests().totalCount(),
               user.issues().totalCount(), 0, user.repositories().nodes().size(),
               totalStars, user.followers().totalCount());
 
-          return new StatsData(totalCommits, user.repositoriesContributedTo().totalCount(),
+          return new StatsData(totalCommits, totalContributions, user.repositoriesContributedTo().totalCount(),
               user.pullRequests().totalCount(), user.issues().totalCount(), rank);
         })
         .doOnNext(stats -> storeBoth(
@@ -192,6 +193,7 @@ public class GithubService {
             issues { totalCount }
             repositoriesContributedTo { totalCount }
             followers { totalCount }
+            contributionsCollection { contributionCalendar { totalContributions } }
             repositories(first: 100, ownerAffiliations: OWNER, orderBy: {direction: DESC, field: STARGAZERS}) {
               nodes { stargazers { totalCount } }
             }
@@ -214,7 +216,7 @@ public class GithubService {
   }
 
   // --- LÓGICA DE RANK E RECORDS ---
-  public record StatsData(int commits, int contributedTo, int prs, int issues, Rank rank) {
+  public record StatsData(int commits, int totalContributions, int contributedTo, int prs, int issues, Rank rank) {
   }
 
   public record Rank(String level, double percentile) {
