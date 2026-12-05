@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @RestController
 @RequestMapping("/api")
@@ -224,21 +225,24 @@ public class StatsController {
 
         int maxWidth = Math.max(200, Math.min(width, 4000));
         var preset = showcase.get();
+        AtomicBoolean degraded = new AtomicBoolean();
 
-        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), colors);
+        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), colors, degraded);
         Mono<List<SvgService.SvgMergeItem>> pins = Flux.fromIterable(preset.pins())
-                .concatMap(repo -> showcasePin(repo, colors, hide_border))
+                .concatMap(repo -> showcasePin(repo, colors, hide_border, degraded))
                 .collectList();
 
         return Mono.zip(banner, pins).map(tuple -> {
             List<SvgService.SvgMergeItem> items = new ArrayList<>();
             items.add(tuple.getT1());
             items.addAll(tuple.getT2());
-            return createSvgResponse(svgService.mergeSvgsRowScaled(items, 15, maxWidth), CardCacheProperties.OTHERS);
+            String svg = svgService.mergeSvgsRowScaled(items, 15, maxWidth);
+            return degraded.get() ? createSvgResponse(svg, 5) : createSvgResponse(svg, CardCacheProperties.OTHERS);
         });
     }
 
-    private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, Map<String, String> colors) {
+    private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, Map<String, String> colors,
+            AtomicBoolean degraded) {
         if (repo == null) {
             return Mono.just(new SvgService.SvgMergeItem(
                     svgService.generateProjectBanner(DEFAULT_BANNER_TITLE, DEFAULT_BANNER_SUBTITLE,
@@ -255,11 +259,13 @@ public class StatsController {
                                 r.primaryLanguage() == null ? DEFAULT_BANNER_TAG : r.primaryLanguage().name(),
                                 colors, url),
                         url))
-                .switchIfEmpty(Mono.fromSupplier(() -> plainBanner(repo, url, colors)))
-                .onErrorResume(e -> Mono.fromSupplier(() -> plainBanner(repo, url, colors)));
+                .switchIfEmpty(Mono.fromSupplier(() -> plainBanner(repo, url, colors, degraded)))
+                .onErrorResume(e -> Mono.fromSupplier(() -> plainBanner(repo, url, colors, degraded)));
     }
 
-    private SvgService.SvgMergeItem plainBanner(ShowcaseCatalog.RepoRef repo, String url, Map<String, String> colors) {
+    private SvgService.SvgMergeItem plainBanner(ShowcaseCatalog.RepoRef repo, String url, Map<String, String> colors,
+            AtomicBoolean degraded) {
+        degraded.set(true);
         return new SvgService.SvgMergeItem(
                 svgService.generateProjectBanner(repo.name(), DEFAULT_BANNER_SUBTITLE, DEFAULT_BANNER_TAG, colors,
                         url),
@@ -267,16 +273,18 @@ public class StatsController {
     }
 
     private Mono<SvgService.SvgMergeItem> showcasePin(ShowcaseCatalog.RepoRef repo, Map<String, String> colors,
-            boolean hideBorder) {
+            boolean hideBorder, AtomicBoolean degraded) {
         String url = "https://github.com/" + repo.owner() + "/" + repo.name();
         return githubService.fetchRepository(repo.owner(), repo.name())
                 .map(r -> new SvgService.SvgMergeItem(
                         svgService.generateRepoCard(r, colors, hideBorder, true, null, 30, 300, 400), url))
-                .switchIfEmpty(Mono.fromSupplier(() -> notFoundPin(url, colors, hideBorder)))
-                .onErrorResume(e -> Mono.fromSupplier(() -> notFoundPin(url, colors, hideBorder)));
+                .switchIfEmpty(Mono.fromSupplier(() -> notFoundPin(url, colors, hideBorder, degraded)))
+                .onErrorResume(e -> Mono.fromSupplier(() -> notFoundPin(url, colors, hideBorder, degraded)));
     }
 
-    private SvgService.SvgMergeItem notFoundPin(String url, Map<String, String> colors, boolean hideBorder) {
+    private SvgService.SvgMergeItem notFoundPin(String url, Map<String, String> colors, boolean hideBorder,
+            AtomicBoolean degraded) {
+        degraded.set(true);
         return new SvgService.SvgMergeItem(
                 svgService.generateLoadingCard("Repo not found", 300, 150, colors, hideBorder), url);
     }

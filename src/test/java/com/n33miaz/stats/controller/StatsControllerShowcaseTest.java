@@ -111,6 +111,26 @@ class StatsControllerShowcaseTest {
     }
 
     @Test
+    void placeholderResponseIsCachedOnlyBriefly() throws Exception {
+        when(github.fetchRepository("acme", "pin-two")).thenReturn(Mono.empty());
+
+        var response = dispatch("/api/layout/showcase?project=demo")
+                .andExpect(status().isOk()).andReturn().getResponse();
+
+        assertEquals("public, max-age=5", response.getHeader("Cache-Control"));
+    }
+
+    @Test
+    void bannerFetchErrorIsCachedOnlyBriefly() throws Exception {
+        when(github.fetchRepository("acme", "demo-app")).thenReturn(Mono.error(new IllegalStateException("down")));
+
+        var response = dispatch("/api/layout/showcase?project=demo")
+                .andExpect(status().isOk()).andReturn().getResponse();
+
+        assertEquals("public, max-age=5", response.getHeader("Cache-Control"));
+    }
+
+    @Test
     void unknownPresetAnswersNotFound() throws Exception {
         dispatch("/api/layout/showcase?project=nope").andExpect(status().isNotFound());
     }
