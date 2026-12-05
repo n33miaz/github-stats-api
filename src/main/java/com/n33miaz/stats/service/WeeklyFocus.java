@@ -3,6 +3,7 @@ package com.n33miaz.stats.service;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse.Data;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse.Item;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -10,12 +11,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Builds the language split shown in the Weekly Focus card.
  *
- * <p>Pipeline: alias merge, ignored removal, noise redistribution, focus mode, top-N cut and a
- * final normalisation so the shares always add up to exactly 100%.
+ * <p>Pipeline: alias merge, redistribution of hidden, ignored and noise entries, focus mode, top-N
+ * cut and a final normalisation so the shares always add up to exactly 100%.
  */
 public final class WeeklyFocus {
 
@@ -49,6 +51,13 @@ public final class WeeklyFocus {
             }
         }
     }
+
+    /** Languages hidden unless the request or the configuration says otherwise. */
+    public static final String DEFAULT_HIDDEN = "PowerShell,Markdown";
+
+    /** Data, config and log entries that never get a row of their own. */
+    public static final String DEFAULT_IGNORED = "JSON,Bash,YAML,XML,Text,Plain Text,Other,INI,Git Config,"
+            + "TOML,Properties,Env File,Log,CSV,TSV,Diff,Git,GitHub Actions";
 
     static final int MAX_ITEMS = 6;
 
@@ -113,6 +122,27 @@ public final class WeeklyFocus {
         return LANG_ALIASES.getOrDefault(name, name);
     }
 
+    /** Splits a comma-separated list of language names, dropping blank entries. */
+    public static Set<String> parseNames(String csv) {
+        if (csv == null) {
+            return Set.of();
+        }
+        return Arrays.stream(csv.split(","))
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** Case-insensitive comparison key of a language, with aliases applied. */
+    private static String matchKey(String name) {
+        String canonical = LANG_ALIASES.entrySet().stream()
+                .filter(e -> e.getKey().equalsIgnoreCase(name))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(name);
+        return canonical.toLowerCase(Locale.ROOT);
+    }
+
     private record Accum(String name, double percent, double seconds) {
         Accum plus(Accum o) {
             return new Accum(name, percent + o.percent, seconds + o.seconds);
@@ -121,15 +151,18 @@ public final class WeeklyFocus {
 
     /**
      * Computes the split. The returned percentages add up to exactly 100 (one decimal place) unless
-     * there is no data, in which case the list is empty.
+     * there is nothing to show, in which case the list is empty.
+     *
+     * @param handedOver hidden and ignored languages, matched case-insensitively with aliases
+     *                   applied; their percent and time go to the remaining languages
      */
-    public static List<Item> compute(Data wakaData, Set<String> ignored, Mode mode) {
+    public static List<Item> compute(Data wakaData, Set<String> handedOver, Mode mode) {
         if (wakaData == null || wakaData.languages() == null) {
             return List.of();
         }
         Mode effective = mode == null ? Mode.DEFAULT : mode;
 
-        Map<String, Accum> time = redistribute(wakaData.languages(), ignored);
+        Map<String, Accum> time = redistribute(wakaData.languages(), handedOver);
         Map<String, Accum> shares = switch (effective) {
             case TIME -> time;
             case GROUPED -> group(time);
@@ -169,14 +202,12 @@ public final class WeeklyFocus {
         return out;
     }
 
-    /** Alias merge, ignored removal and hand-over of the noise pool to the full-share languages. */
-    private static Map<String, Accum> redistribute(List<Item> languages, Set<String> ignored) {
+    /** Alias merge and hand-over of the pooled entries to the full-share languages. */
+    private static Map<String, Accum> redistribute(List<Item> languages, Set<String> handedOver) {
+        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
         Map<String, Accum> bucket = new LinkedHashMap<>();
         for (Item raw : languages) {
             String name = aliasOf(raw.name());
-            if (ignored.contains(name)) {
-                continue;
-            }
             Accum acc = new Accum(name, raw.percent(), parseDurationToSeconds(raw.text()));
             bucket.merge(name, acc, Accum::plus);
         }
@@ -188,7 +219,7 @@ public final class WeeklyFocus {
         for (var e : bucket.entrySet()) {
             String name = e.getKey();
             Accum acc = e.getValue();
-            if (REDISTRIBUTE_FULL.contains(name)) {
+            if (handedOverKeys.contains(matchKey(name)) || REDISTRIBUTE_FULL.contains(name)) {
                 poolPercent += acc.percent;
                 poolSeconds += acc.seconds;
                 continue;
@@ -251,7 +282,7 @@ public final class WeeklyFocus {
         for (int i = 0; i < order.length; i++) {
             order[i] = i;
         }
-        java.util.Arrays.sort(order, (x, y) -> Double.compare(frac[y], frac[x]));
+        Arrays.sort(order, (x, y) -> Double.compare(frac[y], frac[x]));
         for (int k = 0; k < units - assigned; k++) {
             floor[order[k % order.length]]++;
         }
@@ -259,7 +290,7 @@ public final class WeeklyFocus {
         List<Item> out = new ArrayList<>();
         for (int i = 0; i < top.size(); i++) {
             Accum a = top.get(i);
-            out.add(new Item(a.name, floor[i] / 10.0, formatDurationFromSeconds((long) a.seconds)));
+            out.add(new Item(a.name, floor[i] / 10.0, formatDurationFromSeconds(Math.round(a.seconds))));
         }
         return out;
     }

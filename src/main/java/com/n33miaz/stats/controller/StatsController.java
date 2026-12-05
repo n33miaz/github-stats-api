@@ -32,8 +32,10 @@ import reactor.core.publisher.Mono;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -76,6 +78,12 @@ public class StatsController {
 
     @Value("${stats.weekly-focus.default-mode:time}")
     private String defaultFocusMode;
+
+    @Value("${stats.weekly-focus.hide:" + WeeklyFocus.DEFAULT_HIDDEN + "}")
+    private String defaultHiddenLanguages;
+
+    @Value("${stats.weekly-focus.ignored:" + WeeklyFocus.DEFAULT_IGNORED + "}")
+    private String ignoredLanguages;
 
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
@@ -537,11 +545,14 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Weekly focus mode: time, code, grouped or hybrid (default: stats.weekly-focus.default-mode, time)") @RequestParam(required = false) String focus,
+            @Parameter(description = "Comma-separated languages hidden from the weekly focus, their time going to the others; empty hides none (default: stats.weekly-focus.hide, PowerShell,Markdown)") @RequestParam(required = false) String hide,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus, WeeklyFocus.Mode.parse(defaultFocusMode));
+        Set<String> handedOver = new HashSet<>(WeeklyFocus.parseNames(ignoredLanguages));
+        handedOver.addAll(WeeklyFocus.parseNames(hide != null ? hide : defaultHiddenLanguages));
         String finalWakaUser = waka_user != null ? waka_user : username;
 
         String linkUrl = "https://wakatime.com/@" + finalWakaUser;
@@ -556,7 +567,8 @@ public class StatsController {
                     var ghLangs = tuple.getT1();
                     var waka = tuple.getT2();
                     String svg = svgService.withFootnote(
-                            svgService.generateLanguageCard(ghLangs, waka.value(), colors, hide_border, linkUrl, focusMode),
+                            svgService.generateLanguageCard(ghLangs, waka.value(), colors, hide_border, linkUrl, focusMode,
+                                    handedOver),
                             waka.notice(), colors);
                     return createSvgResponse(svg, CardCacheProperties.STATS);
                 })

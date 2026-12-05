@@ -63,7 +63,7 @@ class StatsControllerFocusTest {
         when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeStatsResponse(
                 new WakaTimeStatsResponse.Data(List.of(
                         new WakaTimeStatsResponse.Item("TypeScript", 60, "6 hrs"),
-                        new WakaTimeStatsResponse.Item("PowerShell", 40, "4 hrs")), List.of(), null)), Instant.now())));
+                        new WakaTimeStatsResponse.Item("Shell", 40, "4 hrs")), List.of(), null)), Instant.now())));
     }
 
     private String card(String focus) throws Exception {
@@ -80,7 +80,7 @@ class StatsControllerFocusTest {
 
     private static void assertPerLanguage(String svg) {
         assertTrue(svg.contains(">TypeScript</text>"), svg);
-        assertTrue(svg.contains(">PowerShell</text>"), svg);
+        assertTrue(svg.contains(">Shell</text>"), svg);
         assertFalse(svg.contains(">Web</text>"), svg);
         assertFalse(svg.contains(">Scripts</text>"), svg);
     }

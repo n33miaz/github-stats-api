@@ -81,7 +81,7 @@ class StatsControllerDataAgeTest {
                 .thenReturn(Mono.just(new Timed<>(WEEKLY, Instant.now().minus(Duration.ofHours(30)))));
 
         ResponseEntity<String> response = controller
-                .getLanguagesCard("someuser", null, null, null, null, null, null, false, "grouped", null).block();
+                .getLanguagesCard("someuser", null, null, null, null, null, null, false, "grouped", null, null).block();
 
         assertThat(response).isNotNull();
         assertThat(response.getBody()).contains("class=\"data-age\"");
