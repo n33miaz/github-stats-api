@@ -3,6 +3,7 @@ package com.n33miaz.stats.controller;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
+import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.LastFmService;
 
@@ -51,6 +52,9 @@ public class StatsController {
 
     @Autowired
     private BadgeService badgeService;
+
+    @Autowired
+    private TypingService typingService;
 
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
@@ -188,6 +192,21 @@ public class StatsController {
 
         String svg = svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl);
         return createSvgResponse(svg, 86400);
+    }
+
+    @Operation(summary = "Typing text", description = "Animated SVG (SMIL, no script) that types and deletes each line in turn. "
+            + "Parameters: lines = lines separated by ';' (default \"Hello\", at most 10 lines, each cut at 100 characters); "
+            + "color = hex text color with or without '#' (default 2f80ed); "
+            + "size = font size in px (8-64, default 20); "
+            + "width = image width in px (100-1200, default 500). Text is XML-escaped.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
+    @GetMapping("/typing")
+    public ResponseEntity<String> getTyping(
+            @Parameter(description = "Lines separated by ';' (max 10 lines, 100 characters each)", example = "Hello;World") @RequestParam(defaultValue = TypingService.DEFAULT_LINE) String lines,
+            @Parameter(description = "Text color (hex)", example = "2f80ed") @RequestParam(required = false) String color,
+            @Parameter(description = "Font size in px (8-64)", example = "20") @RequestParam(required = false) Integer size,
+            @Parameter(description = "Image width in px (100-1200)", example = "500") @RequestParam(required = false) Integer width) {
+        return createSvgResponse(typingService.generateTyping(lines, color, size, width), 3600);
     }
 
     @Operation(summary = "Estatísticas Gerais", description = "Card com total de commits, PRs, Issues, Contribuições e Rank (GitHub + WakaTime).")
