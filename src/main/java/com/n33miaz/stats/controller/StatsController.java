@@ -1,5 +1,6 @@
 package com.n33miaz.stats.controller;
 
+import com.n33miaz.stats.config.CardCacheProperties;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
@@ -53,12 +54,15 @@ public class StatsController {
     @Autowired
     private BadgeService badgeService;
 
+    @Autowired
+    private CardCacheProperties cardCache = new CardCacheProperties();
+
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
     public ResponseEntity<String> getTestSvg(
             @Parameter(description = "Texto a ser exibido no SVG") @RequestParam(defaultValue = "Hello n33miaz") String text) {
         String svg = svgService.generateTestSvg(text);
-        return createSvgResponse(svg, 0);
+        return createUncachedSvgResponse(svg);
     }
 
     @Operation(summary = "Card de Repositório (Pin)", description = "Gera um card estilo 'Pin' para um repositório específico.")
@@ -96,7 +100,7 @@ public class StatsController {
                     String svg = svgService.generateRepoCard(
                             repository, colors, hide_border, show_description,
                             custom_title, title_size, min_width, max_width);
-                    return createSvgResponse(svg, 1800);
+                    return createSvgResponse(svg, CardCacheProperties.OTHERS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Repo...", 400, 120, colors,
@@ -165,7 +169,7 @@ public class StatsController {
                     List<com.n33miaz.stats.service.SvgService.SvgMergeItem> items = List.of(tuple.getT1(),
                             tuple.getT2(), tuple.getT3());
                     String merged = svgService.mergeSvgsHorizontal(items, 15);
-                    return createSvgResponse(merged, 3600);
+                    return createSvgResponse(merged, CardCacheProperties.OTHERS);
                 });
     }
 
@@ -188,7 +192,7 @@ public class StatsController {
         String linkUrl = "https://github.com/TCC-DS-2025";
 
         String svg = svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl);
-        return createSvgResponse(svg, 86400);
+        return createSvgResponse(svg, CardCacheProperties.OTHERS);
     }
 
     @Operation(summary = "Estatísticas Gerais", description = "Card com total de commits, PRs, Issues, Contribuições e Rank (GitHub + WakaTime).")
@@ -228,7 +232,7 @@ public class StatsController {
                     var timeText = tuple.getT2();
 
                     String svg = svgService.generateStatsCard(stats, colors, hide_border, timeText);
-                    return createSvgResponse(svg, 3600);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 450, 220, colors,
@@ -316,7 +320,7 @@ public class StatsController {
                     var stats = tuple.getT1();
                     var timeText = tuple.getT2();
                     String svg = svgService.generateStreakCard(stats, colors, hide_border, timeText);
-                    return createSvgResponse(svg, 3600);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Streak...", 450, 220, colors,
@@ -392,7 +396,7 @@ public class StatsController {
                             new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT1(), null),
                             new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT2(), null));
                     String merged = svgService.mergeSvgsHorizontal(items, 5);
-                    return createSvgResponse(merged, 3600);
+                    return createSvgResponse(merged, CardCacheProperties.STATS);
                 })
                 .onErrorResume(e -> {
                     e.printStackTrace();
@@ -426,7 +430,7 @@ public class StatsController {
                 .defaultIfEmpty("")
                 .map(base64 -> {
                     String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, link);
-                    return createSvgResponse(svg, 86400);
+                    return createSvgResponse(svg, CardCacheProperties.BADGES);
                 });
     }
 
@@ -477,7 +481,7 @@ public class StatsController {
             return items;
         }).map(items -> {
             String svg = svgService.generateBadgesGrid(items, width, gap, colors, false);
-            return createSvgResponse(svg, 86400);
+            return createSvgResponse(svg, CardCacheProperties.BADGES);
         });
     }
 
@@ -522,7 +526,7 @@ public class StatsController {
                     var ghLangs = tuple.getT1();
                     var wakaData = tuple.getT2();
                     String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border, linkUrl, focusMode);
-                    return createSvgResponse(svg, 3600 * 24);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Langs...", 800, 215, colors,
@@ -573,7 +577,7 @@ public class StatsController {
                     var wakaData = tuple.getT2();
                     String svg = svgService.generateContributionGraph(githubData, wakaData, colors, hide_border,
                             username, window);
-                    return createSvgResponse(svg, 3600);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Graph...", 800, 300, colors,
@@ -632,7 +636,7 @@ public class StatsController {
         return lastFmService.getDashboardData(user, period)
                 .map(data -> {
                     String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText, linkUrl);
-                    return createSvgResponse(svg, 60);
+                    return createSvgResponse(svg, CardCacheProperties.MUSIC);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Music...", 800, 215, colors,
@@ -646,14 +650,21 @@ public class StatsController {
                 });
     }
 
+    private ResponseEntity<String> createSvgResponse(String svg, String cardType) {
+        return createSvgResponse(svg, cardCache.maxAgeFor(cardType));
+    }
+
     private ResponseEntity<String> createSvgResponse(String svg, int cacheAge) {
         HttpHeaders headers = new HttpHeaders();
         headers.add("Content-Type", "image/svg+xml");
-        if (cacheAge > 0) {
-            headers.add("Cache-Control", "public, max-age=" + cacheAge);
-        } else {
-            headers.add("Cache-Control", "no-cache");
-        }
+        headers.add("Cache-Control", "public, max-age=" + Math.max(cacheAge, 0));
+        return new ResponseEntity<>(svg, headers, HttpStatus.OK);
+    }
+
+    private ResponseEntity<String> createUncachedSvgResponse(String svg) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Type", "image/svg+xml");
+        headers.add("Cache-Control", "no-cache");
         return new ResponseEntity<>(svg, headers, HttpStatus.OK);
     }
 }
