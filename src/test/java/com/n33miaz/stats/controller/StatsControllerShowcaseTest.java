@@ -29,12 +29,14 @@ import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.ShowcaseCatalog.RepoRef;
 import com.n33miaz.stats.service.ShowcaseCatalog.Showcase;
 import com.n33miaz.stats.service.SvgService;
+import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WakaTimeService;
 
 import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=showcase-test")
+@org.springframework.context.annotation.Import(com.n33miaz.stats.config.HttpCacheConfig.class)
 class StatsControllerShowcaseTest {
 
     @Autowired
@@ -50,6 +52,8 @@ class StatsControllerShowcaseTest {
     private LastFmService lastFm;
     @MockitoBean
     private BadgeService badges;
+    @MockitoBean
+    private TypingService typing;
 
     // The real renderer is used so that the merged output is checked.
     @org.springframework.boot.test.context.TestConfiguration
@@ -95,6 +99,15 @@ class StatsControllerShowcaseTest {
         assertTrue(banner >= 0 && banner < pin1 && pin1 < pin2, "banner, pin-one, pin-two in order");
         assertTrue(out.contains("pin-one") && out.contains("pin-two"));
         assertEquals(3, out.split("target=\"_blank\"><g transform=\"translate[(]", -1).length - 1, "banner and two pins");
+    }
+
+    @Test
+    void themeColoursTheShowcaseAndResponseIsCacheable() throws Exception {
+        var response = dispatch("/api/layout/showcase?project=demo&theme=dracula")
+                .andExpect(status().isOk()).andReturn().getResponse();
+
+        assertTrue(response.getContentAsString().contains("282a36"), "dracula background");
+        assertEquals("public, max-age=3600", response.getHeader("Cache-Control"));
     }
 
     @Test
