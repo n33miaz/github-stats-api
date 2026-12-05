@@ -1,0 +1,91 @@
+name: Source check
+
+# Asks the deployed API for the state of its data sources and keeps one issue labelled
+# "source-check" in step with it. Does nothing unless the SOURCE_CHECK_ENABLED variable is "true".
+# The interval is long on purpose: frequent calls would keep a free instance awake.
+
+on:
+  schedule:
+    - cron: "17 */12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: source-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: source-check
+    if: vars.SOURCE_CHECK_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      STATS_API_URL: ${{ vars.STATS_API_URL }}
+      ATTEMPTS: ${{ vars.SOURCE_CHECK_ATTEMPTS || '3' }}
+      RETRY_SECONDS: ${{ vars.SOURCE_CHECK_RETRY_SECONDS || '60' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check the data sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$STATS_API_URL" ]; then
+            echo "::error::the STATS_API_URL repository variable is not set."
+            exit 1
+          fi
+
+          # A sleeping instance answers late and starts with no data, so both are retried.
+          state=unreachable
+          report=""
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            if body=$(curl -fsS --max-time 90 "${STATS_API_URL%/}/api/status") &&
+              lines=$(jq -er '
+                .sources | to_entries | select(length > 0) | .[]
+                | select(.value.status | IN("ok", "stale", "failing"))
+                | "- \(.key): \(.value.status), data age in seconds: \(.value.dataAgeSeconds // "none"), last failure: \(.value.lastFailureAt // "none")"
+              ' <<<"$body"); then
+              report=$lines
+              if jq -e '[.sources[].status] | all(. == "ok")' <<<"$body" >/dev/null; then
+                state=ok
+              else
+                state=degraded
+              fi
+            else
+              state=unreachable
+              report=""
+            fi
+            echo "Attempt $attempt of $ATTEMPTS: $state"
+            if [ "$state" = ok ] || [ "$attempt" -ge "$ATTEMPTS" ]; then
+              break
+            fi
+            sleep "$RETRY_SECONDS"
+          done
+
+          open=$(gh issue list --label source-check --state open --json number --jq '.[].number')
+
+          if [ "$state" = ok ]; then
+            for number in $open; do
+              gh issue close "$number" --comment "All data sources are ok again. Run: $RUN_URL"
+            done
+            exit 0
+          fi
+
+          if [ "$state" = unreachable ]; then
+            message="The status endpoint did not give a valid answer after $ATTEMPTS attempts."
+          else
+            message=$(printf 'Some data sources are not ok:\n\n%s' "$report")
+          fi
+          message=$(printf '%s\n\nRun: %s' "$message" "$RUN_URL")
+
+          if [ -n "$open" ]; then
+            gh issue comment "$(head -n 1 <<<"$open")" --body "$message"
+          else
+            gh label create source-check --force --color d93f0b --description "Data source check"
+            gh issue create --label source-check --title "Data source check failed" --body "$message"
+          fi
