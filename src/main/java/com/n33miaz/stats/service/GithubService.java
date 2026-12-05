@@ -31,6 +31,9 @@ public class GithubService {
   @Autowired
   private CacheManager cacheManager;
 
+  @Autowired
+  private SourceHealthTracker sourceHealth = SourceHealthTracker.detached();
+
   private final WebClient restWebClient;
   private final Clock clock;
 
@@ -60,6 +63,8 @@ public class GithubService {
         .onErrorResume(err -> {
           System.err.println("GitHub fetch failed (" + freshName + "/" + key + "): "
               + err.getMessage() + " — tentando shadow cache");
+          // Repository keys never match: any visitor can choose which repository is requested.
+          if (sourceHealth.isOwner(key)) sourceHealth.failure(freshName);
           Cache shadow = cacheManager.getCache(shadowName);
           if (shadow != null) {
             T stale = shadow.get(key, type);
@@ -77,6 +82,13 @@ public class GithubService {
     Cache shadow = cacheManager.getCache(shadowName);
     if (fresh != null) fresh.put(key, value);
     if (shadow != null) shadow.put(key, value);
+    if (CacheConfig.GITHUB_REPO.equals(freshName) || sourceHealth.isOwner(key)) {
+      sourceHealth.success(freshName);
+    }
+  }
+
+  private void recordRefreshFailure(String cacheName, String username) {
+    if (sourceHealth.isOwner(username)) sourceHealth.failure(cacheName);
   }
 
   // --- Fetch Repository (Pins) ---
@@ -111,8 +123,11 @@ public class GithubService {
         .retrieve()
         .bodyToMono(GithubResponse.class)
         .map(response -> {
-          if (response.data() == null || response.data().repository() == null) {
+          if (response.data() == null) {
             throw new RuntimeException("Repositório não encontrado");
+          }
+          if (response.data().repository() == null) {
+            throw new RepositoryNotFoundException();
           }
           return response.data().repository();
         })
@@ -120,6 +135,13 @@ public class GithubService {
             CacheConfig.GITHUB_REPO,
             CacheConfig.GITHUB_REPO_FALLBACK,
             cacheKey, repo));
+  }
+
+  /** GitHub answered, but has no such repository. */
+  private static final class RepositoryNotFoundException extends RuntimeException {
+    RepositoryNotFoundException() {
+      super("Repositório não encontrado");
+    }
   }
 
   // --- Fetch Contributions ---
@@ -412,6 +434,7 @@ public class GithubService {
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
           System.err.println("GitHub langs fetch failed: " + err.getMessage() + " — tentando shadow cache");
+          if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_LANGS);
           Cache shadow = cacheManager.getCache(CacheConfig.GITHUB_LANGS_FALLBACK);
           if (shadow != null) {
             var wrapper = shadow.get(username);
@@ -488,6 +511,7 @@ public class GithubService {
 
   public Mono<Void> refreshUserStats(String username) {
     return fetchUserStatsFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_STATS, username))
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Stats (mantendo cache antigo): " + e.getMessage());
@@ -497,6 +521,7 @@ public class GithubService {
 
   public Mono<Void> refreshStreakStats(String username) {
     return fetchStreakStatsFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_STREAK, username))
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Streak: " + e.getMessage());
@@ -506,6 +531,7 @@ public class GithubService {
 
   public Mono<Void> refreshContributions(String username) {
     return fetchContributionsFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_CONTRIB, username))
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Contribuições: " + e.getMessage());
@@ -515,6 +541,7 @@ public class GithubService {
 
   public Mono<Void> refreshTopLanguages(String username) {
     return fetchTopLanguagesFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_LANGS, username))
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Linguagens: " + e.getMessage());
@@ -525,6 +552,9 @@ public class GithubService {
   public Mono<Void> refreshRepository(String owner, String name) {
     String cacheKey = owner + "/" + name;
     return fetchRepositoryFromApi(owner, name, cacheKey)
+        .doOnError(e -> {
+          if (!(e instanceof RepositoryNotFoundException)) sourceHealth.failure(CacheConfig.GITHUB_REPO);
+        })
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Repo " + name + ": " + e.getMessage());
