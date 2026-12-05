@@ -3,6 +3,7 @@ reviews:
   profile: assertive
   poem: false
   high_level_summary: false
+  high_level_summary_placeholder: "github-stats-api-summary-disabled"
   high_level_summary_in_walkthrough: false
   collapse_walkthrough: true
   review_status: false
