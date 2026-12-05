@@ -544,7 +544,8 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Janela em dias: 7, 30 ou 90 (outro valor usa 7)") @RequestParam(required = false) String days) {
         Map<String, String> colors = new HashMap<>();
         if (title_color != null)
             colors.put("title_color", title_color);
@@ -558,16 +559,17 @@ public class StatsController {
             colors.put("border_color", border_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
+        int window = resolveGraphDays(days);
 
         return Mono.zip(
                 githubService.fetchContributions(username),
-                wakaTimeService.getDailySummaries(finalWakaUser, 7)
+                wakaTimeService.getDailySummaries(finalWakaUser, window)
                         .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList())))
                 .map(tuple -> {
                     var githubData = tuple.getT1();
                     var wakaData = tuple.getT2();
                     String svg = svgService.generateContributionGraph(githubData, wakaData, colors, hide_border,
-                            username);
+                            username, window);
                     return createSvgResponse(svg, 3600);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -575,6 +577,17 @@ public class StatsController {
                             hide_border);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }));
+    }
+
+    static int resolveGraphDays(String raw) {
+        if (raw != null) {
+            String v = raw.trim();
+            if (v.equals("30"))
+                return 30;
+            if (v.equals("90"))
+                return 90;
+        }
+        return 7;
     }
 
     @Operation(summary = "Dashboard de Música (LastFM)", description = "Mostra a música tocando agora e top artistas.")

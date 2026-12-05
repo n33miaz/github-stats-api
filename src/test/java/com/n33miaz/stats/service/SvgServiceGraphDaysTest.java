@@ -1,0 +1,68 @@
+package com.n33miaz.stats.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
+
+class SvgServiceGraphDaysTest {
+
+    private static final Pattern X_LABEL = Pattern.compile("class='axis-text'>\\d{2}/\\d{2}</text>");
+
+    private final SvgService svg = new SvgService();
+    private final WakaTimeSummaryResponse emptyWaka = new WakaTimeSummaryResponse(Collections.emptyList());
+
+    private int countXLabels(int days) {
+        String out = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", days);
+        Matcher m = X_LABEL.matcher(out);
+        int n = 0;
+        while (m.find()) {
+            n++;
+        }
+        return n;
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 7, 30, 90 })
+    void eachWindowHasOnePointPerDay(int days) {
+        assertEquals(days, svg.mergeData(null, emptyWaka, days).size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "7,7", "30,15", "90,15" })
+    void axisLabelsStayReadable(int days, int maxLabels) {
+        int labels = countXLabels(days);
+        assertTrue(labels > 1 && labels <= maxLabels, "labels=" + labels);
+    }
+
+    @Test
+    void everyDayLabelledForOneWeek() {
+        assertEquals(7, countXLabels(7));
+    }
+
+    @Test
+    void lastDayIsAlwaysLabelled() {
+        String out = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", 90);
+        String last = String.format("%02d/%02d", java.time.LocalDate.now().getDayOfMonth(),
+                java.time.LocalDate.now().getMonthValue());
+        assertTrue(out.contains("class='axis-text'>" + last + "</text>"));
+    }
+
+    @Test
+    void titleReflectsWindow() {
+        String week = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", 7);
+        String quarter = svg.generateContributionGraph(null, emptyWaka, new HashMap<>(), false, "demo", 90);
+        assertTrue(week.contains("Weekly Activity"));
+        assertTrue(quarter.contains("Last 90 Days Activity"));
+    }
+}
