@@ -16,7 +16,7 @@ class BadgeWidthTest {
     private static final Pattern SVG_WIDTH = Pattern.compile("<svg width=\"(\\d+)\"");
     private static final Pattern RECT_WIDTH = Pattern.compile("<rect x=\"\\d+\" y=\"\\d+\" width=\"(\\d+)\"");
 
-    private final SvgService svg = new SvgService();
+    private final SvgService svg = new SvgService(java.time.Clock.systemDefaultZone());
 
     private int standalone(String label) {
         Matcher m = SVG_WIDTH.matcher(svg.generateStandaloneBadge(label, "", Map.of(), null));

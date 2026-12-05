@@ -96,7 +96,7 @@ class BadgeServiceIconTest {
     @Test
     void newLanguageBadgesRenderWithoutNetwork() {
         BadgeService s = service(Map.of());
-        SvgService svg = new SvgService();
+        SvgService svg = new SvgService(java.time.Clock.systemDefaultZone());
         for (String name : List.of("csharp", "c#", "rust", "powershell")) {
             String icon = s.getIconBase64(name).block();
             assertTrue(icon.startsWith(PREFIX), name);
