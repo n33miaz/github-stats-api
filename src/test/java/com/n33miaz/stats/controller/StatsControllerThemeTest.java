@@ -70,7 +70,7 @@ class StatsControllerThemeTest {
 
     @Test
     void defaultBannerMatchesSnapshot() throws IOException {
-        SvgService real = new SvgService();
+        SvgService real = new SvgService(java.time.Clock.systemDefaultZone());
         String expected = new String(new ClassPathResource("snapshots/banner-default.svg").getInputStream()
                 .readAllBytes(), StandardCharsets.UTF_8);
         String url = "https://example.com/project";

@@ -2,11 +2,11 @@
 
 API em Java/Spring Boot para gerar métricas, dashboards e cards SVG dinâmicos para perfis do GitHub.
 <br><br>
-A documentação interativa (Swagger) está disponível em: [github-stats-api-rfi2.onrender.com/swagger-ui](https://github-stats-api.com/swagger-ui/index.html#/).
+A documentação interativa (Swagger) está disponível em: [github-stats-api-rfi2.onrender.com/swagger-ui/index.html](https://github-stats-api-rfi2.onrender.com/swagger-ui/index.html).
 
 ## ⚠️ Restrição de Uso
 
-Como esta API está hospedada com o **Free Tier do OCI** (Oracle Cloud Infrastructure), os recursos (CPU/RAM) são limitados. Para garantir a estabilidade do serviço e evitar que a aplicação fique indisponível por excesso de uso, implementei um **filtro de uso**.
+Como esta API está hospedada com o **Free Tier do Render**, os recursos (CPU/RAM) são limitados. Para garantir a estabilidade do serviço e evitar que a aplicação fique indisponível por excesso de uso, implementei um **filtro de uso**.
 
 **Atualmente, a API está restrita exclusivamente para o uso no perfil `@n33miaz`.**
 
@@ -28,7 +28,7 @@ Este projeto foi construído com base em ideias e conceitos visuais de grandes p
 
 ## 🛠️ Tech Stack
 
-- **Java 17**
+- **Java 21**
 - **Spring Boot 3.4** (WebFlux/Reactor)
 - **Spring Scheduling** (Automação de tarefas de manutenção)
 - **Project Reactor** (Programação Reativa para chamadas assíncronas não-bloqueantes)
@@ -47,8 +47,8 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
 
 1.  **Cache Seletivo:** Imagens pesadas (capas de álbuns, ícones em Base64) ficam em cache por **7 dias**. Dados voláteis (commits do dia, música atual) têm ciclos de vida curtos.
 2.  **Maintenance Service (Background):**
-    - **00:00 (Limpeza):** Um _Scheduler_ limpa automaticamente os caches de estatísticas diárias para garantir a virada do dia.
-    - **04:00 (Warm-up):** O sistema executa um "aquecimento" automático, buscando os dados mais recentes do GitHub e WakaTime na madrugada.
+    - **Startup:** Cerca de 5 segundos após a aplicação iniciar, o sistema executa um aquecimento inicial do cache.
+    - **A cada 4 horas:** Um _Scheduler_ (`0 0 */4 * * *`, fuso `America/Sao_Paulo`, ou seja, 00:00, 04:00, 08:00, 12:00, 16:00 e 20:00) atualiza os dados de GitHub, WakaTime e Last.fm. O agendamento só roda com o serviço ativo: no plano gratuito do Render ele é suspenso após 15 minutos sem tráfego.
     - **Resultado:** Quando acesso meu perfil pela manhã, os gráficos já estão atualizados e o SVG é servido instantaneamente do cache (0ms de latência de processamento).
 
 ### Fluxo de Requisição

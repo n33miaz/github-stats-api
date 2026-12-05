@@ -1,8 +1,11 @@
 package com.n33miaz.stats.controller;
 
+import com.n33miaz.stats.config.CardCacheProperties;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
+import com.n33miaz.stats.service.TypingService;
+import com.n33miaz.stats.service.WeeklyFocus;
 import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.LastFmService;
 import com.n33miaz.stats.theme.Themes;
@@ -53,12 +56,18 @@ public class StatsController {
     @Autowired
     private BadgeService badgeService;
 
+    @Autowired
+    private TypingService typingService;
+
+    @Autowired
+    private CardCacheProperties cardCache = new CardCacheProperties();
+
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
     public ResponseEntity<String> getTestSvg(
             @Parameter(description = "Texto a ser exibido no SVG") @RequestParam(defaultValue = "Hello n33miaz") String text) {
         String svg = svgService.generateTestSvg(text);
-        return createSvgResponse(svg, 0);
+        return createUncachedSvgResponse(svg);
     }
 
     @Operation(summary = "Card de Repositório (Pin)", description = "Gera um card estilo 'Pin' para um repositório específico.")
@@ -97,7 +106,7 @@ public class StatsController {
                     String svg = svgService.generateRepoCard(
                             repository, colors, hide_border, show_description,
                             custom_title, title_size, min_width, max_width);
-                    return createSvgResponse(svg, 1800);
+                    return createSvgResponse(svg, CardCacheProperties.OTHERS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Repo...", 400, 120, colors,
@@ -167,7 +176,7 @@ public class StatsController {
                     List<com.n33miaz.stats.service.SvgService.SvgMergeItem> items = List.of(tuple.getT1(),
                             tuple.getT2(), tuple.getT3());
                     String merged = svgService.mergeSvgsHorizontal(items, 15);
-                    return createSvgResponse(merged, 3600);
+                    return createSvgResponse(merged, CardCacheProperties.OTHERS);
                 });
     }
 
@@ -191,7 +200,22 @@ public class StatsController {
         String linkUrl = "https://github.com/TCC-DS-2025";
 
         String svg = svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl);
-        return createSvgResponse(svg, 86400);
+        return createSvgResponse(svg, CardCacheProperties.OTHERS);
+    }
+
+    @Operation(summary = "Typing text", description = "Animated SVG (SMIL, no script) that types and deletes each line in turn. "
+            + "Parameters: lines = lines separated by ';' (default \"Hello\", at most 10 lines, each cut at 100 characters); "
+            + "color = hex text color with or without '#' (default 2f80ed); "
+            + "size = font size in px (8-64, default 20); "
+            + "width = image width in px (100-1200, default 500). Text is XML-escaped.")
+    @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
+    @GetMapping("/typing")
+    public ResponseEntity<String> getTyping(
+            @Parameter(description = "Lines separated by ';' (max 10 lines, 100 characters each)", example = "Hello;World") @RequestParam(defaultValue = TypingService.DEFAULT_LINE) String lines,
+            @Parameter(description = "Text color (hex)", example = "2f80ed") @RequestParam(required = false) String color,
+            @Parameter(description = "Font size in px (8-64)", example = "20") @RequestParam(required = false) Integer size,
+            @Parameter(description = "Image width in px (100-1200)", example = "500") @RequestParam(required = false) Integer width) {
+        return createSvgResponse(typingService.generateTyping(lines, color, size, width), CardCacheProperties.OTHERS);
     }
 
     @Operation(summary = "Estatísticas Gerais", description = "Card com total de commits, PRs, Issues, Contribuições e Rank (GitHub + WakaTime).")
@@ -232,7 +256,7 @@ public class StatsController {
                     var timeText = tuple.getT2();
 
                     String svg = svgService.generateStatsCard(stats, colors, hide_border, timeText);
-                    return createSvgResponse(svg, 3600);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 450, 220, colors,
@@ -321,7 +345,7 @@ public class StatsController {
                     var stats = tuple.getT1();
                     var timeText = tuple.getT2();
                     String svg = svgService.generateStreakCard(stats, colors, hide_border, timeText);
-                    return createSvgResponse(svg, 3600);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Streak...", 450, 220, colors,
@@ -398,7 +422,7 @@ public class StatsController {
                             new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT1(), null),
                             new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT2(), null));
                     String merged = svgService.mergeSvgsHorizontal(items, 5);
-                    return createSvgResponse(merged, 3600);
+                    return createSvgResponse(merged, CardCacheProperties.STATS);
                 })
                 .onErrorResume(e -> {
                     e.printStackTrace();
@@ -433,7 +457,7 @@ public class StatsController {
                 .defaultIfEmpty("")
                 .map(base64 -> {
                     String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, link);
-                    return createSvgResponse(svg, 86400);
+                    return createSvgResponse(svg, CardCacheProperties.BADGES);
                 });
     }
 
@@ -485,7 +509,7 @@ public class StatsController {
             return items;
         }).map(items -> {
             String svg = svgService.generateBadgesGrid(items, width, gap, colors, false);
-            return createSvgResponse(svg, 86400);
+            return createSvgResponse(svg, CardCacheProperties.BADGES);
         });
     }
 
@@ -501,6 +525,7 @@ public class StatsController {
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Weekly focus mode: time, code, grouped or hybrid") @RequestParam(defaultValue = "grouped") String focus,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
         Map<String, String> colors = new HashMap<>(Themes.colors(theme));
@@ -515,6 +540,7 @@ public class StatsController {
         if (border_color != null)
             colors.put("border_color", border_color);
 
+        WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus);
         String finalWakaUser = waka_user != null ? waka_user : username;
 
         String linkUrl = "https://wakatime.com/@" + finalWakaUser;
@@ -528,8 +554,8 @@ public class StatsController {
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
                     var wakaData = tuple.getT2();
-                    String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border, linkUrl);
-                    return createSvgResponse(svg, 3600 * 24);
+                    String svg = svgService.generateLanguageCard(ghLangs, wakaData, colors, hide_border, linkUrl, focusMode);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Langs...", 800, 215, colors,
@@ -555,6 +581,7 @@ public class StatsController {
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Janela em dias: 7, 30 ou 90 (outro valor usa 7)") @RequestParam(required = false) String days,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
         Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
@@ -569,23 +596,35 @@ public class StatsController {
             colors.put("border_color", border_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
+        int window = resolveGraphDays(days);
 
         return Mono.zip(
                 githubService.fetchContributions(username),
-                wakaTimeService.getDailySummaries(finalWakaUser, 7)
+                wakaTimeService.getDailySummaries(finalWakaUser, window)
                         .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList())))
                 .map(tuple -> {
                     var githubData = tuple.getT1();
                     var wakaData = tuple.getT2();
                     String svg = svgService.generateContributionGraph(githubData, wakaData, colors, hide_border,
-                            username);
-                    return createSvgResponse(svg, 3600);
+                            username, window);
+                    return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Graph...", 800, 300, colors,
                             hide_border);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }));
+    }
+
+    static int resolveGraphDays(String raw) {
+        if (raw != null) {
+            String v = raw.trim();
+            if (v.equals("30"))
+                return 30;
+            if (v.equals("90"))
+                return 90;
+        }
+        return 7;
     }
 
     @Operation(summary = "Dashboard de Música (LastFM)", description = "Mostra a música tocando agora e top artistas.")
@@ -628,7 +667,7 @@ public class StatsController {
         return lastFmService.getDashboardData(user, period)
                 .map(data -> {
                     String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText, linkUrl);
-                    return createSvgResponse(svg, 60);
+                    return createSvgResponse(svg, CardCacheProperties.MUSIC);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Music...", 800, 215, colors,
@@ -642,14 +681,21 @@ public class StatsController {
                 });
     }
 
+    private ResponseEntity<String> createSvgResponse(String svg, String cardType) {
+        return createSvgResponse(svg, cardCache.maxAgeFor(cardType));
+    }
+
     private ResponseEntity<String> createSvgResponse(String svg, int cacheAge) {
         HttpHeaders headers = new HttpHeaders();
         headers.add("Content-Type", "image/svg+xml");
-        if (cacheAge > 0) {
-            headers.add("Cache-Control", "public, max-age=" + cacheAge);
-        } else {
-            headers.add("Cache-Control", "no-cache");
-        }
+        headers.add("Cache-Control", "public, max-age=" + Math.max(cacheAge, 0));
+        return new ResponseEntity<>(svg, headers, HttpStatus.OK);
+    }
+
+    private ResponseEntity<String> createUncachedSvgResponse(String svg) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Type", "image/svg+xml");
+        headers.add("Cache-Control", "no-cache");
         return new ResponseEntity<>(svg, headers, HttpStatus.OK);
     }
 }
