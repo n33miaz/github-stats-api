@@ -1,0 +1,113 @@
+package com.n33miaz.stats.service;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import reactor.core.publisher.Mono;
+
+class BadgeServiceIconTest {
+
+    private static final String PREFIX = "data:image/svg+xml;base64,";
+    private static final int CAP = 20 * 1024;
+
+    private final List<String> requested = new CopyOnWriteArrayList<>();
+
+    private BadgeService service(Map<String, byte[]> responses) {
+        ExchangeFunction fn = req -> {
+            String url = req.url().toString();
+            requested.add(url);
+            byte[] body = responses.get(url);
+            if (body == null) {
+                return Mono.just(ClientResponse.create(HttpStatus.NOT_FOUND).build());
+            }
+            return Mono.just(ClientResponse.create(HttpStatus.OK)
+                    .header("Content-Type", MediaType.parseMediaType("image/svg+xml").toString())
+                    .body(new String(body, StandardCharsets.UTF_8)).build());
+        };
+        return new BadgeService(WebClient.builder().exchangeFunction(fn));
+    }
+
+    private static byte[] svgOfSize(int bytes) {
+        StringBuilder sb = new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"");
+        while (sb.length() < bytes - 10) {
+            sb.append("M0 0L1 1");
+        }
+        return sb.append("\"/></svg>").toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static int decodedSize(String dataUri) {
+        return Base64.getDecoder().decode(dataUri.substring(PREFIX.length())).length;
+    }
+
+    private static final String BASE = "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/";
+
+    @Test
+    void oversizedIconIsReplacedByTheMonochromeVariant() {
+        byte[] big = svgOfSize(150_000);
+        byte[] mono = "<svg viewBox=\"0 0 24 24\"><path d=\"M1 1h2\"/></svg>".getBytes(StandardCharsets.UTF_8);
+        BadgeService s = service(Map.of(
+                BASE + "bigtux/bigtux-original.svg", big,
+                "https://cdn.simpleicons.org/bigtux", mono));
+
+        String icon = s.getIconBase64("bigtux").block();
+
+        assertTrue(icon.startsWith(PREFIX));
+        assertTrue(decodedSize(icon) <= CAP, "icon must not exceed the cap");
+        assertNotEquals(Base64.getEncoder().encodeToString(big), icon.substring(PREFIX.length()));
+    }
+
+    @Test
+    void neverEmbedsMoreThanTheCapEvenWhenEverySourceIsLarge() {
+        byte[] big = svgOfSize(60_000);
+        BadgeService s = service(Map.of(
+                BASE + "hugeone/hugeone-original.svg", big,
+                BASE + "hugeone/hugeone-plain.svg", big,
+                "https://cdn.simpleicons.org/hugeone", big));
+
+        String icon = s.getIconBase64("hugeone").block();
+
+        assertTrue(icon.isEmpty() || decodedSize(icon) <= CAP);
+    }
+
+    @Test
+    void iconUnderTheCapIsKeptAsIs() {
+        byte[] ok = svgOfSize(5_000);
+        BadgeService s = service(Map.of(BASE + "smallone/smallone-original.svg", ok));
+
+        String icon = s.getIconBase64("smallone").block();
+
+        assertTrue(icon.endsWith(Base64.getEncoder().encodeToString(ok)));
+    }
+
+    @Test
+    void newLanguageBadgesRenderWithoutNetwork() {
+        BadgeService s = service(Map.of());
+        SvgService svg = new SvgService();
+        for (String name : List.of("csharp", "c#", "rust", "powershell")) {
+            String icon = s.getIconBase64(name).block();
+            assertTrue(icon.startsWith(PREFIX), name);
+            assertTrue(decodedSize(icon) <= CAP, name);
+            String body = new String(Base64.getDecoder().decode(icon.substring(PREFIX.length())),
+                    StandardCharsets.UTF_8);
+            assertTrue(body.contains("<svg"), name);
+            assertFalse(body.contains("stroke=\"#8b949e\""), name + " must not be the fallback icon");
+            String out = svg.generateStandaloneBadge(name, icon, Map.of(), null);
+            assertTrue(out.contains("<image") && out.contains("base64"), name);
+        }
+        assertTrue(requested.isEmpty(), "built-in icons need no download");
+    }
+}

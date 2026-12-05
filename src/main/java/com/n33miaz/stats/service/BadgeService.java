@@ -1,17 +1,45 @@
 package com.n33miaz.stats.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class BadgeService {
 
+    static final int DEFAULT_MAX_ICON_BYTES = 20 * 1024;
+
+    private static final String SVG_DATA_PREFIX = "data:image/svg+xml;base64,";
+
+    private static final Map<String, String> ICON_ALIASES = Map.ofEntries(
+            Map.entry("c#", "csharp"),
+            Map.entry("cdotsharp", "csharp"),
+            Map.entry("c-sharp", "csharp"),
+            Map.entry("cs", "csharp"),
+            Map.entry("rs", "rust"),
+            Map.entry("pwsh", "powershell"),
+            Map.entry("ps", "powershell"));
+
+    private static final List<String> BUNDLED_ICON_FILES = List.of("csharp", "rust", "powershell");
+
     private final WebClient webClient;
+
+    @Value("${badge.icon.max-bytes:" + DEFAULT_MAX_ICON_BYTES + "}")
+    private int maxIconBytes = DEFAULT_MAX_ICON_BYTES;
+
+    private static final class OversizeIconException extends RuntimeException {
+        OversizeIconException(String url) {
+            super("icon too large: " + url, null, false, false);
+        }
+    }
 
     private static final Map<String, String> BUILT_IN_ICONS;
 
@@ -36,9 +64,24 @@ public class BadgeService {
         String instagramBase64 = "data:image/svg+xml;base64,"
                 + Base64.getEncoder().encodeToString(instagramSvg.getBytes());
 
-        BUILT_IN_ICONS = Map.of(
-                "gmail", gmailBase64,
-                "instagram", instagramBase64);
+        Map<String, String> icons = new java.util.HashMap<>();
+        icons.put("gmail", gmailBase64);
+        icons.put("instagram", instagramBase64);
+        for (String name : BUNDLED_ICON_FILES) {
+            icons.put(name, loadBundledIcon(name));
+        }
+        BUILT_IN_ICONS = Map.copyOf(icons);
+    }
+
+    private static String loadBundledIcon(String name) {
+        try (InputStream in = BadgeService.class.getResourceAsStream("/badge-icons/" + name + ".svg")) {
+            if (in == null) {
+                throw new IllegalStateException("Missing bundled icon: " + name);
+            }
+            return SVG_DATA_PREFIX + Base64.getEncoder().encodeToString(in.readAllBytes());
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot read bundled icon: " + name, e);
+        }
     }
 
     public BadgeService(WebClient.Builder webClientBuilder) {
@@ -46,9 +89,10 @@ public class BadgeService {
     }
 
     public Mono<String> getIconBase64(String iconName) {
-        String normalizedName = iconName.toLowerCase().replace(" ", "").replace(".", "dot");
+        String normalizedName = iconName.toLowerCase().replace(" ", "");
+        normalizedName = ICON_ALIASES.getOrDefault(normalizedName, normalizedName.replace(".", "dot"));
 
-        // ícones embutidos
+        // built-in icons
         if (BUILT_IN_ICONS.containsKey(normalizedName)) {
             return Mono.just(BUILT_IN_ICONS.get(normalizedName));
         }
@@ -65,22 +109,26 @@ public class BadgeService {
                 iconName, iconName);
         String simpleIcons = String.format("https://cdn.simpleicons.org/%s", normalizedName);
 
-        return downloadAndCache(deviconOriginal, iconName)
-                .onErrorResume(e -> downloadAndCache(deviconPlain, iconName))
-                .onErrorResume(e -> downloadAndCache(simpleIcons, iconName))
-                .onErrorReturn("");
+        // Oversized artwork is skipped in favour of the single-path monochrome icon.
+        return downloadIcon(deviconOriginal, iconName)
+                .onErrorResume(e -> e instanceof OversizeIconException
+                        ? downloadIcon(simpleIcons, iconName).onErrorResume(e2 -> downloadIcon(deviconPlain, iconName))
+                        : downloadIcon(deviconPlain, iconName).onErrorResume(e2 -> downloadIcon(simpleIcons, iconName)))
+                .onErrorResume(e -> {
+                    System.err.println("Failed to download icon: " + iconName);
+                    return Mono.just(FALLBACK_ICON_BASE64);
+                });
     }
 
-    private Mono<String> downloadAndCache(String url, String cacheKey) {
+    private Mono<String> downloadIcon(String url, String cacheKey) {
         return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
-                .map(bytes -> {
-                    String base64 = "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(bytes);
+                .flatMap(bytes -> {
+                    if (bytes.length > maxIconBytes) {
+                        return Mono.error(new OversizeIconException(url));
+                    }
+                    String base64 = SVG_DATA_PREFIX + Base64.getEncoder().encodeToString(bytes);
                     ETERNAL_ICON_CACHE.put(cacheKey, base64);
-                    return base64;
-                })
-                .onErrorResume(e -> {
-                    System.err.println("Erro ao baixar ícone: " + cacheKey);
-                    return Mono.just(FALLBACK_ICON_BASE64);
+                    return Mono.just(base64);
                 });
     }
 
