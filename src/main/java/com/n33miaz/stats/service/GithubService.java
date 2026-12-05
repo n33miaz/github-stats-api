@@ -11,7 +11,9 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -310,7 +312,8 @@ public class GithubService {
     }
     allDays.sort(Comparator.comparing(GithubContributionResponse.ContributionDay::date));
 
-    LocalDate today = LocalDate.now(clock);
+    Instant now = clock.instant();
+    LocalDate today = LocalDate.ofInstant(now, clock.getZone());
     int currentYear = today.getYear();
     DateTimeFormatter rangeFmt = DateTimeFormatter.ofPattern("MMM dd", Locale.US);
 
@@ -344,15 +347,21 @@ public class GithubService {
     }
 
     boolean streakActive = false;
+    LocalDate streakDate = today;
     int size = allDays.size();
     if (size > 0) {
       var lastDay = allDays.get(size - 1);
       LocalDate lastDate = LocalDate.parse(lastDay.date());
-      if ((lastDate.isEqual(today) || lastDate.isEqual(today.minusDays(1))) && lastDay.contributionCount() > 0) {
+      LocalDate utcToday = LocalDate.ofInstant(now, ZoneOffset.UTC);
+      if (utcToday.isAfter(today) && lastDate.isEqual(utcToday)) {
+        streakDate = utcToday;
+      }
+      LocalDate previousDate = streakDate.minusDays(1);
+      if ((lastDate.isEqual(streakDate) || lastDate.isEqual(previousDate)) && lastDay.contributionCount() > 0) {
         streakActive = true;
       } else if (size > 1) {
         var yesterday = allDays.get(size - 2);
-        if (LocalDate.parse(yesterday.date()).isEqual(today.minusDays(1)) && yesterday.contributionCount() > 0) {
+        if (LocalDate.parse(yesterday.date()).isEqual(previousDate) && yesterday.contributionCount() > 0) {
           streakActive = true;
         }
       }
@@ -367,7 +376,7 @@ public class GithubService {
           if (currentStreakEnd == null)
             currentStreakEnd = LocalDate.parse(day.date());
         } else {
-          if (!LocalDate.parse(day.date()).isEqual(today))
+          if (!LocalDate.parse(day.date()).isEqual(streakDate))
             break;
         }
       }

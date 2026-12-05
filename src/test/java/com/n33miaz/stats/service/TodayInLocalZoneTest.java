@@ -6,11 +6,12 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -57,19 +58,36 @@ class TodayInLocalZoneTest {
 
     @Test
     void githubStreakUsesTheLocalYearOnNewYearsEveAt2200Local() {
-        GithubService service = new GithubService(WebClient.builder(), "test-token", NEW_YEARS_EVE_2200);
-        List<GithubContributionResponse.ContributionDay> days = new ArrayList<>();
-        days.add(new GithubContributionResponse.ContributionDay("2026-12-30", 3, "#000"));
-        days.add(new GithubContributionResponse.ContributionDay("2026-12-31", 2, "#000"));
-        var response = new GithubContributionResponse(new GithubContributionResponse.Data(
-                new GithubContributionResponse.User(new GithubContributionResponse.ContributionsCollection(
-                        new GithubContributionResponse.ContributionCalendar(
-                                List.of(new GithubContributionResponse.Week(days)))))));
-
-        StreakStatsDto stats = ReflectionTestUtils.invokeMethod(service, "calculateStreak", response);
+        StreakStatsDto stats = calculateStreak(
+                new GithubContributionResponse.ContributionDay("2026-12-30", 3, "#000"),
+                new GithubContributionResponse.ContributionDay("2026-12-31", 2, "#000"));
 
         assertEquals(5, stats.currentYearCommits());
         assertEquals(2, stats.currentStreak());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 2, Dec 30 - Dec 31", "4, 3, Dec 30 - Jan 01"})
+    void githubStreakAcceptsLatestUtcDayOnNewYearsEve(
+            int januaryContributions, int expectedStreak, String expectedRange) {
+        StreakStatsDto stats = calculateStreak(
+                new GithubContributionResponse.ContributionDay("2026-12-30", 3, "#000"),
+                new GithubContributionResponse.ContributionDay("2026-12-31", 2, "#000"),
+                new GithubContributionResponse.ContributionDay("2027-01-01", januaryContributions, "#000"));
+
+        assertEquals(5, stats.currentYearCommits());
+        assertEquals(expectedStreak, stats.currentStreak());
+        assertEquals(expectedRange, stats.currentStreakRange());
+    }
+
+    private StreakStatsDto calculateStreak(GithubContributionResponse.ContributionDay... days) {
+        GithubService service = new GithubService(WebClient.builder(), "test-token", NEW_YEARS_EVE_2200);
+        var response = new GithubContributionResponse(new GithubContributionResponse.Data(
+                new GithubContributionResponse.User(new GithubContributionResponse.ContributionsCollection(
+                        new GithubContributionResponse.ContributionCalendar(
+                                List.of(new GithubContributionResponse.Week(List.of(days))))))));
+
+        return ReflectionTestUtils.invokeMethod(service, "calculateStreak", response);
     }
 
     @Test
