@@ -109,6 +109,7 @@ public class SvgService {
 
         java.util.regex.Pattern widthPat = java.util.regex.Pattern.compile("width=\"(\\d+)\"");
         java.util.regex.Pattern heightPat = java.util.regex.Pattern.compile("height=\"(\\d+)\"");
+        java.util.regex.Pattern viewBoxPat = java.util.regex.Pattern.compile("viewBox=\"([^\"]*)\"");
 
         for (SvgMergeItem item : items) {
             String svg = item.svgContent();
@@ -131,12 +132,18 @@ public class SvgService {
             if (headerEndIndex > 0 && footerStartIndex > headerEndIndex) {
                 String innerContent = svg.substring(headerEndIndex + 1, footerStartIndex);
 
-                String group = String.format("<g transform=\"translate(%d, 0)\">%s</g>", currentX, innerContent);
+                // A nested <svg> keeps percentage coordinates relative to the card, not the row.
+                java.util.regex.Matcher vM = viewBoxPat.matcher(svg.substring(0, headerEndIndex));
+                String viewBox = vM.find() ? vM.group(1) : "0 0 " + w + " " + h;
+                String card = String.format(java.util.Locale.US,
+                        "<svg x=\"%d\" y=\"0\" width=\"%d\" height=\"%d\" viewBox=\"%s\">%s</svg>",
+                        currentX, w, h, viewBox, innerContent);
 
                 if (item.linkUrl() != null && !item.linkUrl().isEmpty()) {
-                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>", item.linkUrl(), group));
+                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>",
+                            escapeHtml(item.linkUrl()), card));
                 } else {
-                    content.append(group);
+                    content.append(card);
                 }
 
                 currentX += w + gap;
@@ -151,6 +158,31 @@ public class SvgService {
                     %s
                 </svg>
                 """, totalWidth, maxHeight, totalWidth, maxHeight, content.toString());
+    }
+
+    /**
+     * Places the items in one row and scales the row down so that it is at most
+     * {@code maxWidth} wide. A row that already fits keeps its size.
+     */
+    public String mergeSvgsRowScaled(List<SvgMergeItem> items, int gap, int maxWidth) {
+        String merged = mergeSvgsHorizontal(items, gap);
+        java.util.regex.Matcher size = java.util.regex.Pattern
+                .compile("^\\s*<svg width=\"(\\d+)\" height=\"(\\d+)\"").matcher(merged);
+        if (!size.find()) {
+            return merged;
+        }
+        int width = Integer.parseInt(size.group(1));
+        int height = Integer.parseInt(size.group(2));
+        if (width <= 0 || width <= maxWidth) {
+            return merged;
+        }
+        double scale = (double) maxWidth / width;
+        int scaledHeight = (int) Math.ceil(height * scale);
+        int bodyStart = merged.indexOf('>') + 1;
+        int bodyEnd = merged.lastIndexOf("</svg>");
+        return String.format(java.util.Locale.US, """
+                <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">%s</svg>
+                """, maxWidth, scaledHeight, width, height, merged.substring(bodyStart, bodyEnd));
     }
 
     public record BadgeItem(String label, String iconBase64) {
@@ -442,7 +474,7 @@ public class SvgService {
                         totalHeight - 1, cardWidth - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                         centerX, headerY, escapeHtml(displayTitle),
                         descSvg.toString(),
-                        footerY - 5, langColor, footerY, escapeHtml(langName),
+                        footerY - 5, escapeHtml(langColor), footerY, escapeHtml(langName),
                         40 + estimateTextWidth(langName) + 10,
                         footerY,
                         commits,
@@ -624,7 +656,7 @@ public class SvgService {
                                 <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
                             </g>
                             """,
-                    width / 2, height - 35, timeText);
+                    width / 2, height - 35, escapeHtml(timeText));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -733,7 +765,7 @@ public class SvgService {
                                 <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
                             </g>
                             """,
-                    col2X, height - 35, timeCoded);
+                    col2X, height - 35, escapeHtml(timeCoded));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -871,7 +903,7 @@ public class SvgService {
                 String path = describeArc(leftDonutX, centerY, radius, startAngleGh, startAngleGh + segmentAngle);
                 ghDonutSvg.append(String.format(java.util.Locale.US,
                         "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
-                        path, lang.color(), strokeWidth, delayGh));
+                        path, escapeHtml(lang.color()), strokeWidth, delayGh));
                 startAngleGh += segmentAngle;
                 delayGh += 450;
             }
@@ -881,7 +913,7 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="130" y="9" class="desc" text-anchor="end" style="font-size: 11px">%.1f%%</text>
                         </g>
-                    """, leftLegendX, legendY_Gh, lang.color(), truncate(lang.name(), 12), percent));
+                    """, leftLegendX, legendY_Gh, escapeHtml(lang.color()), escapeHtml(truncate(lang.name(), 12)), percent));
             legendY_Gh += 22;
         }
 
@@ -915,7 +947,7 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="160" y="9" class="desc" text-anchor="end" style="font-size: 11px">%s</text>
                         </g>
-                    """, rightLegendX, legendY_Waka, color, truncate(item.name(), 12), item.text()));
+                    """, rightLegendX, legendY_Waka, color, escapeHtml(truncate(item.name(), 12)), escapeHtml(item.text())));
             legendY_Waka += 22;
         }
         if (filteredWaka.isEmpty()) {
@@ -1572,7 +1604,7 @@ public class SvgService {
                                     <circle cx='16' cy='16' r='16' fill='#%s' fill-opacity='0.5'/>
                                     <text x='16' y='21' text-anchor='middle' fill='#fff' font-weight='bold' font-size='14' font-family='Arial'>%s</text>
                                     """,
-                            color, initial);
+                            color, escapeHtml(String.valueOf(initial)));
                 } else {
                     imgContent = String.format(
                             "<image width='32' height='32' href='%s' clip-path='url(#%s)' preserveAspectRatio='xMidYMid slice' />",
@@ -1629,7 +1661,7 @@ public class SvgService {
         if (url == null || url.isEmpty()) {
             return content;
         }
-        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", url, content);
+        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", escapeHtml(url), content);
     }
 
     private String escapeHtml(String s) {

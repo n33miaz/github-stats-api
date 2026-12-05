@@ -58,6 +58,8 @@ class StatsControllerZeroMaxAgeTest {
     BadgeService badgeService;
     @MockitoBean
     TypingService typingService;
+    @MockitoBean
+    com.n33miaz.stats.service.ShowcaseCatalog showcaseCatalog;
 
     @BeforeEach
     void stubServices() {
