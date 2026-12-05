@@ -33,6 +33,10 @@ import java.util.Map;
 @Tag(name = "Stats Generator", description = "Endpoints para geração de SVGs dinâmicos")
 public class StatsController {
 
+    static final String DEFAULT_BANNER_TITLE = "Project Title";
+    static final String DEFAULT_BANNER_SUBTITLE = "Project subtitle";
+    static final String DEFAULT_BANNER_TAG = "Project";
+
     @Autowired
     private SvgService svgService;
 
@@ -168,9 +172,9 @@ public class StatsController {
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/banner")
     public ResponseEntity<String> getProjectBanner(
-            @Parameter(description = "Título principal") @RequestParam(defaultValue = "LumiLivre") String title,
-            @Parameter(description = "Subtítulo") @RequestParam(defaultValue = "Sistema de Gerenciamento Bibliotecário") String subtitle,
-            @Parameter(description = "Tag pequena (ex: TCC)") @RequestParam(defaultValue = "Bachelor's Thesis (TCC)") String tag,
+            @Parameter(description = "Título principal") @RequestParam(defaultValue = DEFAULT_BANNER_TITLE) String title,
+            @Parameter(description = "Subtítulo") @RequestParam(defaultValue = DEFAULT_BANNER_SUBTITLE) String subtitle,
+            @Parameter(description = "Tag pequena (ex: TCC)") @RequestParam(defaultValue = DEFAULT_BANNER_TAG) String tag,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
 
