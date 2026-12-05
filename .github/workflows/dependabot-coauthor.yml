@@ -1,0 +1,63 @@
+name: Dependabot coauthor
+
+# Adds the repository owner as co-author of every commit in a Dependabot PR.
+# Runs after a green CI on the Dependabot branch. Only the messages change (the tree is the one CI approved), so the CI
+# result still applies to the rewritten commit. Pushing with GITHUB_TOKEN does not trigger another CI run.
+# No PR code runs here: only git operations on the branch. This file must exist on the default branch.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependabot-coauthor-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  coauthor:
+    name: dependabot-coauthor
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      TRAILER: "Co-authored-by: n33miaz <130704790+n33miaz@users.noreply.github.com>"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+          fetch-depth: 0
+      - name: Add the co-author to the PR commits
+        run: |
+          set -euo pipefail
+          # The branch moved after CI (Dependabot rebuilt the PR): the next green CI run calls this again.
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "The branch is no longer at the commit CI approved; nothing to do."
+            exit 0
+          fi
+          # Dependabot PRs target main (dependabot.yml).
+          base=$(git merge-base HEAD origin/main)
+          missing=0
+          for sha in $(git rev-list "$base..HEAD"); do
+            git show -s --format=%B "$sha" | grep -qxF "$TRAILER" || missing=1
+          done
+          if [ "$missing" -eq 0 ]; then
+            echo "Every commit already has the co-author."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Rewrites only the messages: author, dates and content stay the same.
+          git rebase --committer-date-is-author-date "$base" \
+            --exec 'git show -s --format=%B HEAD | grep -qxF "$TRAILER" || git commit --amend --no-edit --trailer "$TRAILER"'
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$HEAD_SHA^{tree}")"
+          git push --force-with-lease="$BRANCH:$HEAD_SHA" origin "HEAD:$BRANCH"
