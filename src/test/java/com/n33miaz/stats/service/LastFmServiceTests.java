@@ -52,7 +52,7 @@ class LastFmServiceTests {
         });
 
         var data = service.getDashboardData(USER, PERIOD).block(TIMEOUT);
-        String svg = new SvgService().generateMusicDashboard(data, Map.of(), false, "7 days", "");
+        String svg = new SvgService(java.time.Clock.systemDefaultZone()).generateMusicDashboard(data, Map.of(), false, "7 days", "");
         var images = EMBEDDED_IMAGE.matcher(svg).results().map(match -> match.group(1)).toList();
 
         assertThat(images).hasSize(10);
