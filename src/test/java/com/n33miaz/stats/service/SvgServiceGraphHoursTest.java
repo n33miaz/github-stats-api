@@ -1,6 +1,8 @@
 package com.n33miaz.stats.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -9,6 +11,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -51,5 +54,37 @@ class SvgServiceGraphHoursTest {
     void defaultGraphMatchesSnapshot() throws IOException {
         String out = svg.generateContributionGraph(commits(), hours(), new HashMap<>(), false, "demo", 7);
         assertEquals(snapshot(), out);
+    }
+
+    @Test
+    void hiddenHoursLeaveOnlyTheCommits() {
+        String out = svg.generateContributionGraph(commits(), hours(), new HashMap<>(), false, "demo", 7, false);
+
+        assertFalse(out.contains("39d353"), out);
+        assertFalse(out.contains("Coding Time"), out);
+        assertFalse(out.contains("Time: "), out);
+        assertFalse(out.contains("text-anchor='start' class='axis-text'>0m<"), out);
+        assertFalse(out.contains("#ffffff"), out);
+        // area and commits line only, one point per day
+        assertEquals(2, count(out, "<path d="));
+        assertEquals(7, count(out, "class=\"point-group\""));
+        assertTrue(out.contains("My Profile Commits"), out);
+        assertTrue(out.contains("Commits: 10"), out);
+    }
+
+    @Test
+    void hoursColourPaintsLineLegendAndPoints() {
+        String out = svg.generateContributionGraph(commits(), hours(), new HashMap<>(Map.of("hours_color", "ff0000")),
+                false, "demo", 7);
+
+        assertFalse(out.contains("39d353"), out);
+        assertTrue(out.contains("stroke=\"#ff0000\""), out);
+        assertTrue(out.contains("rx=\"2\" fill=\"#ff0000\""), out);
+        assertTrue(out.contains("fill=\"#ff0000\" stroke="), out);
+        assertTrue(out.contains("fill='#ff0000'>Time: "), out);
+    }
+
+    private static int count(String text, String part) {
+        return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
     }
 }

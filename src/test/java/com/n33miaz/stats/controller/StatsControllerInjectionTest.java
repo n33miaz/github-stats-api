@@ -112,7 +112,7 @@ class StatsControllerInjectionTest {
                 .param("repo", "demo").param("repo1", "a").param("repo2", "b").param("repo3", "c")
                 .param("icon", "java").param("icons", "java");
         for (String name : List.of("title_color", "icon_color", "text_color", "bg_color", "border_color", "ring",
-                "fire", "currStreakNum", "sideNums", "sideLabels", "dates")) {
+                "fire", "currStreakNum", "sideNums", "sideLabels", "dates", "hours_color")) {
             request.param(name, PAYLOAD);
         }
 

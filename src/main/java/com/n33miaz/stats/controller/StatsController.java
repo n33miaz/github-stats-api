@@ -609,21 +609,26 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
             @Parameter(description = "Janela em dias: 7, 30 ou 90 (outro valor usa 7)") @RequestParam(required = false) String days,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(description = "Draw the coding hours line; false also skips WakaTime") @RequestParam(defaultValue = "true") boolean show_hours,
+            @Parameter(description = "Hex colour of the coding hours line (default 39d353)") @RequestParam(required = false) String hours_color) {
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        putColor(colors, "hours_color", hours_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
         int window = resolveGraphDays(days);
 
-        return Mono.zip(
-                githubService.fetchContributions(username),
-                wakaTimeService.getDailySummaries(finalWakaUser, window)
-                        .defaultIfEmpty(new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList())))
+        var noHours = new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList());
+        var codingHours = show_hours
+                ? wakaTimeService.getDailySummaries(finalWakaUser, window).defaultIfEmpty(noHours)
+                : Mono.just(noHours);
+
+        return Mono.zip(githubService.fetchContributions(username), codingHours)
                 .map(tuple -> {
                     var githubData = tuple.getT1();
                     var wakaData = tuple.getT2();
                     String svg = svgService.generateContributionGraph(githubData, wakaData, colors, hide_border,
-                            username, window);
+                            username, window, show_hours);
                     return createSvgResponse(svg, CardCacheProperties.STATS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
