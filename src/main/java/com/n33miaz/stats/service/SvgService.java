@@ -990,7 +990,8 @@ public class SvgService {
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
             Map<String, String> colors,
             boolean hideBorder,
-            String username) {
+            String username,
+            int days) {
 
         // Cores e Estilos Comuns
         String commonCss = getCommonStyles(colors);
@@ -1001,7 +1002,9 @@ public class SvgService {
         String wakaColor = "39d353";
 
         // Dados
-        List<DailyStat> stats = mergeData(githubData, wakaData, 7);
+        List<DailyStat> stats = mergeData(githubData, wakaData, days);
+        int labelStep = axisLabelStep(stats.size());
+        String graphTitle = days == 7 ? "Weekly Activity" : "Last " + days + " Days Activity";
         int maxCommits = Math.max(stats.stream().mapToInt(DailyStat::commits).max().orElse(5), 5);
         double maxSeconds = Math.max(stats.stream().mapToDouble(DailyStat::seconds).max().orElse(3600.0), 3600.0);
 
@@ -1012,6 +1015,7 @@ public class SvgService {
         int graphHeight = height - padTop - padBottom;
         int graphWidth = width - padLeft - padRight;
         double stepX = (double) graphWidth / (stats.size() - 1);
+        double hitRadius = Math.min(15, stepX / 2);
 
         // Grid e Labels
         StringBuilder gridSvg = new StringBuilder();
@@ -1050,15 +1054,19 @@ public class SvgService {
             wakaPoints.add(new Point(x, yWaka));
 
             // Grid Vertical
-            if (i > 0 && i < stats.size() - 1) {
+            boolean showLabel = i == stats.size() - 1
+                    || (i % labelStep == 0 && stats.size() - 1 - i >= labelStep);
+            if (showLabel && i > 0 && i < stats.size() - 1) {
                 gridSvg.append(String.format(java.util.Locale.US,
                         "<line x1='%.2f' y1='%d' x2='%.2f' y2='%d' class='grid' />", x, padTop, x, height - padBottom));
             }
             // Eixo X
-            String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
-            xAxisSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15, textAnchor,
-                    formatDateDDMM(stat.date)));
+            if (showLabel) {
+                String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
+                xAxisSvg.append(String.format(java.util.Locale.US,
+                        "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15,
+                        textAnchor, formatDateDDMM(stat.date)));
+            }
 
             // Delay progressivo
             double pointDelay = delayOffset + ((double) i / (stats.size() - 1)) * totalAnimationDuration;
@@ -1072,14 +1080,14 @@ public class SvgService {
 
             if (overlap && hasWaka) {
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
-                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay));
+                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay, hitRadius));
             } else {
                 if (hasWaka) {
                     pointsAndTooltipsSvg.append(generateInteractivePoint(x, yWaka, wakaColor, bgColor, null, wakaColor,
-                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay));
+                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
                 }
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, titleColor, bgColor, titleColor, null,
-                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay));
+                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
             }
         }
 
@@ -1119,7 +1127,7 @@ public class SvgService {
 
                             <!-- EMPILHAMENTO -->
                             <g transform="translate(%d, 40)">
-                                <text x="0" y="0" class="header fade-in d-1">Weekly Activity</text>
+                                <text x="0" y="0" class="header fade-in d-1">%s</text>
                             </g>
 
                             <!-- LEGENDA -->
@@ -1154,7 +1162,7 @@ public class SvgService {
                 commonCss, textColor, titleColor,
                 totalAnimationDuration,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                padLeft, width - padRight - 170,
+                padLeft, graphTitle, width - padRight - 170,
                 titleColor, textColor, wakaColor, textColor,
                 gridSvg, labelsSvg, xAxisSvg,
                 titleColor, titleColor,
@@ -1373,7 +1381,12 @@ public class SvgService {
         return colors.getOrDefault(lang, "858585");
     }
 
-    private List<DailyStat> mergeData(
+    /** Show every n-th x-axis label so that at most about 15 fit the chart width. */
+    static int axisLabelStep(int points) {
+        return Math.max(1, (int) Math.ceil(points / 15.0));
+    }
+
+    List<DailyStat> mergeData(
             com.n33miaz.stats.dto.GithubContributionResponse gh,
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wk,
             int days) {
@@ -1435,7 +1448,7 @@ public class SvgService {
         return minutes + "m";
     }
 
-    private record DailyStat(String date, int commits, double seconds) {
+    record DailyStat(String date, int commits, double seconds) {
     }
 
     private String formatDateDDMM(String isoDate) {
@@ -1488,7 +1501,7 @@ public class SvgService {
             String pointColor, String strokeColor,
             String commitTextColor, String wakaTextColor,
             int commits, String time, String date,
-            String anchor, boolean isMerged, double delaySeconds) {
+            String anchor, boolean isMerged, double delaySeconds, double hitRadius) {
 
         StringBuilder tooltipContent = new StringBuilder();
         int currentY = 18;
@@ -1522,7 +1535,7 @@ public class SvgService {
         return String.format(java.util.Locale.US,
                 """
                         <g class="point-group" transform="translate(%.2f, %.2f)">
-                            <circle cx="0" cy="0" r="15" fill="transparent" />
+                            <circle cx="0" cy="0" r="%.2f" fill="transparent" />
                             <circle cx="0" cy="0" r="5" fill="#%s" stroke="#%s" stroke-width="2" class="visible-point point-anim" style="animation-delay: %.2fs" />
                             <g class="tooltip-container" transform="translate(%d, %d)">
                                 <rect x="%d" y="0" width="%d" height="%d" class="tooltip-box" />
@@ -1530,7 +1543,7 @@ public class SvgService {
                             </g>
                         </g>
                         """,
-                x, y,
+                x, y, hitRadius,
                 pointColor, strokeColor, delaySeconds,
                 xOffset, boxY, -boxWidth / 2, boxWidth, boxHeight, tooltipContent.toString());
     }
