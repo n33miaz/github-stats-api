@@ -5,6 +5,7 @@ import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.theme.Themes;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -76,9 +77,10 @@ public class StatsController {
             @Parameter(description = "Cor de fundo (hex)") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda (hex)") @RequestParam(required = false) String border_color,
             @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
-            @Parameter(description = "Mostrar descrição") @RequestParam(defaultValue = "true") boolean show_description) {
+            @Parameter(description = "Mostrar descrição") @RequestParam(defaultValue = "true") boolean show_description,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)
@@ -125,9 +127,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)
@@ -176,9 +179,10 @@ public class StatsController {
             @Parameter(description = "Subtítulo") @RequestParam(defaultValue = DEFAULT_BANNER_SUBTITLE) String subtitle,
             @Parameter(description = "Tag pequena (ex: TCC)") @RequestParam(defaultValue = DEFAULT_BANNER_TAG) String tag,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
-            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (text_color != null)
@@ -201,9 +205,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)
@@ -259,9 +264,10 @@ public class StatsController {
             @Parameter(description = "Cor dos labels laterais") @RequestParam(required = false) String sideLabels,
             @Parameter(description = "Cor das datas") @RequestParam(required = false) String dates,
             @Parameter(description = "Tempo codado (override manual)") @RequestParam(required = false) String timeCoded,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (text_color != null)
@@ -340,9 +346,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)
@@ -409,9 +416,10 @@ public class StatsController {
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
-            @Parameter(description = "Link ao clicar (opcional)") @RequestParam(required = false) String link) {
+            @Parameter(description = "Link ao clicar (opcional)") @RequestParam(required = false) String link,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (bg_color != null)
             colors.put("bg_color", bg_color);
         if (border_color != null)
@@ -439,9 +447,10 @@ public class StatsController {
             @Parameter(description = "Espaço entre badges") @RequestParam(defaultValue = "10") int gap,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color) {
+            @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (bg_color != null)
             colors.put("bg_color", bg_color);
         if (border_color != null)
@@ -491,9 +500,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)
@@ -544,8 +554,9 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
-        Map<String, String> colors = new HashMap<>();
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)
@@ -588,9 +599,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border) {
+            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
-        Map<String, String> colors = new HashMap<>();
+        Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         if (title_color != null)
             colors.put("title_color", title_color);
         if (icon_color != null)

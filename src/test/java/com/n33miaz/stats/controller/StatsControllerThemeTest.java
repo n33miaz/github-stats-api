@@ -1,0 +1,81 @@
+package com.n33miaz.stats.controller;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import com.n33miaz.stats.service.SvgService;
+
+class StatsControllerThemeTest {
+
+    private SvgService svgService;
+    private StatsController controller;
+
+    @BeforeEach
+    void setUp() {
+        svgService = mock(SvgService.class);
+        when(svgService.generateProjectBanner(anyString(), anyString(), anyString(), any(), anyString()))
+                .thenReturn("<svg/>");
+        controller = new StatsController();
+        ReflectionTestUtils.setField(controller, "svgService", svgService);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, String> bannerColors(String titleColor, String textColor, String theme) {
+        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme);
+        ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(svgService).generateProjectBanner(anyString(), anyString(), anyString(), captor.capture(),
+                anyString());
+        return captor.getValue();
+    }
+
+    @Test
+    void themeSuppliesColoursWhenNoneAreExplicit() {
+        Map<String, String> colors = bannerColors(null, null, "dracula");
+        assertEquals("ff6e96", colors.get("title_color"));
+        assertEquals("f8f8f2", colors.get("text_color"));
+        assertEquals("282a36", colors.get("bg_color"));
+    }
+
+    @Test
+    void explicitParameterOverridesThePreset() {
+        Map<String, String> colors = bannerColors("123456", null, "nord");
+        assertEquals("123456", colors.get("title_color"));
+        assertEquals("d8dee9", colors.get("text_color"));
+    }
+
+    @Test
+    void noThemeAndNoColoursPassesAnEmptyMap() {
+        assertTrue(bannerColors(null, null, null).isEmpty());
+    }
+
+    @Test
+    void defaultPresetPassesAnEmptyMap() {
+        assertTrue(bannerColors(null, null, "n33miaz").isEmpty());
+    }
+
+    @Test
+    void defaultBannerMatchesSnapshot() throws IOException {
+        SvgService real = new SvgService();
+        String expected = new String(new ClassPathResource("snapshots/banner-default.svg").getInputStream()
+                .readAllBytes(), StandardCharsets.UTF_8);
+        String url = "https://example.com/project";
+        assertEquals(expected, real.generateProjectBanner("Title", "Subtitle", "Tag", Map.of(), url));
+        assertEquals(expected, real.generateProjectBanner("Title", "Subtitle", "Tag",
+                new java.util.HashMap<>(com.n33miaz.stats.theme.Themes.colors("n33miaz")), url));
+    }
+}
