@@ -16,6 +16,7 @@ import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -24,11 +25,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,19 +42,20 @@ class WakaTimeServiceTests {
             .encodeToString(FAKE_KEY.getBytes(StandardCharsets.UTF_8));
     private static final String ALL_TIME_JSON = "{\"data\":{\"text\":\"12 hrs 34 mins\",\"total_seconds\":45240}}";
 
-    private final List<ClientRequest> requests = new ArrayList<>();
-    private final List<String> tokenBodies = new ArrayList<>();
-    private final Deque<ClientResponse> tokenResponses = new ArrayDeque<>();
+    private final List<ClientRequest> requests = new CopyOnWriteArrayList<>();
+    private final List<String> tokenBodies = new CopyOnWriteArrayList<>();
+    private final Deque<ClientResponse> tokenResponses = new ConcurrentLinkedDeque<>();
     private final MutableClock clock = new MutableClock(Instant.parse("2026-06-01T12:00:00Z"));
     private Function<String, ClientResponse> apiResponder = auth -> json(HttpStatus.OK, "{}");
+    private Function<Integer, Mono<ClientResponse>> tokenResponder = n -> Mono.just(tokenResponses.isEmpty()
+            ? json(HttpStatus.INTERNAL_SERVER_ERROR, "{}")
+            : tokenResponses.poll());
 
     private final ExchangeFunction stub = request -> {
         requests.add(request);
         if (request.url().toString().equals(TOKEN_URL)) {
             tokenBodies.add(bodyOf(request));
-            return Mono.just(tokenResponses.isEmpty()
-                    ? json(HttpStatus.INTERNAL_SERVER_ERROR, "{}")
-                    : tokenResponses.poll());
+            return tokenResponder.apply(tokenBodies.size());
         }
         return Mono.just(apiResponder.apply(request.headers().getFirst(HttpHeaders.AUTHORIZATION)));
     };
@@ -192,9 +194,100 @@ class WakaTimeServiceTests {
         WakaTimeService service = newServiceWithOAuth(configuredOAuth());
 
         assertThat(service.getAllTimeStats("someuser").block()).isNotNull();
+        clock.advance(new WakaTimeOAuthProperties().getRetryAfterFailure().plusSeconds(1));
         service.refreshAllTimeStats("someuser").block();
 
         assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC, "Bearer access-2");
+    }
+
+    @Test
+    void rejectedFreshTokenDoesNotTriggerAnExchangePerRequest() {
+        tokenResponder = n -> Mono.just(token("access-" + n, "refresh-" + (n + 1), 3600));
+        apiResponder = auth -> auth.startsWith("Bearer ")
+                ? json(HttpStatus.UNAUTHORIZED, "{}")
+                : json(HttpStatus.OK, ALL_TIME_JSON);
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        for (int i = 0; i < 10; i++) {
+            assertThat(service.getAllTimeStats("user-" + i).block()).as("user-" + i).isNotNull();
+        }
+
+        assertThat(tokenBodies).hasSize(1);
+        assertThat(apiAuthorizations()).containsOnlyOnce("Bearer access-1").doesNotContain("Bearer access-2");
+
+        clock.advance(new WakaTimeOAuthProperties().getRetryAfterFailure().plusSeconds(1));
+        assertThat(service.getAllTimeStats("user-later").block()).isNotNull();
+
+        assertThat(tokenBodies).hasSize(2);
+        assertThat(tokenBodies.get(1)).contains("refresh_token=refresh-2");
+    }
+
+    @Test
+    void revokedOlderTokenIsRenewedWithASingleExchange() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        tokenResponses.add(token("access-2", "refresh-3", 3600));
+        boolean[] revoked = {false};
+        apiResponder = auth -> revoked[0] && "Bearer access-1".equals(auth)
+                ? json(HttpStatus.UNAUTHORIZED, "{}")
+                : json(HttpStatus.OK, ALL_TIME_JSON);
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        service.refreshAllTimeStats("someuser").block();
+        clock.advance(Duration.ofMinutes(10));
+        revoked[0] = true;
+        assertThat(service.getAllTimeStats("other-user").block()).isNotNull();
+        service.refreshAllTimeStats("someuser").block();
+        service.refreshAllTimeStats("someuser").block();
+
+        assertThat(tokenBodies).hasSize(2);
+        assertThat(tokenBodies.get(1)).contains("refresh_token=refresh-2");
+        assertThat(apiAuthorizations()).containsExactly(
+                "Bearer access-1", "Bearer access-1", BASIC, "Bearer access-2", "Bearer access-2");
+    }
+
+    @Test
+    void slowTokenResponseIsKeptAfterTheRequestTimesOut() {
+        Sinks.One<ClientResponse> pending = Sinks.one();
+        tokenResponder = n -> pending.asMono();
+        apiResponder = auth -> json(HttpStatus.OK, ALL_TIME_JSON);
+        WakaTimeOAuthProperties properties = configuredOAuth();
+        properties.setAttemptTimeout(Duration.ofMillis(100));
+        WakaTimeService service = newServiceWithOAuth(properties);
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(service.getAllTimeStats("user-" + i).block()).as("user-" + i).isNotNull();
+        }
+        assertThat(tokenBodies).hasSize(1);
+        assertThat(apiAuthorizations()).containsOnly(BASIC);
+
+        pending.tryEmitValue(token("access-1", "refresh-2", 3600));
+        assertThat(service.getAllTimeStats("user-later").block()).isNotNull();
+
+        assertThat(tokenBodies).hasSize(1);
+        assertThat(apiAuthorizations()).endsWith("Bearer access-1");
+    }
+
+    @Test
+    void cancelledCallerNeitherRestartsNorDiscardsTheExchange() {
+        Sinks.One<ClientResponse> pending = Sinks.one();
+        tokenResponder = n -> pending.asMono();
+        WakaTimeTokenProvider provider = new WakaTimeTokenProvider(
+                configuredOAuth(), WebClient.builder().exchangeFunction(stub), clock);
+
+        for (int i = 0; i < 3; i++) {
+            provider.accessToken().subscribe().dispose();
+        }
+        assertThat(tokenBodies).hasSize(1);
+
+        pending.tryEmitValue(token("access-1", "refresh-2", 3600));
+
+        assertThat(provider.accessToken().block(Duration.ofSeconds(5))).isEqualTo("access-1");
+        assertThat(tokenBodies).hasSize(1);
+
+        clock.advance(Duration.ofHours(2));
+        provider.accessToken().block(Duration.ofSeconds(5));
+        assertThat(tokenBodies).hasSize(2);
+        assertThat(tokenBodies.get(1)).contains("refresh_token=refresh-2");
     }
 
     @Test
@@ -273,7 +366,7 @@ class WakaTimeServiceTests {
     }
 
     static final class MutableClock extends Clock {
-        private Instant now;
+        private volatile Instant now;
 
         MutableClock(Instant start) {
             this.now = start;

@@ -22,6 +22,8 @@ public class WakaTimeOAuthProperties {
     private String redirectUri = "";
     private String tokenUrl = "https://wakatime.com/oauth/token";
     private Duration attemptTimeout = Duration.ofSeconds(5);
+    private Duration exchangeTimeout = Duration.ofSeconds(15);
+    private Duration minExchangeInterval = Duration.ofMinutes(1);
     private Duration retryAfterFailure = Duration.ofMinutes(5);
     private Duration renewBefore = Duration.ofMinutes(1);
     private Duration defaultTokenTtl = Duration.ofHours(1);
@@ -53,6 +55,10 @@ public class WakaTimeOAuthProperties {
     public void setTokenUrl(String tokenUrl) { this.tokenUrl = tokenUrl; }
     public Duration getAttemptTimeout() { return attemptTimeout; }
     public void setAttemptTimeout(Duration attemptTimeout) { this.attemptTimeout = attemptTimeout; }
+    public Duration getExchangeTimeout() { return exchangeTimeout; }
+    public void setExchangeTimeout(Duration exchangeTimeout) { this.exchangeTimeout = exchangeTimeout; }
+    public Duration getMinExchangeInterval() { return minExchangeInterval; }
+    public void setMinExchangeInterval(Duration minExchangeInterval) { this.minExchangeInterval = minExchangeInterval; }
     public Duration getRetryAfterFailure() { return retryAfterFailure; }
     public void setRetryAfterFailure(Duration retryAfterFailure) { this.retryAfterFailure = retryAfterFailure; }
     public Duration getRenewBefore() { return renewBefore; }

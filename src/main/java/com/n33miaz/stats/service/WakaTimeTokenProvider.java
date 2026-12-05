@@ -26,6 +26,8 @@ import java.time.OffsetDateTime;
  * memory. The access token is reused until shortly before it expires; the
  * newest refresh token returned by WakaTime replaces the configured one. Any
  * failure yields an empty result so callers can fall back to the API key.
+ * Exchanges are spaced by a minimum interval and run independently of the
+ * caller, so a caller timeout never discards a rotated refresh token.
  */
 @Component
 public class WakaTimeTokenProvider {
@@ -40,6 +42,7 @@ public class WakaTimeTokenProvider {
     private AccessToken current;
     private Mono<String> inFlight;
     private Instant retryAfter = Instant.MIN;
+    private Instant lastExchange = Instant.MIN;
 
     @Autowired
     public WakaTimeTokenProvider(WakaTimeOAuthProperties properties, WebClient.Builder webClientBuilder) {
@@ -68,22 +71,41 @@ public class WakaTimeTokenProvider {
         if (current != null && now.isBefore(current.expiresAt().minus(properties.getRenewBefore()))) {
             return Mono.just(current.value());
         }
-        if (now.isBefore(retryAfter)) return Mono.empty();
-        if (inFlight == null) {
-            inFlight = exchange()
-                    .onErrorResume(e -> {
-                        markFailure(e);
-                        return Mono.empty();
-                    })
-                    .doFinally(signal -> clearInFlight())
-                    .cache();
+        if (inFlight != null) return inFlight;
+        if (now.isBefore(retryAfter) || now.isBefore(lastExchange.plus(minExchangeInterval()))) {
+            return current != null && now.isBefore(current.expiresAt()) ? Mono.just(current.value()) : Mono.empty();
         }
-        return inFlight;
+        lastExchange = now;
+        Mono<String> exchange = exchange()
+                .onErrorResume(e -> {
+                    markFailure(e);
+                    return Mono.empty();
+                })
+                .doFinally(signal -> clearInFlight())
+                .cache();
+        inFlight = exchange;
+        exchange.subscribe();
+        return exchange;
     }
 
-    /** Drops the cached access token so the next call renews it. */
+    /**
+     * Drops the cached access token so a later call renews it. A token rejected
+     * right after it was issued points to a lasting problem, so renewal then
+     * waits for the failure back-off instead of exchanging again at once.
+     */
     public synchronized void invalidate(String token) {
-        if (current != null && current.value().equals(token)) current = null;
+        if (current == null || !current.value().equals(token)) return;
+        Instant now = clock.instant();
+        if (now.isBefore(current.issuedAt().plus(minExchangeInterval()))) {
+            retryAfter = now.plus(properties.getRetryAfterFailure());
+            log.warn("WakaTime rejected a freshly issued OAuth token; using the API key path");
+        }
+        current = null;
+    }
+
+    private Duration minExchangeInterval() {
+        Duration configured = properties.getMinExchangeInterval();
+        return configured.compareTo(properties.getRenewBefore()) >= 0 ? configured : properties.getRenewBefore();
     }
 
     private Mono<String> exchange() {
@@ -103,7 +125,7 @@ public class WakaTimeTokenProvider {
                 .retrieve()
                 .bodyToMono(TokenResponse.class)
                 .switchIfEmpty(Mono.error(new IllegalStateException("empty token response")))
-                .timeout(properties.getAttemptTimeout())
+                .timeout(properties.getExchangeTimeout())
                 .map(this::store);
     }
 
@@ -112,7 +134,7 @@ public class WakaTimeTokenProvider {
             throw new IllegalStateException("token response without access_token");
         }
         Instant now = clock.instant();
-        current = new AccessToken(response.accessToken(), expiry(response, now));
+        current = new AccessToken(response.accessToken(), now, expiry(response, now));
         if (StringUtils.hasText(response.refreshToken())) {
             refreshToken = response.refreshToken();
         }
@@ -148,7 +170,7 @@ public class WakaTimeTokenProvider {
         inFlight = null;
     }
 
-    private record AccessToken(String value, Instant expiresAt) {
+    private record AccessToken(String value, Instant issuedAt, Instant expiresAt) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
