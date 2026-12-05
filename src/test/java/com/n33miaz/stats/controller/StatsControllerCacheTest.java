@@ -29,6 +29,7 @@ import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.LastFmService;
 import com.n33miaz.stats.service.SvgService;
+import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WakaTimeService;
 
 import reactor.core.publisher.Mono;
@@ -53,6 +54,8 @@ class StatsControllerCacheTest {
     LastFmService lastFmService;
     @MockitoBean
     BadgeService badgeService;
+    @MockitoBean
+    TypingService typingService;
 
     @BeforeEach
     void stubServices() {
