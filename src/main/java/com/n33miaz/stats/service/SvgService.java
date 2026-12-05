@@ -836,7 +836,8 @@ public class SvgService {
             com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
             Map<String, String> colors,
             boolean hideBorder,
-            String linkUrl) {
+            String linkUrl,
+            WeeklyFocus.Mode focus) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -898,9 +899,9 @@ public class SvgService {
             legendY_Gh += 22;
         }
 
-        // WakaTime — aliases + ignorados + redistribuição (Binary, Image → 100%, Markdown → mantém 30%)
+        // WakaTime — aliases, ignorados, redistribuição e modo de foco
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                processWakaLanguages(wakaData, ignoredWaka);
+                WeeklyFocus.compute(wakaData, ignoredWaka, focus);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
@@ -1300,6 +1301,13 @@ public class SvgService {
 
     // --- HELPERS ---
     private String describeArc(double x, double y, double radius, double startAngle, double endAngle) {
+        // A single arc whose ends coincide is not rendered, so a full turn takes two halves.
+        if (endAngle - startAngle >= 359.99) {
+            return String.format(java.util.Locale.US,
+                    "M %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f",
+                    x, y - radius, radius, radius, x, y + radius, radius, radius, x, y - radius);
+        }
+
         double startRad = Math.toRadians(startAngle);
         double endRad = Math.toRadians(endAngle);
 
@@ -1321,58 +1329,8 @@ public class SvgService {
     // WEEKLY FOCUS — aliases, ignorados e redistribuição
     // =========================================================
 
-    /**
-     * Linguagens "irmãs" que devem ser somadas à principal.
-     * Ex: tempo escrevendo CSHTML/Razor é tempo de C#; TSX é TypeScript; JSX é JavaScript.
-     */
-    private static final java.util.Map<String, String> LANG_ALIASES = java.util.Map.ofEntries(
-            // .NET / Razor stack
-            java.util.Map.entry("CSHTML", "C#"),
-            java.util.Map.entry("Razor", "C#"),
-            java.util.Map.entry("Razor Component", "C#"),
-            java.util.Map.entry("ASP.NET", "C#"),
-            java.util.Map.entry("Blazor", "C#"),
-            java.util.Map.entry("XAML", "C#"),
-            // React / JS ecosystem
-            java.util.Map.entry("TSX", "TypeScript"),
-            java.util.Map.entry("JSX", "JavaScript"),
-            // Vue / Svelte (templates contam como a linguagem-mãe)
-            java.util.Map.entry("Vue.js", "Vue"),
-            java.util.Map.entry("Vue Component", "Vue"),
-            java.util.Map.entry("Svelte", "JavaScript"),
-            // CSS family (se você quiser que SCSS/SASS conte como CSS — já tem ignorado, então sem efeito padrão)
-            java.util.Map.entry("SCSS", "CSS"),
-            java.util.Map.entry("SASS", "CSS"),
-            java.util.Map.entry("LESS", "CSS"),
-            java.util.Map.entry("Stylus", "CSS"),
-            java.util.Map.entry("PostCSS", "CSS"),
-            // Backend stacks
-            java.util.Map.entry("Java Properties", "Java"),
-            java.util.Map.entry("Java Server Pages", "Java"),
-            java.util.Map.entry("Blade", "PHP"),
-            java.util.Map.entry("Twig", "PHP"),
-            java.util.Map.entry("ERB", "Ruby"),
-            // Mobile
-            java.util.Map.entry("Objective-C++", "Objective-C"),
-            // Templates HTML
-            java.util.Map.entry("Handlebars", "HTML"),
-            java.util.Map.entry("Pug", "HTML"),
-            java.util.Map.entry("EJS", "HTML"),
-            java.util.Map.entry("Jinja", "HTML"),
-            java.util.Map.entry("Thymeleaf", "HTML"));
-
-    /** Linguagens cujo tempo é 100% distribuído entre as outras (ruído, não trabalho real). */
-    private static final java.util.Set<String> REDISTRIBUTE_FULL = java.util.Set.of(
-            "Binary", "Image", "Images", "PDF", "Lock", "Unknown", "Plain Text", "GitIgnore File", "Gradle");
-
-    /** Linguagens que mantêm uma fração do tempo (resto é redistribuído). Valor = fração retida. */
-    private static final java.util.Map<String, Double> REDISTRIBUTE_PARTIAL = java.util.Map.of(
-            "Markdown", 0.30,        // doc real, mas exagera o card
-            "reStructuredText", 0.30,
-            "AsciiDoc", 0.30);
-
     private String aliasOf(String name) {
-        return LANG_ALIASES.getOrDefault(name, name);
+        return WeeklyFocus.aliasOf(name);
     }
 
     private List<com.n33miaz.stats.service.GithubService.LanguageStat> aggregateGhWithAliases(
@@ -1395,98 +1353,6 @@ public class SvgService {
                         e.getValue()[0],
                         (e.getValue()[0] * 100.0) / total))
                 .toList();
-    }
-
-    /**
-     * Pipeline:
-     * 1. alias rename
-     * 2. drop ignored
-     * 3. separa pool a redistribuir (Binary/Image = 100%, Markdown = 70%)
-     * 4. distribui o pool proporcional ao percent das linguagens restantes
-     * 5. ajusta texto de duração na mesma proporção
-     * 6. ordena desc + limit 6
-     */
-    private List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> processWakaLanguages(
-            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData, java.util.Set<String> ignored) {
-        if (wakaData == null || wakaData.languages() == null) return List.of();
-
-        record Accum(String name, double percent, double seconds) {}
-        java.util.Map<String, Accum> bucket = new java.util.LinkedHashMap<>();
-        for (var raw : wakaData.languages()) {
-            String name = aliasOf(raw.name());
-            if (ignored.contains(name)) continue;
-            double seconds = parseDurationToSeconds(raw.text());
-            bucket.merge(name, new Accum(name, raw.percent(), seconds),
-                    (a, b) -> new Accum(a.name, a.percent + b.percent, a.seconds + b.seconds));
-        }
-
-        double redistributePercent = 0.0;
-        double redistributeSeconds = 0.0;
-        java.util.Map<String, Accum> kept = new java.util.LinkedHashMap<>();
-        for (var e : bucket.entrySet()) {
-            String name = e.getKey();
-            Accum acc = e.getValue();
-            if (REDISTRIBUTE_FULL.contains(name)) {
-                redistributePercent += acc.percent;
-                redistributeSeconds += acc.seconds;
-                continue;
-            }
-            Double keepRatio = REDISTRIBUTE_PARTIAL.get(name);
-            if (keepRatio != null) {
-                double keptPercent = acc.percent * keepRatio;
-                double keptSeconds = acc.seconds * keepRatio;
-                redistributePercent += acc.percent - keptPercent;
-                redistributeSeconds += acc.seconds - keptSeconds;
-                kept.put(name, new Accum(name, keptPercent, keptSeconds));
-                continue;
-            }
-            kept.put(name, acc);
-        }
-
-        double sumKeptPercent = kept.values().stream().mapToDouble(Accum::percent).sum();
-        if (sumKeptPercent > 0 && redistributePercent > 0) {
-            java.util.Map<String, Accum> distributed = new java.util.LinkedHashMap<>();
-            for (var e : kept.entrySet()) {
-                Accum acc = e.getValue();
-                double share = acc.percent / sumKeptPercent;
-                distributed.put(e.getKey(), new Accum(
-                        acc.name,
-                        acc.percent + redistributePercent * share,
-                        acc.seconds + redistributeSeconds * share));
-            }
-            kept = distributed;
-        }
-
-        return kept.values().stream()
-                .sorted((a, b) -> Double.compare(b.percent, a.percent))
-                .limit(6)
-                .map(a -> new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
-                        a.name, a.percent, formatDurationFromSeconds((long) a.seconds)))
-                .toList();
-    }
-
-    private double parseDurationToSeconds(String text) {
-        if (text == null || text.isBlank()) return 0;
-        double total = 0;
-        var matcher = java.util.regex.Pattern.compile("(\\d+)\\s*(h|m|s|hrs?|mins?|secs?)").matcher(text.toLowerCase());
-        while (matcher.find()) {
-            int value = Integer.parseInt(matcher.group(1));
-            String unit = matcher.group(2);
-            if (unit.startsWith("h")) total += value * 3600.0;
-            else if (unit.startsWith("m")) total += value * 60.0;
-            else if (unit.startsWith("s")) total += value;
-        }
-        return total;
-    }
-
-    private String formatDurationFromSeconds(long totalSeconds) {
-        if (totalSeconds <= 0) return "0 secs";
-        long hours = totalSeconds / 3600;
-        long minutes = (totalSeconds % 3600) / 60;
-        if (hours > 0 && minutes > 0) return hours + " hrs " + minutes + " mins";
-        if (hours > 0) return hours + " hrs";
-        if (minutes > 0) return minutes + " mins";
-        return totalSeconds + " secs";
     }
 
     private String getLangColor(String lang) {
@@ -1513,6 +1379,10 @@ public class SvgService {
         colors.put("Swift", "F05138");
         colors.put("Dart", "00B4AB");
         colors.put("Shell", "89e051");
+        // Groups of the grouped focus mode.
+        colors.put("Scripts", "89e051");
+        colors.put("Web", "ff8c00");
+        colors.put("Docs", "d946ef");
 
         return colors.getOrDefault(lang, "858585");
     }
