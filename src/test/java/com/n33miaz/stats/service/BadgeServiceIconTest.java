@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.client.ClientResponse;
@@ -139,6 +142,79 @@ class BadgeServiceIconTest {
         String icon = s.getIconBase64("hollowtux").block();
 
         assertEquals(PREFIX + Base64.getEncoder().encodeToString(PLAIN), icon);
+    }
+
+    private static String decoded(String dataUri) {
+        return new String(Base64.getDecoder().decode(dataUri.substring(PREFIX.length())), StandardCharsets.UTF_8);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "java/ff0000", "x/../../../../../npm/pkg/file.svg?", "..", ".", "x?y", "f#", "%2e%2e%2f", "{x}",
+            "a\\b", "a:b", "a&b", "" })
+    void unsafeIconNameGetsTheFallbackWithoutNetwork(String name) {
+        BadgeService s = service(Map.of());
+
+        String icon = s.getIconBase64(name).block();
+
+        assertTrue(requested.isEmpty(), () -> "unexpected requests: " + requested);
+        assertTrue(decoded(icon).contains("stroke=\"#8b949e\""), "must be the fallback icon");
+    }
+
+    @Test
+    void rejectedNameIsNotCached() {
+        String url = BASE + "q?z/q?z-original.svg";
+        BadgeService s = service(Map.of(url, svgOfSize(1_000)));
+
+        String first = s.getIconBase64("q?z").block();
+        String second = s.getIconBase64("q?z").block();
+
+        assertTrue(requested.isEmpty(), () -> "unexpected requests: " + requested);
+        assertEquals(first, second);
+        assertTrue(decoded(second).contains("stroke=\"#8b949e\""), "must be the fallback icon");
+    }
+
+    @Test
+    void nameLengthIsCapped() {
+        BadgeService s = service(Map.of());
+
+        s.getIconBase64("a".repeat(65)).block();
+        s.getIconBase64("a" + " ".repeat(64)).block();
+        assertTrue(requested.isEmpty(), () -> "unexpected requests: " + requested);
+
+        s.getIconBase64("a".repeat(64)).block();
+        assertFalse(requested.isEmpty(), "a name at the limit is still looked up");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "java, java",
+            "Node.js, nodedotjs",
+            "node.js, nodedotjs",
+            ".net, dotnet",
+            "c++, c++",
+            "visual studio, visualstudio",
+            "html5, html5",
+            "scikit-learn, scikit-learn",
+            "a_b, a_b" })
+    void ordinaryNamesAreStillLookedUp(String name, String slug) {
+        BadgeService s = service(Map.of());
+
+        s.getIconBase64(name).block();
+
+        assertTrue(requested.contains("https://cdn.simpleicons.org/" + slug), () -> "requests: " + requested);
+        assertEquals(3, requested.size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "c#", "C#", "c-sharp", "cs", "cdotsharp", "rs", "pwsh", "ps", "gmail", "instagram" })
+    void builtInNamesAndAliasesNeedNoNetwork(String name) {
+        BadgeService s = service(Map.of());
+
+        String icon = s.getIconBase64(name).block();
+
+        assertTrue(requested.isEmpty(), () -> "unexpected requests: " + requested);
+        assertFalse(decoded(icon).contains("stroke=\"#8b949e\""), "must not be the fallback icon");
     }
 
     @Test
