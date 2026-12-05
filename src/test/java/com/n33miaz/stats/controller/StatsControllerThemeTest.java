@@ -69,6 +69,15 @@ class StatsControllerThemeTest {
     }
 
     @Test
+    void snapshotsAreCheckedOutWithLfEndings() throws IOException, InterruptedException {
+        Process git = new ProcessBuilder("git", "check-attr", "eol", "--",
+                "src/test/resources/snapshots/banner-default.svg").redirectErrorStream(true).start();
+        String output = new String(git.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        assertEquals(0, git.waitFor(), output);
+        assertTrue(output.endsWith(": eol: lf"), output);
+    }
+
+    @Test
     void defaultBannerMatchesSnapshot() throws IOException {
         SvgService real = new SvgService(java.time.Clock.systemDefaultZone());
         String expected = new String(new ClassPathResource("snapshots/banner-default.svg").getInputStream()
