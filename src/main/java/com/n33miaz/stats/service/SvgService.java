@@ -310,21 +310,7 @@ public class SvgService {
     }
 
     private int estimateTextWidthBold(String text) {
-        if (text == null)
-            return 0;
-        int width = 0;
-        for (char c : text.toCharArray()) {
-            if (Character.isUpperCase(c)) {
-                width += 9;
-            } else if (c == 'm' || c == 'w') {
-                width += 11;
-            } else if (c == 'i' || c == 'l' || c == 't' || c == ' ' || c == '.' || c == '-' || c == ',') {
-                width += 4;
-            } else {
-                width += 7;
-            }
-        }
-        return width;
+        return BadgeTextMetrics.textWidth(text);
     }
 
     private static final int REPO_MAX_DESC_LINES = 2;
