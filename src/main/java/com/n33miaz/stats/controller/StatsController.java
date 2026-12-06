@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -518,12 +519,15 @@ public class StatsController {
                     var today = tuple.getT4();
                     var allTimeNotice = wakaNotice(allTime.timed());
                     var todayNotice = wakaNotice(today.timed());
+                    // Both cards share one height, full as soon as either shows its coding time badge.
+                    int height = svgService.statsCardHeight(
+                            StringUtils.hasLength(allTime.value()) || StringUtils.hasLength(today.value()));
                     String stats = svgService.withFootnote(
-                            svgService.generateStatsCard(tuple.getT1(), colors, hide_border, allTime.value()),
+                            svgService.generateStatsCard(tuple.getT1(), colors, hide_border, allTime.value(), height),
                             allTimeNotice.text(), colors);
                     String streak = svgService.withFootnote(
                             svgService.generateStreakCard(tuple.getT3(), colors, hide_border, today.value(),
-                                    requestTime.toLocalTime()),
+                                    requestTime.toLocalTime(), height),
                             todayNotice.text(), colors);
                     String merged = svgService.mergeSvgsHorizontal(List.of(
                             new SvgService.SvgMergeItem(stats, null),
