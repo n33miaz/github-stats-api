@@ -112,3 +112,22 @@ on every documented limit at README traffic, bounded by the Last.fm budget and t
 `wakatime_summary` cache cap. If every card of every user were requested non-stop, Last.fm
 would allow only 5 users besides the owner; above that the owner's reserve has to keep
 the owner whole while other users get cached cards.
+
+## Limits
+
+Defaults come from the numbers above; each is a property. 0 disables a per-minute limit or a budget.
+
+| Property | Default | Why |
+|---|---|---|
+| `stats.owner` | first of `stats.allowed-users` | always served fresh; the only user warmed every 4 hours |
+| `stats.limits.max-users` | 10 | 2.5x below the 25 supported users and below the cache caps for the card set above; extra users are refused |
+| `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants) |
+| `stats.limits.ip-requests-per-minute` | 60 | the same per client address (last `X-Forwarded-For` entry); never the owner, as GitHub's image proxy uses few addresses |
+| `stats.limits.owner-reserve` | 0.5 | share of each hourly budget only the owner may spend |
+| `stats.limits.upstream-per-hour.{github,wakatime,lastfm}` | 2500 / 18000 / 1800 | half of each limit above |
+
+Above a per-minute limit the answer is `429` with `Retry-After`; cached responses are never
+counted. When only the owner's reserve is left, other users get their cached card (or the
+loading placeholder) and only the owner reaches the APIs. The warm-up is never limited.
+
+Open risk: `waka_user`, the `/music` `period` and pin repository names are free values, and each new value is a new cache key; within the per-user limit they can still fill a cache and evict the owner's entries.
