@@ -66,7 +66,7 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
 
 ## Data source status
 
-`GET /api/status` reports `ok`, `stale` or `failing` for `github`, `wakatime` and `lastfm`, with the age in seconds of the newest data and the time of the last failure. The overall `status` is the worst of the three. It does not call the upstream APIs.
+`GET /api/status` reports `ok`, `stale` or `failing` for `github`, `wakatime` and `lastfm`, with the age in seconds of the newest data, the time of the last failure and `lastError`, the HTTP status and provider error code of that failure (for example `HTTP 403, error 10`; the exception type when there was no HTTP answer; never the URL or the key). The overall `status` is the worst of the three. It does not call the upstream APIs.
 
 - The state is kept in memory. After a restart every source is `stale` until the startup warm-up reaches it.
 - `failing`: the latest call of at least one kind of data failed. `stale`: no data yet, or the newest data is older than the limit.

@@ -117,7 +117,7 @@ public class LastFmService {
                 .onErrorResume(err -> {
                     System.err.println("LastFM recent track failed: " + err.getMessage()
                             + " — caindo para shadow cache");
-                    recordFailure(CacheConfig.LASTFM_RECENT, sourceHealth.isOwner(username));
+                    recordFailure(CacheConfig.LASTFM_RECENT, sourceHealth.isOwner(username), err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_RECENT_FALLBACK);
                     if (shadow != null) {
                         TrackInfo stale = shadow.get(username, TrackInfo.class);
@@ -150,14 +150,14 @@ public class LastFmService {
         return username + "_" + period;
     }
 
-    private void recordStaticFailure(String username, String period) {
+    private void recordStaticFailure(String username, String period, Throwable error) {
         if (isTrackedStatic(username, period)) {
-            sourceHealth.failure(CacheConfig.LASTFM_STATIC, staticScope(username, period));
+            sourceHealth.failure(CacheConfig.LASTFM_STATIC, staticScope(username, period), error);
         }
     }
 
-    private void recordFailure(String cacheName, boolean tracked) {
-        if (tracked) sourceHealth.failure(cacheName);
+    private void recordFailure(String cacheName, boolean tracked, Throwable error) {
+        if (tracked) sourceHealth.failure(cacheName, error);
     }
 
     private Mono<TrackInfo> getRecentTrack(String username) {
@@ -287,7 +287,7 @@ public class LastFmService {
                 .onErrorResume(err -> {
                     System.err.println("LastFM static fetch failed: " + err.getMessage()
                             + " — caindo para shadow cache");
-                    recordStaticFailure(username, period);
+                    recordStaticFailure(username, period, err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_STATIC_FALLBACK);
                     if (shadow != null) {
                         StaticDashboardData stale = shadow.get(cacheKey, StaticDashboardData.class);
@@ -524,11 +524,11 @@ public class LastFmService {
     // --- REFRESH ---
     public Mono<Void> refreshDashboardData(String username, String period) {
         return fetchStaticDataFromApi(username, period)
-                .doOnError(e -> recordStaticFailure(username, period))
+                .doOnError(e -> recordStaticFailure(username, period, e))
                 .then(getRecentTrack(username)
                         .flatMap(track -> getTrackPlayCount(username, track))
                         .doOnNext(track -> storeRecent(username, track))
-                        .doOnError(e -> recordFailure(CacheConfig.LASTFM_RECENT, sourceHealth.isOwner(username)))
+                        .doOnError(e -> recordFailure(CacheConfig.LASTFM_RECENT, sourceHealth.isOwner(username), e))
                         .then())
                 .onErrorResume(e -> {
                     System.err.println("Erro ao atualizar LastFM Dashboard: " + e.getMessage());

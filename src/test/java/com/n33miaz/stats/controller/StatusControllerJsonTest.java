@@ -100,10 +100,11 @@ class StatusControllerJsonTest {
         assertThat(body.get("status").asText()).isEqualTo("ok");
         assertThat(fields(body.get("sources"))).containsExactlyInAnyOrder("github", "wakatime", "lastfm");
         for (JsonNode source : body.get("sources")) {
-            assertThat(fields(source)).containsExactlyInAnyOrder("status", "dataAgeSeconds", "lastFailureAt");
+            assertThat(fields(source)).containsExactlyInAnyOrder("status", "dataAgeSeconds", "lastFailureAt", "lastError");
             assertThat(source.get("status").asText()).isEqualTo("ok");
             assertThat(source.get("dataAgeSeconds").asLong(-1)).isZero();
             assertThat(source.get("lastFailureAt").isNull()).isTrue();
+            assertThat(source.get("lastError").isNull()).isTrue();
         }
     }
 }
