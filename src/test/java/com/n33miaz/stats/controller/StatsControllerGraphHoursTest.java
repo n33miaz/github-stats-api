@@ -2,6 +2,8 @@ package com.n33miaz.stats.controller;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -65,7 +67,7 @@ class StatsControllerGraphHoursTest {
     void stubServices() {
         when(githubService.fetchContributions(anyString()))
                 .thenReturn(Mono.just(new GithubContributionResponse(null)));
-        when(wakaTimeService.getDailySummaries("demo", 7))
+        when(wakaTimeService.getDailySummaries(eq("demo"), eq(7), any()))
                 .thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeSummaryResponse(List.of()), java.time.Instant.now())));
     }
 
@@ -85,7 +87,7 @@ class StatsControllerGraphHoursTest {
     void hoursAreShownByDefault() throws Exception {
         String out = graph();
 
-        verify(wakaTimeService).getDailySummaries("demo", 7);
+        verify(wakaTimeService).getDailySummaries(eq("demo"), eq(7), any());
         assertTrue(out.contains("Coding Time"), out);
         assertTrue(out.contains("stroke=\"#39d353\""), out);
     }
