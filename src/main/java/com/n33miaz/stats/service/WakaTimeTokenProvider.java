@@ -15,6 +15,7 @@ import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
+import reactor.netty.http.client.HttpClientRequest;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -122,6 +123,12 @@ public class WakaTimeTokenProvider {
                 .accept(MediaType.APPLICATION_JSON)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(BodyInserters.fromFormData(form))
+                .httpRequest(request -> {
+                    // The shared client's shorter response timeout would otherwise cut the exchange off.
+                    if (request.getNativeRequest() instanceof HttpClientRequest nativeRequest) {
+                        nativeRequest.responseTimeout(properties.getExchangeTimeout());
+                    }
+                })
                 .retrieve()
                 .bodyToMono(TokenResponse.class)
                 .switchIfEmpty(Mono.error(new IllegalStateException("empty token response")))
