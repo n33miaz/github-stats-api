@@ -33,6 +33,8 @@ public class ContribService {
     static final double SNAKE_MOVE_SHARE = 0.85;
     private static final int PAD = 10;
     private static final int CAPTION_HEIGHT = 22;
+    private static final int CAPTION_LINE_HEIGHT = 16;
+    private static final int COMBINED_CAPTION_MIN_WIDTH = 500;
     private static final int LEGEND_MIN_WIDTH = 600;
 
     public enum Animation {
@@ -89,6 +91,8 @@ public class ContribService {
             Options o) {
         Map<LocalDate, Double> contributions = contributionsByDay(calendar);
         Map<LocalDate, Double> coded = secondsByDay(waka);
+        LocalDate timeStart = today.minusDays(o.timeDays());
+        coded.keySet().removeIf(date -> date.isBefore(timeStart) || date.isAfter(today));
         boolean timeGrid = o.metric() == Metric.TIME;
         Map<LocalDate, Double> values = timeGrid ? coded : contributions;
         LocalDate end = timeGrid || contributions.isEmpty() ? today
@@ -99,7 +103,11 @@ public class ContribService {
         int gridWidth = WEEKS * pitch - o.gap();
         int gridHeight = DAYS * pitch - o.gap();
         int width = gridWidth + 2 * PAD;
+        boolean wrapCaption = !o.hideCaption() && o.metric() == Metric.BOTH && gridWidth < COMBINED_CAPTION_MIN_WIDTH;
         int height = gridHeight + 2 * PAD + (o.hideCaption() ? 0 : CAPTION_HEIGHT);
+        if (wrapCaption) {
+            height += CAPTION_LINE_HEIGHT;
+        }
         double cycle = o.seconds();
 
         StringBuilder sb = new StringBuilder(64 * 1024);
@@ -147,7 +155,7 @@ public class ContribService {
         }
         sb.append("</g>");
         if (!o.hideCaption()) {
-            appendCaption(sb, o, cells, coded, PAD, height - 9, width - PAD);
+            appendCaption(sb, o, cells, coded, height - 9, gridWidth, wrapCaption);
         }
         return sb.append("</svg>").toString();
     }
@@ -188,19 +196,26 @@ public class ContribService {
     }
 
     private void appendCaption(StringBuilder sb, Options o, List<Cell> cells, Map<LocalDate, Double> coded,
-            int x, int y, int right) {
+            int y, int gridWidth, boolean wrap) {
         long contributions = Math.round(cells.stream().mapToDouble(Cell::value).sum());
-        String time = formatDuration(coded.values().stream().mapToDouble(Double::doubleValue).sum());
-        String window = "coded in the last " + o.timeDays() + (o.timeDays() == 1 ? " day" : " days");
-        String text = switch (o.metric()) {
-            case CONTRIBUTIONS -> contributions + " contributions in the last year";
-            case TIME -> time + " " + window;
-            case BOTH -> contributions + " contributions in the last year &#183; " + time + " " + window;
-        };
-        sb.append(fmt("<text x=\"%d\" y=\"%d\">%s</text>", x, y, text));
-        if (right - x < LEGEND_MIN_WIDTH) {
+        String contributionsText = contributions + " contributions in the last year";
+        String timeText = formatDuration(coded.values().stream().mapToDouble(Double::doubleValue).sum())
+                + " coded in the last " + o.timeDays() + (o.timeDays() == 1 ? " day" : " days");
+        if (wrap) {
+            appendCaptionLine(sb, contributionsText, y - CAPTION_LINE_HEIGHT, gridWidth);
+            appendCaptionLine(sb, timeText, y, gridWidth);
             return;
         }
+        String text = switch (o.metric()) {
+            case CONTRIBUTIONS -> contributionsText;
+            case TIME -> timeText;
+            case BOTH -> contributionsText + " &#183; " + timeText;
+        };
+        appendCaptionLine(sb, text, y, gridWidth);
+        if (gridWidth < LEGEND_MIN_WIDTH) {
+            return;
+        }
+        int right = PAD + gridWidth;
         int box = 10;
         int legendX = right - 34 - 5 * (box + 3) + 3;
         sb.append(fmt("<text x=\"%d\" y=\"%d\" text-anchor=\"end\">Less</text>", legendX - 4, y));
@@ -209,6 +224,14 @@ public class ContribService {
                     legendX + i * (box + 3), y - box + 1, box, box, o.levels().get(i)));
         }
         sb.append(fmt("<text x=\"%d\" y=\"%d\" text-anchor=\"end\">More</text>", right, y));
+    }
+
+    private void appendCaptionLine(StringBuilder sb, String text, int y, int width) {
+        sb.append(fmt("<text x=\"%d\" y=\"%d\"", PAD, y));
+        if (BadgeTextMetrics.textWidth(text.replace("&#183;", "·")) > width) {
+            sb.append(fmt(" textLength=\"%d\" lengthAdjust=\"spacingAndGlyphs\"", width));
+        }
+        sb.append('>').append(text).append("</text>");
     }
 
     /** Cells from the Sunday 52 weeks before the week of {@code end} up to {@code end}. */
@@ -235,13 +258,11 @@ public class ContribService {
 
     static Map<LocalDate, Double> contributionsByDay(GithubContributionResponse response) {
         Map<LocalDate, Double> map = new HashMap<>();
-        if (response == null || response.data() == null || response.data().user() == null
-                || response.data().user().contributionsCollection() == null
-                || response.data().user().contributionsCollection().contributionCalendar() == null
-                || response.data().user().contributionsCollection().contributionCalendar().weeks() == null) {
+        List<GithubContributionResponse.Week> weeks = response == null ? null : response.calendarWeeks();
+        if (weeks == null) {
             return map;
         }
-        for (var week : response.data().user().contributionsCollection().contributionCalendar().weeks()) {
+        for (var week : weeks) {
             if (week == null || week.contributionDays() == null) {
                 continue;
             }

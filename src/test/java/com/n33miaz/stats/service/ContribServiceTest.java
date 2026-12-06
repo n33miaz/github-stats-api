@@ -1,9 +1,12 @@
 package com.n33miaz.stats.service;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Font;
+import java.awt.font.FontRenderContext;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -242,6 +245,62 @@ class ContribServiceTest {
         List<Element> cells = cells(parse(svg));
         assertEquals("#444444", cells.get(370).getAttribute("fill"));
         assertTrue(svg.contains(">4 contributions in the last year &#183; 1h 30m coded in the last 7 days<"), svg);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Metric.class, names = { "TIME", "BOTH" })
+    void ignoresCodedDatesOutsideRequestedWindow(Metric metric) throws Exception {
+        WakaTimeSummaryResponse time = waka(LAST_DAY.plusDays(1), 14400, 1800, 0, 0, 0, 0, 0, 0, 3600, 7200);
+        String svg = service.render(calendar(LAST_DAY, 371, i -> 0), time, LAST_DAY,
+                options(Animation.NONE, metric));
+        List<Element> grid = cells(parse(svg));
+
+        assertAll(
+                () -> assertTrue(svg.contains("1h 30m coded in the last 7 days")),
+                () -> {
+                    if (metric == Metric.TIME) {
+                        assertEquals("#000000", grid.get(362).getAttribute("fill"), "day before the window");
+                        assertEquals("#222222", grid.get(363).getAttribute("fill"), "first day of the window");
+                        assertEquals("#444444", grid.get(370).getAttribute("fill"), "last day of the window");
+                    }
+                });
+    }
+
+    @Test
+    void compactCombinedCaptionFitsInsideCard() throws Exception {
+        ContribService.Options compact = new ContribService.Options(Animation.NONE, Metric.BOTH, 4, 0, 0,
+                LEVELS, "0d1117", "8b949e", "30363d", "f78166", false, false, 4, 7);
+        Document svg = parse(service.render(calendar(LAST_DAY, 371, i -> 3), waka(LAST_DAY, 5400),
+                LAST_DAY, compact));
+        NodeList captions = svg.getElementsByTagName("text");
+        int width = Integer.parseInt(svg.getDocumentElement().getAttribute("width"));
+        int height = Integer.parseInt(svg.getDocumentElement().getAttribute("height"));
+        Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+        FontRenderContext context = new FontRenderContext(null, true, true);
+
+        assertEquals(232, width);
+        for (int i = 0; i < captions.getLength(); i++) {
+            Element line = (Element) captions.item(i);
+            double right = Integer.parseInt(line.getAttribute("x"))
+                    + font.getStringBounds(line.getTextContent(), context).getWidth();
+            assertTrue(right <= width - 10, () -> "Caption exceeds the right padding: " + right);
+        }
+        assertEquals(2, captions.getLength());
+        Element contributions = (Element) captions.item(0);
+        Element time = (Element) captions.item(1);
+        assertEquals("1113 contributions in the last year", contributions.getTextContent());
+        assertEquals("1h 30m coded in the last 7 days", time.getTextContent());
+        int firstBaseline = Integer.parseInt(contributions.getAttribute("y"));
+        int secondBaseline = Integer.parseInt(time.getAttribute("y"));
+        assertTrue(secondBaseline - firstBaseline >= font.getSize());
+        assertTrue(secondBaseline < height);
+
+        ContribService.Options hideCaption = new ContribService.Options(Animation.NONE, Metric.BOTH, 4, 0, 0,
+                LEVELS, "0d1117", "8b949e", "30363d", "f78166", false, true, 4, 7);
+        Document hidden = parse(service.render(calendar(LAST_DAY, 371, i -> 3), waka(LAST_DAY, 5400),
+                LAST_DAY, hideCaption));
+        assertEquals(0, hidden.getElementsByTagName("text").getLength());
+        assertEquals("48", hidden.getDocumentElement().getAttribute("height"));
     }
 
     @ParameterizedTest

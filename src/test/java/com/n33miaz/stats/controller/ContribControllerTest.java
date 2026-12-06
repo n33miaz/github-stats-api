@@ -12,6 +12,9 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -51,8 +54,13 @@ class ContribControllerTest {
     @MockitoBean
     SvgService svgService;
 
+    @MockitoBean
+    Clock clock;
+
     @BeforeEach
     void stubServices() {
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
+        when(clock.instant()).thenReturn(Instant.parse("2026-11-28T12:00:00Z"));
         var day = new GithubContributionResponse.ContributionDay("2026-11-28", 3, "#ebedf0");
         var calendar = new GithubContributionResponse(new GithubContributionResponse.Data(
                 new GithubContributionResponse.User(new GithubContributionResponse.ContributionsCollection(
