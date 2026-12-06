@@ -1,0 +1,107 @@
+<svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+            .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
+    .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .stat-value { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .desc { font: 400 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .icon { fill: #762075; }
+
+    /* Animação Padrão de Entrada */
+    .fade-in { opacity: 0; animation: fadeInUp 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+    /* Delays padronizados */
+    .d-1 { animation-delay: 0.1s; }
+    .d-2 { animation-delay: 0.25s; }
+    .d-3 { animation-delay: 0.4s; }
+    .d-4 { animation-delay: 0.55s; }
+    .d-5 { animation-delay: 0.7s; }
+
+    @keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+        .section-header { font: 700 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; text-transform: uppercase; letter-spacing: 1px; }
+        .track-title { font: 700 19px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
+        .track-artist { font: 400 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; opacity: 0.9; }
+        .stat-title { font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+        .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; opacity: 0.7; }
+        .album-art { filter: drop-shadow(0px 8px 16px rgba(0,0,0,0.3)); }
+    </style>
+    <a href="https://www.last.fm/user/n33miaz" target="_blank" style="cursor: pointer;">    <rect x="0.5" y="0.5" rx="10" height="214" width="799" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" />
+
+    <defs>
+        <clipPath id="clip-main"><rect x="25" y="50" width="110" height="110" rx="6" /></clipPath>
+        <clipPath id="clip-circle"><circle cx="16" cy="16" r="16" /></clipPath>
+        <clipPath id="clip-square"><rect x="0" y="0" width="32" height="32" rx="4" /></clipPath>
+    </defs>
+
+    <!-- ESQUERDA -->
+    <g class="fade-in d-1">
+        <text x="170" y="30" text-anchor="middle" class="section-header">NOW PLAYING</text>
+        <image x="25" y="50" width="110" height="110" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjM2IxZjVjIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==" clip-path="url(#clip-main)" class="album-art"/>
+        <text x="150" y="90" text-anchor="start" class="track-title">Midnight City</text>
+        <text x="150" y="115" text-anchor="start" class="track-artist">M83</text>
+            <g transform="translate(160, 35)">
+        <rect width="3" height="10" fill="#762075"><animate attributeName="height" values="10;20;10" dur="0.8s" repeatCount="indefinite" /></rect>
+        <rect x="5" width="3" height="18" fill="#762075"><animate attributeName="height" values="18;8;18" dur="0.8s" repeatCount="indefinite" begin="0.1s" /></rect>
+        <rect x="10" width="3" height="12" fill="#762075"><animate attributeName="height" values="12;22;12" dur="0.8s" repeatCount="indefinite" begin="0.2s" /></rect>
+        <rect x="15" width="3" height="16" fill="#762075"><animate attributeName="height" values="16;6;16" dur="0.8s" repeatCount="indefinite" begin="0.3s" /></rect>
+    </g>
+   <g transform="translate(170, 180)">
+      <rect x="-40" y="0" width="80" height="20" rx="10" fill="#39d353" fill-opacity="0.15"/>
+      <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="bold" fill="#39d353">42 plays</text>
+  </g>
+
+    </g>
+
+    <line x1="340" y1="30" x2="340" y2="180" stroke="#c9d1d9" stroke-width="1" stroke-opacity="0.2" />
+
+    <!-- DIREITA -->
+    <g class="fade-in d-2">
+        <text x="460" y="30" text-anchor="middle" class="section-header">Top Artists</text>
+            <g transform="translate(370, 50)">
+        <image width='32' height='32' href='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMWYzYjVjIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==' clip-path='url(#clip-circle)' />
+        <text x="42" y="14" class="stat-title">M83</text>
+        <text x="42" y="28" class="stat-sub">128 plays</text>
+    </g>
+    <g transform="translate(370, 92)">
+        <image width='32' height='32' href='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjNWMxZjJlIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==' clip-path='url(#clip-circle)' />
+        <text x="42" y="14" class="stat-title">Daft Punk</text>
+        <text x="42" y="28" class="stat-sub">97 plays</text>
+    </g>
+    <g transform="translate(370, 134)">
+        <image width='32' height='32' href='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMWY1YzNiIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==' clip-path='url(#clip-circle)' />
+        <text x="42" y="14" class="stat-title">Tame Impala</text>
+        <text x="42" y="28" class="stat-sub">64 plays</text>
+    </g>
+
+    </g>
+
+    <g class="fade-in d-3">
+        <text x="680" y="30" text-anchor="middle" class="section-header">Top Albums</text>
+            <g transform="translate(590, 50)">
+        <image width='32' height='32' href='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjNWM0YTFmIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==' clip-path='url(#clip-square)' />
+        <text x="42" y="14" class="stat-title">Random Access Memori...</text>
+        <text x="42" y="28" class="stat-sub">41</text>
+    </g>
+    <g transform="translate(590, 92)">
+        <image width='32' height='32' href='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMmUxZjVjIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==' clip-path='url(#clip-square)' />
+        <text x="42" y="14" class="stat-title">Currents</text>
+        <text x="42" y="28" class="stat-sub">33</text>
+    </g>
+    <g transform="translate(590, 134)">
+        <image width='32' height='32' href='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMWY0ZjVjIi8+PGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTQiIGZpbGw9IiNjOWQxZDkiIGZpbGwtb3BhY2l0eT0iMC4zNSIvPjwvc3ZnPg==' clip-path='url(#clip-square)' />
+        <text x="42" y="14" class="stat-title">Saturdays = Youth</text>
+        <text x="42" y="28" class="stat-sub">21</text>
+    </g>
+
+    </g>
+
+        <g transform="translate(570, 180)">
+        <rect x="-40" y="0" width="80" height="20" rx="10" fill="#39d353" fill-opacity="0.15"/>
+        <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="600" fill="#39d353">7 Days</text>
+    </g>
+
+</a>
+</svg>

@@ -1,0 +1,246 @@
+{
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/angular/angular-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_angular_angular-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/angular/angular-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_angular_angular-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/arduino/arduino-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_arduino_arduino-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/arduino/arduino-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_arduino_arduino-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/dart/dart-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_dart_dart-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/dart/dart-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_dart_dart-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/dbeaver/dbeaver-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_dbeaver_dbeaver-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/dbeaver/dbeaver-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_dbeaver_dbeaver-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/docker/docker-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_docker_docker-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/docker/docker-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_docker_docker-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/flutter/flutter-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_flutter_flutter-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/flutter/flutter-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_flutter_flutter-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/github/github-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_github_github-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/github/github-plain.svg": {
+  "status": 403
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/grafana/grafana-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_grafana_grafana-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/grafana/grafana-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_grafana_grafana-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_java_java-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/java/java-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_java_java-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_javascript_javascript-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/javascript/javascript-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_javascript_javascript-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linkedin/linkedin-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_linkedin_linkedin-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linkedin/linkedin-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_linkedin_linkedin-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/mongodb/mongodb-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_mongodb_mongodb-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/mongodb/mongodb-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_mongodb_mongodb-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/mysql/mysql-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_mysql_mysql-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/mysql/mysql-plain.svg": {
+  "status": 403
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/nodejs/nodejs-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_nodejs_nodejs-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/nodejs/nodejs-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_nodejs_nodejs-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/postgresql/postgresql-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_postgresql_postgresql-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/postgresql/postgresql-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_postgresql_postgresql-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/postman/postman-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_postman_postman-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/postman/postman-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_postman_postman-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/prometheus/prometheus-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_prometheus_prometheus-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/prometheus/prometheus-plain.svg": {
+  "status": 403
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_python_python-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/python/python-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_python_python-plain.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/react/react-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_react_react-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/react/react-plain.svg": {
+  "status": 403
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/spring/spring-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_spring_spring-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/spring/spring-plain.svg": {
+  "status": 403
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/typescript/typescript-original.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_typescript_typescript-original.svg",
+  "status": 200
+ },
+ "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/typescript/typescript-plain.svg": {
+  "file": "cdn.jsdelivr.net_gh_devicons_devicon_latest_icons_typescript_typescript-plain.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/angular": {
+  "file": "cdn.simpleicons.org_angular.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/arduino": {
+  "file": "cdn.simpleicons.org_arduino.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/dart": {
+  "file": "cdn.simpleicons.org_dart.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/dbeaver": {
+  "file": "cdn.simpleicons.org_dbeaver.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/docker": {
+  "file": "cdn.simpleicons.org_docker.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/flutter": {
+  "file": "cdn.simpleicons.org_flutter.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/github": {
+  "file": "cdn.simpleicons.org_github.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/grafana": {
+  "file": "cdn.simpleicons.org_grafana.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/java": {
+  "status": 404
+ },
+ "https://cdn.simpleicons.org/javascript": {
+  "file": "cdn.simpleicons.org_javascript.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/linkedin": {
+  "status": 404
+ },
+ "https://cdn.simpleicons.org/mongodb": {
+  "file": "cdn.simpleicons.org_mongodb.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/mysql": {
+  "file": "cdn.simpleicons.org_mysql.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/nodejs": {
+  "status": 404
+ },
+ "https://cdn.simpleicons.org/postgresql": {
+  "file": "cdn.simpleicons.org_postgresql.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/postman": {
+  "file": "cdn.simpleicons.org_postman.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/prometheus": {
+  "file": "cdn.simpleicons.org_prometheus.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/python": {
+  "file": "cdn.simpleicons.org_python.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/react": {
+  "file": "cdn.simpleicons.org_react.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/spring": {
+  "file": "cdn.simpleicons.org_spring.svg",
+  "status": 200
+ },
+ "https://cdn.simpleicons.org/typescript": {
+  "file": "cdn.simpleicons.org_typescript.svg",
+  "status": 200
+ }
+}
