@@ -355,6 +355,12 @@ public class GithubService {
     allDays.sort(Comparator.comparing(GithubContributionResponse.ContributionDay::date));
 
     LocalDate today = requestTime.toLocalDate();
+    LocalDate effectiveEnd = requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+    if (today.isAfter(effectiveEnd)) {
+      effectiveEnd = today;
+    }
+    LocalDate calendarEnd = effectiveEnd;
+    allDays.removeIf(d -> LocalDate.parse(d.date()).isAfter(calendarEnd));
     int currentYear = today.getYear();
     DateTimeFormatter rangeFmt = DateTimeFormatter.ofPattern("MMM dd", Locale.US);
 

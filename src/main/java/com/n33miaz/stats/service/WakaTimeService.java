@@ -178,7 +178,8 @@ public class WakaTimeService {
         return fetch(uri -> uri.path("/users/{user}/summaries")
                         .queryParam("start", start.format(fmt))
                         .queryParam("end", end.format(fmt))
-                        .build(username),
+                        .queryParam("timezone", "{zone}")
+                        .build(username, requestTime.getZone().getId()),
                 WakaTimeSummaryResponse.class, body -> isUsableSummary(body, days),
                 CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey, shadowKey);
     }

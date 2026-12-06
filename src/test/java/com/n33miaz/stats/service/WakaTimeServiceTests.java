@@ -121,6 +121,19 @@ class WakaTimeServiceTests {
     }
 
     @Test
+    void summariesRequestSendsEncodedTimezoneMatchingDateRange() {
+        WakaTimeService service = newService();
+        apiResponder = auth -> json(HttpStatus.OK, SUMMARY_JSON);
+        var requestTime = java.time.ZonedDateTime.of(2026, 6, 1, 23, 30, 0, 0, ZoneId.of("America/Sao_Paulo"));
+
+        service.getDailySummaries("someuser", 7, requestTime).block();
+
+        String query = requests.getFirst().url().getRawQuery();
+        assertThat(query).contains("timezone=America%2FSao_Paulo");
+        assertThat(query).contains("start=2026-05-25").contains("end=2026-06-01");
+    }
+
+    @Test
     void requestsCarryKeyInAuthorizationHeaderOnly() {
         WakaTimeService service = newService();
 
