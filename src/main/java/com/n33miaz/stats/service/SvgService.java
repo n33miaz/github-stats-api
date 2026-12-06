@@ -20,6 +20,10 @@ public class SvgService {
     public static final int DEFAULT_STATS_ROW_SPACING = 28;
     /** Default rank ring radius as a fraction of the rows block height. */
     public static final double DEFAULT_STATS_RING_RATIO = 0.3;
+    /** Default height of the stats and streak cards, which always share it. */
+    public static final int DEFAULT_STATS_CARD_HEIGHT = 210;
+    // Lowest height that keeps the bottom badge clear of the streak card's date line.
+    static final int MIN_STATS_CARD_HEIGHT = 205;
 
     private static final int STATS_FIRST_ROW_Y = 40;
     private static final int STATS_ROW_COUNT = 5;
@@ -35,6 +39,9 @@ public class SvgService {
 
     @Value("${cards.stats.ring-ratio:" + DEFAULT_STATS_RING_RATIO + "}")
     private double statsRingRatio = DEFAULT_STATS_RING_RATIO;
+
+    @Value("${cards.stats.height:" + DEFAULT_STATS_CARD_HEIGHT + "}")
+    private int statsCardHeight = DEFAULT_STATS_CARD_HEIGHT;
 
     private final Clock clock;
 
@@ -707,6 +714,10 @@ public class SvgService {
                 wrapWithLink(content, linkUrl));
     }
 
+    private int statsCardHeight() {
+        return Math.max(MIN_STATS_CARD_HEIGHT, statsCardHeight);
+    }
+
     // --- CARD DE ESTATÍSTICAS ---
     public String generateStatsCard(
             com.n33miaz.stats.service.GithubService.StatsData stats,
@@ -721,7 +732,7 @@ public class SvgService {
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
         int width = 450;
-        int height = 220;
+        int height = statsCardHeight();
         int paddingX = 25;
         // Bounded so that rows never overlap each other or reach the coding time badge.
         int badgeY = height - STATS_BADGE_BOTTOM_OFFSET;
@@ -869,7 +880,7 @@ public class SvgService {
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
         int width = 450;
-        int height = 220;
+        int height = statsCardHeight();
         int col1X = 75, col2X = 225, col3X = 375;
         int centerY = 75, radius = 38;
 

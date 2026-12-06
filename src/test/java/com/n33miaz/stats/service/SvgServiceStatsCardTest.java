@@ -86,7 +86,7 @@ class SvgServiceStatsCardTest {
     void cardKeepsTheSharedSize() {
         String svg = card();
 
-        assertTrue(svg.startsWith("<svg width=\"450\" height=\"220\" viewBox=\"0 0 450 220\""), svg);
+        assertTrue(svg.startsWith("<svg width=\"450\" height=\"210\" viewBox=\"0 0 450 210\""), svg);
     }
 
     @Test
@@ -97,9 +97,9 @@ class SvgServiceStatsCardTest {
         String row = svgService.mergeSvgsHorizontal(List.of(
                 new SvgService.SvgMergeItem(card(), null), new SvgService.SvgMergeItem(streak, null)), 5);
 
-        assertTrue(row.startsWith("<svg width=\"905\" height=\"220\""), row);
-        assertTrue(row.contains("<svg x=\"0\" y=\"0\" width=\"450\" height=\"220\""), row);
-        assertTrue(row.contains("<svg x=\"455\" y=\"0\" width=\"450\" height=\"220\""), row);
+        assertTrue(row.startsWith("<svg width=\"905\" height=\"210\""), row);
+        assertTrue(row.contains("<svg x=\"0\" y=\"0\" width=\"450\" height=\"210\""), row);
+        assertTrue(row.contains("<svg x=\"455\" y=\"0\" width=\"450\" height=\"210\""), row);
     }
 
     @Test
@@ -111,7 +111,44 @@ class SvgServiceStatsCardTest {
         assertEquals(5, rows.size());
         assertEquals(450 / 2, Integer.parseInt(badge.group(1)));
         assertTrue(rows.get(4) + ROW_BOTTOM < Integer.parseInt(badge.group(2)), svg);
-        assertTrue(Integer.parseInt(badge.group(2)) + 22 <= 220, svg);
+        assertTrue(Integer.parseInt(badge.group(2)) + 22 <= 210, svg);
+    }
+
+    @Test
+    void shorterCardsKeepTheInnerElementsInPlace() {
+        String stats = card();
+        String streak = streak("2 hrs");
+
+        assertEquals(List.of(40, 68, 96, 124, 152), rowYs(stats));
+        find(stats, "<circle cx=\"375\\.00\" cy=\"94\\.00\" r=\"38\\.40\"");
+        find(streak, "<text x=\"75\" y=\"82\" text-anchor=\"middle\" class=\"big-stat\"");
+        find(streak, "<text x=\"225\" y=\"163\" text-anchor=\"middle\" class=\"stat-dte\"");
+        find(streak, "<line x1=\"150\" y1=\"40\" x2=\"150\" y2=\"165\"");
+        // the time badges stay 35px above the bottom edge, below every other element
+        find(stats, "<g transform=\"translate\\(225, 175\\)\">\\s*<rect x=\"-60\"");
+        find(streak, "<g transform=\"translate\\(225, 175\\)\">\\s*<rect x=\"-50\"");
+    }
+
+    @Test
+    void configuredHeightAppliesToBothCards() {
+        ReflectionTestUtils.setField(svgService, "statsCardHeight", 230);
+
+        assertTrue(card().startsWith("<svg width=\"450\" height=\"230\""), card());
+        assertTrue(streak(null).startsWith("<svg width=\"450\" height=\"230\""), streak(null));
+    }
+
+    @Test
+    void heightBelowTheMinimumKeepsTheBadgeClearOfTheContent() {
+        ReflectionTestUtils.setField(svgService, "statsCardHeight", 100);
+
+        assertTrue(card().startsWith("<svg width=\"450\" height=\"205\""), card());
+        assertTrue(streak(null).startsWith("<svg width=\"450\" height=\"205\""), streak(null));
+        assertEquals(List.of(40, 68, 96, 124, 152), rowYs(card()));
+    }
+
+    private String streak(String timeCoded) {
+        return svgService.generateStreakCard(new StreakStatsDto(10, 3, "Jan 1 - Jan 3", 8, "Feb 1 - Feb 8"),
+                Map.of(), false, timeCoded, java.time.LocalTime.NOON);
     }
 
     @Test
@@ -138,7 +175,7 @@ class SvgServiceStatsCardTest {
 
         String svg = card();
 
-        assertTrue(rowYs(svg).get(4) + ROW_BOTTOM < 220 - 35, svg);
+        assertTrue(rowYs(svg).get(4) + ROW_BOTTOM < 210 - 35, svg);
         // outer edge: radius plus half of the 6px stroke, inside the 100px column
         assertTrue(number(svg, "<circle [^>]*r=\"([0-9.]+)\"") + 3 <= 50, svg);
     }
