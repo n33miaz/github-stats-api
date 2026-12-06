@@ -78,7 +78,9 @@ class StatsControllerTimeZoneTest {
         ReflectionTestUtils.setField(waka, "apiKey", "test-key");
         ReflectionTestUtils.setField(waka, "cacheManager", caches);
         doReturn(Mono.empty()).when(waka).getAllTimeStats("demo-user");
-        doReturn(Mono.just(new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null))))
+        doReturn(Mono.just(new WakaTimeService.Timed<>(
+                new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null)),
+                java.time.Instant.now(CLOCK))))
                 .when(waka).getWeeklyStats("demo-user");
 
         StatsController controller = new StatsController();

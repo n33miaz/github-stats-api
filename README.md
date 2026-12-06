@@ -70,6 +70,20 @@ Use `tz` with an IANA time zone ID, for example `/api/graph?username=example-use
 `/api/streak`, `/api/layout/stats`, and `/api/graph` use it for local dates. Missing or invalid values fall back to `app.timezone`, which defaults to `America/Sao_Paulo`.
 `/api/stats` and `/api/langs` also accept `tz`. It does not change their output: lifetime and weekly totals use the reporting ranges of the upstream APIs.
 
+### WakaTime OAuth (optional)
+
+When these environment variables are set, WakaTime data is read with a personal OAuth token (scopes `read_stats` and `read_summaries`). The refresh token is exchanged for an access token, kept in memory and renewed before it expires. Without them, or when OAuth fails, the API key request is used as before.
+
+| Variable | Purpose |
+| --- | --- |
+| `WAKATIME_OAUTH_CLIENT_ID` | OAuth app client id |
+| `WAKATIME_OAUTH_CLIENT_SECRET` | OAuth app client secret |
+| `WAKATIME_OAUTH_REFRESH_TOKEN` | Refresh token from the authorization step |
+| `WAKATIME_OAUTH_REDIRECT_URI` | Redirect URI of the authorization step; WakaTime requires it to match |
+| `WAKATIME_STALE_AFTER` | Age after which WakaTime cards show a "data from &lt;date&gt;" note (default `24h`) |
+
+WakaTime may rotate the refresh token. The newest one is kept only in memory, so update `WAKATIME_OAUTH_REFRESH_TOKEN` if OAuth stops working after a restart.
+
 ## 🚧 Desafios e Soluções
 
 Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:
