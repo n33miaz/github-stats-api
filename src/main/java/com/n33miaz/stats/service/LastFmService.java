@@ -73,9 +73,17 @@ public class LastFmService {
     private static final String FALLBACK_BASE64 = "data:image/svg+xml;base64," +
             java.util.Base64.getEncoder().encodeToString(FALLBACK_IMAGE_SVG.getBytes());
 
+    static final String DEFAULT_BASE_URL = "http://ws.audioscrobbler.com/2.0/";
+
     public LastFmService(WebClient.Builder webClientBuilder) {
+        this(webClientBuilder, DEFAULT_BASE_URL);
+    }
+
+    @Autowired
+    public LastFmService(WebClient.Builder webClientBuilder,
+            @Value("${lastfm.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl) {
         this.webClient = webClientBuilder.clone()
-                .baseUrl("http://ws.audioscrobbler.com/2.0/")
+                .baseUrl(baseUrl)
                 .build();
     }
 

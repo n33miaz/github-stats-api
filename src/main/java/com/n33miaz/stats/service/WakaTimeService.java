@@ -32,10 +32,18 @@ public class WakaTimeService {
     private final WebClient webClient;
     private final Clock clock;
 
+    static final String DEFAULT_BASE_URL = "https://wakatime.com/api/v1";
+
     public WakaTimeService(WebClient.Builder webClientBuilder, Clock clock) {
+        this(webClientBuilder, DEFAULT_BASE_URL, clock);
+    }
+
+    @Autowired
+    public WakaTimeService(WebClient.Builder webClientBuilder,
+            @Value("${wakatime.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl, Clock clock) {
         this.clock = clock;
         this.webClient = webClientBuilder.clone()
-                .baseUrl("https://wakatime.com/api/v1")
+                .baseUrl(baseUrl)
                 .build();
     }
 

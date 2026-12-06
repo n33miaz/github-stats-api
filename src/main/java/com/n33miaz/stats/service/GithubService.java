@@ -34,12 +34,20 @@ public class GithubService {
   private final WebClient restWebClient;
   private final Clock clock;
 
+  static final String DEFAULT_REST_URL = "https://api.github.com";
+
+  public GithubService(WebClient.Builder webClientBuilder, String token, Clock clock) {
+    this(webClientBuilder, token, DEFAULT_REST_URL, clock);
+  }
+
+  @Autowired
   public GithubService(WebClient.Builder webClientBuilder,
       @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
+      @org.springframework.beans.factory.annotation.Value("${github.rest-url:" + DEFAULT_REST_URL + "}") String restUrl,
       Clock clock) {
     this.clock = clock;
     this.restWebClient = webClientBuilder.clone()
-        .baseUrl("https://api.github.com")
+        .baseUrl(restUrl)
         .defaultHeader("Authorization", "Bearer " + token)
         .defaultHeader("Accept", "application/vnd.github.cloak-preview")
         .build();

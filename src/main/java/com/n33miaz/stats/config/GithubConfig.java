@@ -20,6 +20,9 @@ public class GithubConfig {
     @Value("${github.token}")
     private String githubToken;
 
+    @Value("${github.graphql-url:https://api.github.com/graphql}")
+    private String graphqlUrl;
+
     @Bean
     public WebClient githubWebClient() {
         ConnectionProvider provider = ConnectionProvider.builder("custom")
@@ -37,7 +40,7 @@ public class GithubConfig {
                         .addHandlerLast(new WriteTimeoutHandler(10, TimeUnit.SECONDS)));
 
         return WebClient.builder()
-                .baseUrl("https://api.github.com/graphql")
+                .baseUrl(graphqlUrl)
                 .defaultHeader("Authorization", "Bearer " + githubToken)
                 .defaultHeader("Content-Type", "application/json")
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
