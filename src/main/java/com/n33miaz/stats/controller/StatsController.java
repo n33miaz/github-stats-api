@@ -213,7 +213,7 @@ public class StatsController {
         var preset = showcase.get();
         AtomicBoolean degraded = new AtomicBoolean();
 
-        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), colors, degraded);
+        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), preset.icon(), colors, degraded);
         Mono<List<SvgService.SvgMergeItem>> pins = Flux.fromIterable(preset.pins())
                 .concatMap(repo -> showcasePin(repo, colors, hide_border, degraded))
                 .collectList();
@@ -227,35 +227,60 @@ public class StatsController {
         });
     }
 
-    private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, Map<String, String> colors,
-            AtomicBoolean degraded) {
+    private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, String icon,
+            Map<String, String> colors, AtomicBoolean degraded) {
         if (repo == null) {
-            return Mono.just(new SvgService.SvgMergeItem(
-                    svgService.generateProjectBanner(DEFAULT_BANNER_TITLE, DEFAULT_BANNER_SUBTITLE,
-                            DEFAULT_BANNER_TAG, colors, DEFAULT_BANNER_LINK),
-                    DEFAULT_BANNER_LINK));
+            return bannerIcon(icon, SvgService.BANNER_ICON_BOOK)
+                    .map(resolved -> new SvgService.SvgMergeItem(
+                            svgService.generateProjectBanner(DEFAULT_BANNER_TITLE, DEFAULT_BANNER_SUBTITLE,
+                                    DEFAULT_BANNER_TAG, colors, DEFAULT_BANNER_LINK, resolved),
+                            DEFAULT_BANNER_LINK));
         }
         String url = "https://github.com/" + repo.owner() + "/" + repo.name();
         return githubService.fetchRepository(repo.owner(), repo.name())
-                .map(r -> new SvgService.SvgMergeItem(
-                        svgService.generateProjectBanner(
-                                r.name(),
-                                r.description() == null || r.description().isBlank() ? DEFAULT_BANNER_SUBTITLE
-                                        : r.description(),
-                                r.primaryLanguage() == null ? DEFAULT_BANNER_TAG : r.primaryLanguage().name(),
-                                colors, url),
-                        url))
-                .switchIfEmpty(Mono.fromSupplier(() -> plainBanner(repo, url, colors, degraded)))
-                .onErrorResume(e -> Mono.fromSupplier(() -> plainBanner(repo, url, colors, degraded)));
+                .flatMap(r -> bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM)
+                        .map(resolved -> new SvgService.SvgMergeItem(
+                                svgService.generateProjectBanner(
+                                        r.name(),
+                                        r.description() == null || r.description().isBlank() ? DEFAULT_BANNER_SUBTITLE
+                                                : r.description(),
+                                        r.primaryLanguage() == null ? DEFAULT_BANNER_TAG
+                                                : r.primaryLanguage().name(),
+                                        colors, url, resolved),
+                                url)))
+                .switchIfEmpty(Mono.defer(() -> plainBanner(repo, icon, url, colors, degraded)))
+                .onErrorResume(e -> plainBanner(repo, icon, url, colors, degraded));
     }
 
-    private SvgService.SvgMergeItem plainBanner(ShowcaseCatalog.RepoRef repo, String url, Map<String, String> colors,
-            AtomicBoolean degraded) {
+    private Mono<SvgService.SvgMergeItem> plainBanner(ShowcaseCatalog.RepoRef repo, String icon, String url,
+            Map<String, String> colors, AtomicBoolean degraded) {
         degraded.set(true);
-        return new SvgService.SvgMergeItem(
-                svgService.generateProjectBanner(repo.name(), DEFAULT_BANNER_SUBTITLE, DEFAULT_BANNER_TAG, colors,
-                        url),
-                url);
+        return bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM)
+                .map(resolved -> new SvgService.SvgMergeItem(
+                        svgService.generateProjectBanner(repo.name(), DEFAULT_BANNER_SUBTITLE, DEFAULT_BANNER_TAG,
+                                colors, url, resolved),
+                        url));
+    }
+
+    /**
+     * Resolves a requested banner icon: none, book and monogram pass through, any other value is a
+     * badge icon name (same pipeline and fallbacks as the badges). An unknown icon draws none.
+     */
+    private Mono<String> bannerIcon(String requested, String defaultIcon) {
+        if (requested == null || requested.isBlank()) {
+            return Mono.just(defaultIcon);
+        }
+        String name = requested.trim();
+        for (String keyword : List.of(SvgService.BANNER_ICON_NONE, SvgService.BANNER_ICON_BOOK,
+                SvgService.BANNER_ICON_MONOGRAM)) {
+            if (keyword.equalsIgnoreCase(name)) {
+                return Mono.just(keyword);
+            }
+        }
+        return Mono.defer(() -> badgeService.getIconBase64(name))
+                .map(base64 -> BadgeService.isFallbackIcon(base64) ? SvgService.BANNER_ICON_NONE : base64)
+                .defaultIfEmpty(SvgService.BANNER_ICON_NONE)
+                .onErrorReturn(SvgService.BANNER_ICON_NONE);
     }
 
     private Mono<SvgService.SvgMergeItem> showcasePin(ShowcaseCatalog.RepoRef repo, Map<String, String> colors,
@@ -278,20 +303,22 @@ public class StatsController {
     @Operation(summary = "Banner do Projeto", description = "Gera um banner largo com título, subtítulo e tag.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/banner")
-    public ResponseEntity<String> getProjectBanner(
+    public Mono<ResponseEntity<String>> getProjectBanner(
             @Parameter(description = "Título principal") @RequestParam(defaultValue = DEFAULT_BANNER_TITLE) String title,
             @Parameter(description = "Subtítulo") @RequestParam(defaultValue = DEFAULT_BANNER_SUBTITLE) String subtitle,
             @Parameter(description = "Tag pequena (ex: TCC)") @RequestParam(defaultValue = DEFAULT_BANNER_TAG) String tag,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(description = "Icon: none, book (default), monogram or a badge icon name; an unknown name draws none") @RequestParam(required = false) String icon) {
 
         Map<String, String> colors = requestColors(theme, title_color, null, text_color, null, null);
 
         String linkUrl = DEFAULT_BANNER_LINK;
 
-        String svg = svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl);
-        return createSvgResponse(svg, CardCacheProperties.OTHERS);
+        return bannerIcon(icon, SvgService.BANNER_ICON_BOOK).map(resolved -> createSvgResponse(
+                svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl, resolved),
+                CardCacheProperties.OTHERS));
     }
 
     @Operation(summary = "Typing text", description = "Animated SVG (SMIL, no script) that types and deletes each line in turn. "
