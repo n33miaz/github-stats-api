@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 @Service
 public class GithubService {
@@ -50,10 +51,15 @@ public class GithubService {
   // =========================================================
   private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
                                   Class<T> type, Mono<T> fetcher) {
+    return readThrough(freshName, shadowName, key, type, fetcher, value -> true);
+  }
+
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
+                                  Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
     Cache fresh = cacheManager.getCache(freshName);
     if (fresh != null) {
       T cached = fresh.get(key, type);
-      if (cached != null) return Mono.just(cached);
+      if (cached != null && usable.test(cached)) return Mono.just(cached);
     }
     return fetcher
         .timeout(Duration.ofSeconds(8))
@@ -63,7 +69,7 @@ public class GithubService {
           Cache shadow = cacheManager.getCache(shadowName);
           if (shadow != null) {
             T stale = shadow.get(key, type);
-            if (stale != null) {
+            if (stale != null && usable.test(stale)) {
               System.out.println("    ↳ servindo dado stale de " + shadowName);
               return Mono.just(stale);
             }
@@ -129,7 +135,12 @@ public class GithubService {
         CacheConfig.GITHUB_CONTRIB_FALLBACK,
         username,
         GithubContributionResponse.class,
-        fetchContributionsFromApi(username));
+        fetchContributionsFromApi(username),
+        GithubService::hasContributionCalendar);
+  }
+
+  private static boolean hasContributionCalendar(GithubContributionResponse response) {
+    return response.calendarWeeks() != null;
   }
 
   private Mono<GithubContributionResponse> fetchContributionsFromApi(String username) {
@@ -151,6 +162,8 @@ public class GithubService {
         .bodyValue(Map.of("query", query, "variables", Map.of("username", username)))
         .retrieve()
         .bodyToMono(GithubContributionResponse.class)
+        .filter(GithubService::hasContributionCalendar)
+        .switchIfEmpty(Mono.error(() -> new IllegalStateException("GitHub contribution calendar unavailable")))
         .doOnNext(response -> storeBoth(
             CacheConfig.GITHUB_CONTRIB,
             CacheConfig.GITHUB_CONTRIB_FALLBACK,
