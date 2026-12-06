@@ -45,6 +45,7 @@ class WakaTimeServiceTests {
     private static final String BASIC = "Basic " + Base64.getEncoder()
             .encodeToString(FAKE_KEY.getBytes(StandardCharsets.UTF_8));
     private static final String ALL_TIME_JSON = "{\"data\":{\"text\":\"12 hrs 34 mins\",\"total_seconds\":45240}}";
+    private static final String SUMMARY_JSON = summary("{\"total_seconds\":1800,\"text\":\"30 mins\"}");
 
     private final List<ClientRequest> requests = new CopyOnWriteArrayList<>();
     private final List<String> tokenBodies = new CopyOnWriteArrayList<>();
@@ -100,6 +101,10 @@ class WakaTimeServiceTests {
     private static ClientResponse token(String access, String refresh, long expiresIn) {
         return json(HttpStatus.OK, "{\"access_token\":\"" + access + "\",\"refresh_token\":\"" + refresh
                 + "\",\"expires_in\":" + expiresIn + ",\"token_type\":\"bearer\"}");
+    }
+
+    private static String summary(String grandTotal) {
+        return "{\"data\":[{\"grand_total\":" + grandTotal + ",\"range\":{\"date\":\"2026-06-01\"}}]}";
     }
 
     private static String bodyOf(ClientRequest request) {
@@ -253,6 +258,91 @@ class WakaTimeServiceTests {
         assertThat(result).isNotNull();
         assertThat(result.data().data().text()).isEqualTo("12 hrs 34 mins");
         assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+    }
+
+    @Test
+    void weeklyStatsTriesBasicWhenOAuthOmitsLanguages() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        apiResponder = auth -> json(HttpStatus.OK, BASIC.equals(auth)
+                ? "{\"data\":{\"languages\":[{\"name\":\"Java\"}]}}" : "{\"data\":{\"editors\":[]}}");
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        var result = service.getWeeklyStats("someuser").block();
+
+        assertThat(result.data().data().languages()).singleElement().satisfies(
+                language -> assertThat(language.name()).isEqualTo("Java"));
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+
+        requests.clear();
+        apiResponder = auth -> json(HttpStatus.OK, "{\"data\":{\"languages\":[]}}");
+        assertThat(service.getWeeklyStats("another-user").block().data().data().languages()).isEmpty();
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1");
+    }
+
+    @Test
+    void emptySummariesTryBasicAndPreserveShadowCache() {
+        var caches = new ConcurrentMapCacheManager();
+        var fresh = caches.getCache(CacheConfig.WAKATIME_SUMMARY);
+        var shadow = caches.getCache(CacheConfig.WAKATIME_SUMMARY_FALLBACK);
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+        ReflectionTestUtils.setField(service, "cacheManager", caches);
+        apiResponder = auth -> json(HttpStatus.OK, SUMMARY_JSON);
+        var previous = service.getDailySummaries("someuser", 7).block();
+        fresh.evict("someuser_7");
+        requests.clear();
+        apiResponder = auth -> json(HttpStatus.OK, "{\"data\":[]}");
+
+        assertThat(service.getDailySummaries("someuser", 7).block()).isSameAs(previous);
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+        assertThat(fresh.get("someuser_7")).isNull();
+        assertThat(shadow.get("someuser_7").get()).isSameAs(previous);
+    }
+
+    @Test
+    void graphSummariesTryBasicWhenOAuthOmitsSecondsAndAcceptExplicitZero() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        apiResponder = auth -> json(HttpStatus.OK, summary(BASIC.equals(auth)
+                ? "{\"total_seconds\":0}" : "{\"text\":\"30 mins\"}"));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        var result = service.getDailySummaries("someuser", 7).block();
+
+        assertThat(result.data().data().getFirst().grandTotal().totalSeconds()).isEqualTo(0.0);
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+    }
+
+    @Test
+    void streakSummariesTryBasicWhenOAuthOmitsDisplayText() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        apiResponder = auth -> json(HttpStatus.OK, summary(BASIC.equals(auth)
+                ? "{\"text\":\"0 secs\"}" : "{\"total_seconds\":1800}"));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        var result = service.getDailySummaries("someuser", 0).block();
+
+        assertThat(result.data().data().getLast().grandTotal().text()).isEqualTo("0 secs");
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+    }
+
+    @Test
+    void failedRenewalReusesValidTokenUntilItExpires() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        tokenResponses.add(json(HttpStatus.INTERNAL_SERVER_ERROR, "{}"));
+        apiResponder = auth -> json(HttpStatus.OK, ALL_TIME_JSON);
+        var properties = configuredOAuth();
+        properties.setRenewBefore(Duration.ofMinutes(1));
+        WakaTimeService service = newServiceWithOAuth(properties);
+        service.getAllTimeStats("first-user").block();
+        clock.advance(Duration.ofSeconds(3570));
+
+        service.getAllTimeStats("renewal-user").block();
+        service.getAllTimeStats("cooldown-user").block();
+        clock.advance(Duration.ofSeconds(30));
+        service.getAllTimeStats("after-expiry").block();
+
+        assertThat(tokenBodies).hasSize(2);
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", "Bearer access-1", "Bearer access-1", BASIC);
     }
 
     @Test

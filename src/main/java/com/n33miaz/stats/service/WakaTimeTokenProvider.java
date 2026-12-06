@@ -26,7 +26,7 @@ import java.time.OffsetDateTime;
  * Exchanges the configured refresh token for an access token and keeps both in
  * memory. The access token is reused until shortly before it expires; the
  * newest refresh token returned by WakaTime replaces the configured one. Any
- * failure yields an empty result so callers can fall back to the API key.
+ * failed renewal reuses a still-valid access token when available.
  * Exchanges are spaced by a minimum interval and run independently of the
  * caller, so a caller timeout never discards a rotated refresh token.
  */
@@ -72,9 +72,9 @@ public class WakaTimeTokenProvider {
         if (current != null && now.isBefore(current.expiresAt().minus(properties.getRenewBefore()))) {
             return Mono.just(current.value());
         }
-        if (inFlight != null) return inFlight;
+        if (inFlight != null) return inFlight.switchIfEmpty(Mono.defer(this::validCurrentToken));
         if (now.isBefore(retryAfter) || now.isBefore(lastExchange.plus(minExchangeInterval()))) {
-            return current != null && now.isBefore(current.expiresAt()) ? Mono.just(current.value()) : Mono.empty();
+            return Mono.defer(this::validCurrentToken);
         }
         lastExchange = now;
         Mono<String> exchange = exchange()
@@ -86,7 +86,12 @@ public class WakaTimeTokenProvider {
                 .cache();
         inFlight = exchange;
         exchange.subscribe();
-        return exchange;
+        return exchange.switchIfEmpty(Mono.defer(this::validCurrentToken));
+    }
+
+    private synchronized Mono<String> validCurrentToken() {
+        return current != null && clock.instant().isBefore(current.expiresAt())
+                ? Mono.just(current.value()) : Mono.empty();
     }
 
     /**
@@ -164,7 +169,7 @@ public class WakaTimeTokenProvider {
 
     private synchronized void markFailure(Throwable e) {
         retryAfter = clock.instant().plus(properties.getRetryAfterFailure());
-        log.warn("WakaTime OAuth token refresh failed ({}); using the API key path", describe(e));
+        log.warn("WakaTime OAuth token refresh failed ({})", describe(e));
     }
 
     static String describe(Throwable e) {

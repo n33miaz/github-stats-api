@@ -221,7 +221,7 @@ public class SvgService {
         int width = Integer.parseInt(m.group(1));
         int height = Integer.parseInt(m.group(2));
         String color = colors != null ? colors.getOrDefault("text_color", "8b949e") : "8b949e";
-        String text = String.format(
+        String text = String.format(java.util.Locale.US,
                 "<text class=\"data-age\" x=\"%d\" y=\"%d\" text-anchor=\"end\" font-family=\"'Segoe UI', Ubuntu, Sans-Serif\" font-size=\"9\" fill=\"#%s\" fill-opacity=\"0.55\">%s</text>",
                 width - 10, height - 6, color, escapeHtml(note));
         return svg.substring(0, end) + text + svg.substring(end);

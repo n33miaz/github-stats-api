@@ -30,6 +30,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 @Service
 public class WakaTimeService {
@@ -78,7 +79,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_SUMMARY,
                 CacheConfig.WAKATIME_SUMMARY_FALLBACK,
                 cacheKey,
-                fetchDailySummariesFromApi(username, days, cacheKey));
+                body -> isUsableSummary(body, days), fetchDailySummariesFromApi(username, days, cacheKey));
     }
 
     public Mono<Timed<WakaTimeAllTimeResponse>> getAllTimeStats(String username) {
@@ -86,7 +87,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_ALL_TIME,
                 CacheConfig.WAKATIME_ALL_TIME_FALLBACK,
                 username,
-                fetchAllTimeStatsFromApi(username));
+                WakaTimeService::isUsableStats, fetchAllTimeStatsFromApi(username));
     }
 
     public Mono<Timed<WakaTimeStatsResponse>> getWeeklyStats(String username) {
@@ -94,7 +95,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_STATS,
                 CacheConfig.WAKATIME_STATS_FALLBACK,
                 username,
-                fetchWeeklyStatsFromApi(username));
+                WakaTimeService::isUsableStats, fetchWeeklyStatsFromApi(username));
     }
 
     /** "data from &lt;date&gt;" when the payload is older than the threshold, null when fresh. */
@@ -115,8 +116,8 @@ public class WakaTimeService {
      * 3. Em erro: cai no shadow cache (mesmo que stale).
      */
     private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key,
-                                           Mono<Timed<T>> fetcher) {
-        Timed<T> cached = lookup(freshName, key);
+                                           Predicate<Object> usable, Mono<Timed<T>> fetcher) {
+        Timed<T> cached = lookup(freshName, key, usable);
         if (cached != null) return Mono.just(cached);
 
         return fetcher
@@ -126,7 +127,7 @@ public class WakaTimeService {
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
-                    Timed<T> stale = lookup(shadowName, key);
+                    Timed<T> stale = lookup(shadowName, key, usable);
                     if (stale != null) {
                         System.out.println("    ↳ servindo dado stale de " + shadowName);
                         return Mono.just(stale);
@@ -136,10 +137,10 @@ public class WakaTimeService {
     }
 
     @SuppressWarnings("unchecked")
-    private <T> Timed<T> lookup(String cacheName, String key) {
+    private <T> Timed<T> lookup(String cacheName, String key, Predicate<Object> usable) {
         Cache cache = cacheManager.getCache(cacheName);
         Cache.ValueWrapper wrapper = cache != null ? cache.get(key) : null;
-        return wrapper != null && wrapper.get() instanceof Timed<?> timed && isUsable(timed.data())
+        return wrapper != null && wrapper.get() instanceof Timed<?> timed && usable.test(timed.data())
                 ? (Timed<T>) timed : null;
     }
 
@@ -156,35 +157,35 @@ public class WakaTimeService {
                         .queryParam("start", start.format(fmt))
                         .queryParam("end", end.format(fmt))
                         .build(username),
-                WakaTimeSummaryResponse.class,
+                WakaTimeSummaryResponse.class, body -> isUsableSummary(body, days),
                 CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey);
     }
 
     private Mono<Timed<WakaTimeAllTimeResponse>> fetchAllTimeStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/all_time_since_today").build(username),
-                WakaTimeAllTimeResponse.class,
+                WakaTimeAllTimeResponse.class, WakaTimeService::isUsableStats,
                 CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username);
     }
 
     private Mono<Timed<WakaTimeStatsResponse>> fetchWeeklyStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/stats/last_7_days").build(username),
-                WakaTimeStatsResponse.class,
+                WakaTimeStatsResponse.class, WakaTimeService::isUsableStats,
                 CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username);
     }
 
     /** OAuth first when configured; the API key request otherwise or on any OAuth failure. */
-    private <T> Mono<Timed<T>> fetch(Function<UriBuilder, URI> uri, Class<T> type,
+    private <T> Mono<Timed<T>> fetch(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable,
                                      String freshName, String shadowName, String key) {
-        return viaOAuth(uri, type)
-                .switchIfEmpty(Mono.defer(() -> request(uri, authorizationHeader(), type).timeout(basicTimeout)))
+        return viaOAuth(uri, type, usable)
+                .switchIfEmpty(Mono.defer(() -> request(uri, authorizationHeader(), type, usable).timeout(basicTimeout)))
                 .map(body -> new Timed<>(body, clock.instant()))
                 .doOnNext(timed -> storeBoth(freshName, shadowName, key, timed));
     }
 
-    private <T> Mono<T> viaOAuth(Function<UriBuilder, URI> uri, Class<T> type) {
+    private <T> Mono<T> viaOAuth(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable) {
         if (tokenProvider == null || !tokenProvider.isConfigured()) return Mono.empty();
         return Mono.defer(tokenProvider::accessToken)
-                .flatMap(token -> request(uri, "Bearer " + token, type)
+                .flatMap(token -> request(uri, "Bearer " + token, type, usable)
                         .doOnError(WebClientResponseException.Unauthorized.class,
                                 e -> tokenProvider.invalidate(token)))
                 .timeout(tokenProvider.attemptTimeout())
@@ -195,7 +196,8 @@ public class WakaTimeService {
                 });
     }
 
-    private <T> Mono<T> request(Function<UriBuilder, URI> uri, String authorization, Class<T> type) {
+    private <T> Mono<T> request(Function<UriBuilder, URI> uri, String authorization, Class<T> type,
+                                Predicate<Object> usable) {
         return webClient.get()
                 .uri(uri)
                 .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorization))
@@ -204,23 +206,28 @@ public class WakaTimeService {
                 .filter(response -> response.getStatusCode().is2xxSuccessful()
                         && response.getStatusCode() != HttpStatus.ACCEPTED)
                 .mapNotNull(HttpEntity::getBody)
-                .filter(WakaTimeService::isUsable);
+                .filter(usable);
     }
 
-    private static boolean isUsable(Object body) {
+    private static boolean isUsableStats(Object body) {
         return switch (body) {
             case WakaTimeAllTimeResponse response -> response.data() != null
                     && StringUtils.hasText(response.data().text())
                     && !Boolean.FALSE.equals(response.data().upToDate())
                     && (response.data().percentCalculated() == null || response.data().percentCalculated() >= 100);
-            case WakaTimeStatsResponse response -> response.data() != null
-                    && (response.data().languages() != null || response.data().editors() != null
-                    || StringUtils.hasText(response.data().humanReadableTotal()));
-            case WakaTimeSummaryResponse response -> response.data() != null
-                    && response.data().stream().allMatch(day -> day != null && day.grandTotal() != null
-                    && day.range() != null && StringUtils.hasText(day.range().date()));
+            case WakaTimeStatsResponse response -> response.data() != null && response.data().languages() != null;
             case null, default -> false;
         };
+    }
+
+    private static boolean isUsableSummary(Object body, int days) {
+        if (!(body instanceof WakaTimeSummaryResponse response)
+                || response.data() == null || response.data().isEmpty()) return false;
+
+        return response.data().stream().allMatch(day -> day != null && day.grandTotal() != null
+                && day.range() != null && StringUtils.hasText(day.range().date())
+                && (days == 0 || day.grandTotal().totalSeconds() != null))
+                && (days != 0 || StringUtils.hasText(response.data().getLast().grandTotal().text()));
     }
 
     private String authorizationHeader() {

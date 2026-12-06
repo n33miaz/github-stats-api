@@ -14,12 +14,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,13 +41,15 @@ class StatsControllerDataAgeTest {
     private static final WakaTimeStatsResponse WEEKLY = new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(
             List.of(new WakaTimeStatsResponse.Item("Java", 100, "3 hrs")), List.of(), "3 hrs"));
 
+    private final Clock wakaClock = mock(Clock.class);
     private final WakaTimeService wakaTimeService = new WakaTimeService(
-            org.springframework.web.reactive.function.client.WebClient.builder(), CLOCK);
+            org.springframework.web.reactive.function.client.WebClient.builder(), wakaClock);
     private WakaTimeService wakaMock;
     private StatsController controller;
 
     @BeforeEach
     void setUp() {
+        when(wakaClock.instant()).thenReturn(NOW);
         GithubService githubService = mock(GithubService.class);
         when(githubService.fetchUserStats(anyString())).thenReturn(Mono.just(STATS));
         when(githubService.fetchStreakStats(anyString()))
@@ -103,11 +107,30 @@ class StatsControllerDataAgeTest {
     }
 
     @Test
+    void statsShowsNoticeWhenDataBecomesStaleWhileWaitingForGitHub() throws Exception {
+        GithubService githubService = mock(GithubService.class);
+        Sinks.One<GithubService.StatsData> pendingStats = Sinks.one();
+        when(githubService.fetchUserStats("someuser")).thenReturn(pendingStats.asMono());
+        ReflectionTestUtils.setField(controller, "githubService", githubService);
+        when(wakaMock.getAllTimeStats("someuser")).thenReturn(Mono.just(
+                new Timed<>(ALL_TIME, NOW.minus(Duration.ofDays(1)).plusSeconds(1))));
+
+        var pendingResponse = controller.getGithubStats(
+                "someuser", null, null, null, null, null, null, false, null).toFuture();
+        when(wakaClock.instant()).thenReturn(NOW.plusSeconds(2));
+        assertThat(pendingStats.tryEmitValue(STATS)).isEqualTo(Sinks.EmitResult.OK);
+
+        var response = pendingResponse.get(2, TimeUnit.SECONDS);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).contains(COMMITS_VALUE, "12 hrs 34 mins", "data from 2026-05-31");
+    }
+
+    @Test
     void combinedCacheExpiresAtTheEarliestNotice() {
         when(wakaMock.getAllTimeStats(anyString()))
                 .thenReturn(Mono.just(new Timed<>(ALL_TIME, NOW.minus(Duration.ofDays(1)).plusSeconds(40))));
         var summary = new WakaTimeSummaryResponse.Summary(
-                new WakaTimeSummaryResponse.GrandTotal(10800, "3 hrs"), new WakaTimeSummaryResponse.Range("2026-06-01"));
+                new WakaTimeSummaryResponse.GrandTotal(10800.0, "3 hrs"), new WakaTimeSummaryResponse.Range("2026-06-01"));
         when(wakaMock.getDailySummaries("someuser", 0)).thenReturn(Mono.just(new Timed<>(
                 new WakaTimeSummaryResponse(List.of(summary)), NOW.minus(Duration.ofDays(1)).plusSeconds(15))));
 
