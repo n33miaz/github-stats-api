@@ -57,6 +57,9 @@ public class WakaTimeService {
     @Autowired
     private CacheManager cacheManager;
 
+    @Autowired
+    private SourceHealthTracker sourceHealth = SourceHealthTracker.detached();
+
     @Autowired(required = false)
     private WakaTimeTokenProvider tokenProvider;
 
@@ -85,6 +88,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_SUMMARY,
                 CacheConfig.WAKATIME_SUMMARY_FALLBACK,
                 cacheKey, shadowKey,
+                isTrackedSummary(username, days),
                 body -> isUsableSummary(body, days),
                 fetchDailySummariesFromApi(username, days, requestTime, cacheKey, shadowKey));
     }
@@ -103,6 +107,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_ALL_TIME,
                 CacheConfig.WAKATIME_ALL_TIME_FALLBACK,
                 username,
+                sourceHealth.isOwner(username),
                 WakaTimeService::isUsableStats, fetchAllTimeStatsFromApi(username));
     }
 
@@ -111,6 +116,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_STATS,
                 CacheConfig.WAKATIME_STATS_FALLBACK,
                 username,
+                sourceHealth.isOwner(username),
                 WakaTimeService::isUsableStats, fetchWeeklyStatsFromApi(username));
     }
 
@@ -131,13 +137,13 @@ public class WakaTimeService {
      * 2. Tenta fetch real (com timeout curto).
      * 3. Em erro: cai no shadow cache (mesmo que stale).
      */
-    private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key,
+    private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key, boolean tracked,
                                            Predicate<Object> usable, Mono<Timed<T>> fetcher) {
-        return readThrough(freshName, shadowName, key, key, usable, fetcher);
+        return readThrough(freshName, shadowName, key, key, tracked, usable, fetcher);
     }
 
     private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key, String shadowKey,
-                                           Predicate<Object> usable, Mono<Timed<T>> fetcher) {
+                                           boolean tracked, Predicate<Object> usable, Mono<Timed<T>> fetcher) {
         Timed<T> cached = lookup(freshName, key, usable);
         if (cached != null) return Mono.just(cached);
 
@@ -145,6 +151,7 @@ public class WakaTimeService {
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
                             + err.getMessage() + " — tentando shadow cache");
+                    if (tracked) sourceHealth.failure(freshName, shadowKey);
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -181,33 +188,32 @@ public class WakaTimeService {
                         .queryParam("timezone", "{zone}")
                         .build(username, requestTime.getZone().getId()),
                 WakaTimeSummaryResponse.class, body -> isUsableSummary(body, days),
-                CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey, shadowKey);
+                CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey, shadowKey,
+                isTrackedSummary(username, days));
     }
 
     private Mono<Timed<WakaTimeAllTimeResponse>> fetchAllTimeStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/all_time_since_today").build(username),
                 WakaTimeAllTimeResponse.class, WakaTimeService::isUsableStats,
-                CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username);
+                CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username, username,
+                sourceHealth.isOwner(username));
     }
 
     private Mono<Timed<WakaTimeStatsResponse>> fetchWeeklyStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/stats/last_7_days").build(username),
                 WakaTimeStatsResponse.class, WakaTimeService::isUsableStats,
-                CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username);
+                CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username, username,
+                sourceHealth.isOwner(username));
     }
 
     /** OAuth first when configured; the API key request otherwise or on any OAuth failure. */
     private <T> Mono<Timed<T>> fetch(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable,
-                                     String freshName, String shadowName, String key) {
-        return fetch(uri, type, usable, freshName, shadowName, key, key);
-    }
-
-    private <T> Mono<Timed<T>> fetch(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable,
-                                     String freshName, String shadowName, String key, String shadowKey) {
+                                     String freshName, String shadowName, String key, String shadowKey,
+                                     boolean tracked) {
         return viaOAuth(uri, type, usable)
                 .switchIfEmpty(Mono.defer(() -> request(uri, authorizationHeader(), type, usable).timeout(basicTimeout)))
                 .map(body -> new Timed<>(body, clock.instant()))
-                .doOnNext(timed -> storeBoth(freshName, shadowName, key, shadowKey, timed));
+                .doOnNext(timed -> storeBoth(freshName, shadowName, key, shadowKey, timed, tracked));
     }
 
     private <T> Mono<T> viaOAuth(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable) {
@@ -262,15 +268,18 @@ public class WakaTimeService {
         return "Basic " + Base64.getEncoder().encodeToString(apiKey.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void storeBoth(String freshName, String shadowName, String key, Object value) {
-        storeBoth(freshName, shadowName, key, key, value);
+    /** Only the windows warmed up by maintenance; the others are chosen by the visitor. */
+    private boolean isTrackedSummary(String username, int days) {
+        return (days == 0 || days == 7) && sourceHealth.isOwner(username);
     }
 
-    private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value) {
+    private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value,
+                           boolean tracked) {
         Cache fresh = cacheManager.getCache(freshName);
         Cache shadow = cacheManager.getCache(shadowName);
         if (fresh != null) fresh.put(key, value);
         if (shadow != null) shadow.put(shadowKey, value);
+        if (tracked) sourceHealth.success(freshName, shadowKey);
     }
 
     // =========================================================
@@ -282,6 +291,12 @@ public class WakaTimeService {
                     return fetchDailySummariesFromApi(username, days, now,
                             dailySummaryKey(username, days, now), dailySummaryFallbackKey(username, days, now));
                 })
+                .doOnError(e -> {
+                    if (isTrackedSummary(username, days)) {
+                        sourceHealth.failure(CacheConfig.WAKATIME_SUMMARY,
+                                dailySummaryFallbackKey(username, days, ZonedDateTime.now(clock)));
+                    }
+                })
                 .then()
                 .onErrorResume(e -> {
                     System.err.println("Erro ao atualizar WakaTime Daily: " + e.getMessage());
@@ -291,6 +306,9 @@ public class WakaTimeService {
 
     public Mono<Void> refreshAllTimeStats(String username) {
         return fetchAllTimeStatsFromApi(username)
+                .doOnError(e -> {
+                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME);
+                })
                 .then()
                 .onErrorResume(e -> {
                     System.err.println("Erro ao atualizar WakaTime AllTime: " + e.getMessage());
@@ -300,6 +318,9 @@ public class WakaTimeService {
 
     public Mono<Void> refreshWeeklyStats(String username) {
         return fetchWeeklyStatsFromApi(username)
+                .doOnError(e -> {
+                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS);
+                })
                 .then()
                 .onErrorResume(e -> {
                     System.err.println("Erro ao atualizar WakaTime Weekly: " + e.getMessage());

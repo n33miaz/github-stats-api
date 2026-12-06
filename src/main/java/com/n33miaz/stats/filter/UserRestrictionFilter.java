@@ -32,13 +32,18 @@ public class UserRestrictionFilter implements Filter {
      */
     public UserRestrictionFilter(
             @Value("${stats.allowed-users:" + DEFAULT_ALLOWED_USER + "}") String allowedUsers) {
+        this.allowedUsers = parseAllowedUsers(allowedUsers);
+    }
+
+    /** Lower-cased names of a comma-separated list; a list with no names gives the default. */
+    public static Set<String> parseAllowedUsers(String allowedUsers) {
         Set<String> configured = Arrays.stream(allowedUsers.split(","))
                 .map(String::strip)
                 .filter(user -> !user.isEmpty())
                 .map(user -> user.toLowerCase(Locale.ROOT))
                 .filter(user -> !user.equals(RESERVED_USER))
                 .collect(Collectors.toUnmodifiableSet());
-        this.allowedUsers = configured.isEmpty() ? Set.of(DEFAULT_ALLOWED_USER) : configured;
+        return configured.isEmpty() ? Set.of(DEFAULT_ALLOWED_USER) : configured;
     }
 
     @Override
