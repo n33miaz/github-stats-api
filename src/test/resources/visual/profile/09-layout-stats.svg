@@ -1,5 +1,5 @@
-<svg width="905" height="220" viewBox="0 0 905 220" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <svg x="0" y="0" width="450" height="220" viewBox="0 0 450 220">
+<svg width="905" height="210" viewBox="0 0 905 210" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <svg x="0" y="0" width="450" height="210" viewBox="0 0 450 210">
     <style>
             .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
     .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
@@ -31,7 +31,7 @@
         @keyframes animateRank { to { stroke-dashoffset: 148.38; } }
     </style>
 
-    <rect x="0.5" y="0.5" rx="10" height="219" width="449" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" />
+    <rect x="0.5" y="0.5" rx="10" height="209" width="449" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" />
 
     <!-- Stats -->
     <g transform="translate(25, 0)">
@@ -92,13 +92,13 @@
 
     <!-- Tempo Total -->
     <g class="fade-in d-5">
-        <g transform="translate(225, 185)">
+        <g transform="translate(225, 175)">
     <rect x="-60" y="0" width="120" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
     <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">1,204 hrs 33 mins</text>
 </g>
 
     </g>
-</svg><svg x="455" y="0" width="450" height="220" viewBox="0 0 450 220">
+</svg><svg x="455" y="0" width="450" height="210" viewBox="0 0 450 210">
     <style>
             .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
     .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
@@ -130,7 +130,7 @@
         .progress-ring { stroke-dasharray: 238.761042; stroke-dashoffset: 89.535391; transition: stroke-dashoffset 1s ease-in-out; transform: rotate(-90deg); transform-origin: 225px 75px; }
     </style>
 
-    <rect x="0.5" y="0.5" rx="10" height="219" width="449" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" />
+    <rect x="0.5" y="0.5" rx="10" height="209" width="449" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" />
 
     <!-- ESQUERDA -->
     <g class="fade-in d-1">
@@ -169,7 +169,7 @@
     </g>
 
     <g class="fade-in d-4">
-        <g transform="translate(225, 185)">
+        <g transform="translate(225, 175)">
     <rect x="-50" y="0" width="100" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
     <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">3 hrs 12 mins</text>
 </g>

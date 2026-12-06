@@ -95,7 +95,7 @@ class ProfileVisualRegressionTest {
     static final Path DIFF_DIR = Paths.get("target", "visual-diff");
     static final Instant NOW = Instant.parse("2026-12-03T18:00:00Z");
     static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
-    static final int EXPECTED_URL_COUNT = 18;
+    static final int EXPECTED_URL_COUNT = 16;
 
     private static final Set<String> UNRECORDED_URLS = ConcurrentHashMap.newKeySet();
 

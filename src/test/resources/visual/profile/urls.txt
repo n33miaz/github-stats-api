@@ -3,7 +3,6 @@
 03-badges-databases /api/layout/badges?icons=mysql,postgresql,mongodb&labels=MySQL,PostgreSQL,MongoDB&bg_color=0d1117&border_color=30363d&text_color=c9d1d9&v=1
 04-badge-linkedin /api/badge?icon=linkedin&label=LinkedIn&bg_color=0d1117&border_color=30363d&text_color=c9d1d9
 05-badge-gmail /api/badge?icon=gmail&label=Gmail&bg_color=0d1117&border_color=30363d&text_color=c9d1d9
-06-badge-instagram /api/badge?icon=instagram&label=Instagram&bg_color=0d1117&border_color=30363d&text_color=c9d1d9
 07-graph-contributions /api/graph?username=n33miaz&bg_color=0d1117&title_color=762075&text_color=c9d1d9&icon_color=762075&hide_border=true&v=5
 08-langs /api/langs?username=n33miaz&bg_color=0d1117&title_color=762075&text_color=c9d1d9&hide_border=true&v=8
 09-layout-stats /api/layout/stats?username=n33miaz&bg_color=0d1117&title_color=762075&text_color=c9d1d9&icon_color=762075&hide_border=true&v=4
@@ -15,4 +14,3 @@
 15-pin-website /api/pin?username=n33miaz&repo=lumilivre-web&custom_title=WebSite&bg_color=0d1117&title_color=762075&text_color=c9d1d9&icon_color=762075&hide_border=true&min_width=270&show_description=false&v=2
 16-pin-application /api/pin?username=n33miaz&repo=lumilivre-app&custom_title=Application&bg_color=0d1117&title_color=762075&text_color=c9d1d9&icon_color=762075&hide_border=true&min_width=270&show_description=false&v=2
 17-pin-api /api/pin?username=n33miaz&repo=lumilivre-api&custom_title=RESTful%20API&bg_color=0d1117&title_color=762075&text_color=c9d1d9&icon_color=762075&hide_border=true&min_width=270&show_description=false&v=2
-18-badge-about /api/badge?icon=github&label=About%20my%20GitHub%20Stats%20API&bg_color=0d1117&border_color=30363d&text_color=c9d1d9
