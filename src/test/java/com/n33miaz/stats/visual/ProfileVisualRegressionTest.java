@@ -99,6 +99,9 @@ class ProfileVisualRegressionTest {
 
     private static final Set<String> UNRECORDED_URLS = ConcurrentHashMap.newKeySet();
 
+    private static final Locale HOST_LOCALE = Locale.getDefault();
+    private static final TimeZone HOST_TIME_ZONE = TimeZone.getDefault();
+
     static {
         // The service runs with an English locale and UTC; number and date formatting must not follow the build host.
         Locale.setDefault(Locale.US);
@@ -147,8 +150,9 @@ class ProfileVisualRegressionTest {
 
         when(githubService.fetchUserStats(anyString())).thenReturn(Mono.just(
                 new GithubService.StatsData(6139, 7412, 13, 1502, 480, new GithubService.Rank("B+", 38.5))));
-        when(githubService.fetchStreakStats(anyString())).thenReturn(Mono.just(
-                new StreakStatsDto(6873, 18, "Nov 16 - Dec 03", 30, "Oct 18 - Nov 16")));
+        StreakStatsDto streak = new StreakStatsDto(6873, 18, "Nov 16 - Dec 03", 30, "Oct 18 - Nov 16");
+        when(githubService.fetchStreakStats(anyString())).thenReturn(Mono.just(streak));
+        when(githubService.fetchStreakStats(anyString(), any())).thenReturn(Mono.just(streak));
         when(githubService.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of(
                 new GithubService.LanguageStat("TypeScript", "#3178c6", 403_000, 40.3),
                 new GithubService.LanguageStat("C#", "#178600", 155_000, 15.5),
@@ -174,6 +178,8 @@ class ProfileVisualRegressionTest {
                 new WakaTimeAllTimeResponse(new WakaTimeAllTimeResponse.Data("1,204 hrs 33 mins", 4_336_380)),
                 fetched)));
         when(wakaTimeService.getDailySummaries(anyString(), anyInt())).thenReturn(Mono.just(new WakaTimeService.Timed<>(
+                dailySummaries(), fetched)));
+        when(wakaTimeService.getDailySummaries(anyString(), anyInt(), any())).thenReturn(Mono.just(new WakaTimeService.Timed<>(
                 dailySummaries(), fetched)));
         when(wakaTimeService.dataAgeNotice(any())).thenReturn(null);
 
@@ -234,6 +240,12 @@ class ProfileVisualRegressionTest {
                     .collect(Collectors.toCollection(TreeSet::new));
             assertEquals(names, snapshots, "every profile URL has exactly one approved snapshot");
         }
+    }
+
+    @AfterAll
+    static void restoreHostLocale() {
+        Locale.setDefault(HOST_LOCALE);
+        TimeZone.setDefault(HOST_TIME_ZONE);
     }
 
     @AfterAll
