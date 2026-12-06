@@ -11,9 +11,9 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -56,6 +56,11 @@ public class GithubService {
 
   private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
                                   Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
+    return readThrough(freshName, shadowName, key, key, type, fetcher, usable);
+  }
+
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key, String shadowKey,
+                                  Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
     Cache fresh = cacheManager.getCache(freshName);
     if (fresh != null) {
       T cached = fresh.get(key, type);
@@ -68,7 +73,7 @@ public class GithubService {
               + err.getMessage() + " — tentando shadow cache");
           Cache shadow = cacheManager.getCache(shadowName);
           if (shadow != null) {
-            T stale = shadow.get(key, type);
+            T stale = shadow.get(shadowKey, type);
             if (stale != null && usable.test(stale)) {
               System.out.println("    ↳ servindo dado stale de " + shadowName);
               return Mono.just(stale);
@@ -79,10 +84,14 @@ public class GithubService {
   }
 
   private void storeBoth(String freshName, String shadowName, String key, Object value) {
+    storeBoth(freshName, shadowName, key, key, value);
+  }
+
+  private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value) {
     Cache fresh = cacheManager.getCache(freshName);
     Cache shadow = cacheManager.getCache(shadowName);
     if (fresh != null) fresh.put(key, value);
-    if (shadow != null) shadow.put(key, value);
+    if (shadow != null) shadow.put(shadowKey, value);
   }
 
   // --- Fetch Repository (Pins) ---
@@ -302,24 +311,42 @@ public class GithubService {
 
   // --- Fetch Streak Stats ---
   public Mono<StreakStatsDto> fetchStreakStats(String username) {
+    return fetchStreakStats(username, ZonedDateTime.now(clock));
+  }
+
+  public Mono<StreakStatsDto> fetchStreakStats(String username, ZonedDateTime requestTime) {
     return readThrough(
         CacheConfig.GITHUB_STREAK,
         CacheConfig.GITHUB_STREAK_FALLBACK,
-        username,
+        streakKey(username, requestTime),
+        streakFallbackKey(username, requestTime),
         StreakStatsDto.class,
-        fetchStreakStatsFromApi(username));
+        fetchStreakStatsFromApi(username, requestTime),
+        value -> true);
   }
 
-  private Mono<StreakStatsDto> fetchStreakStatsFromApi(String username) {
+  // Without a date, so stale data stays available after the day changes.
+  private String streakFallbackKey(String username, ZonedDateTime requestTime) {
+    return username + ":" + requestTime.getZone();
+  }
+
+  private String streakKey(String username, ZonedDateTime requestTime) {
+    // The streak calculation also considers GitHub's latest UTC day.
+    return username + ":" + requestTime.getZone() + ":" + requestTime.toLocalDate()
+        + ":" + requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+  }
+
+  private Mono<StreakStatsDto> fetchStreakStatsFromApi(String username, ZonedDateTime requestTime) {
     return fetchContributionsFromApi(username)
-        .map(this::calculateStreak)
+        .map(response -> calculateStreak(response, requestTime))
         .doOnNext(stats -> storeBoth(
             CacheConfig.GITHUB_STREAK,
             CacheConfig.GITHUB_STREAK_FALLBACK,
-            username, stats));
+            streakKey(username, requestTime),
+            streakFallbackKey(username, requestTime), stats));
   }
 
-  private StreakStatsDto calculateStreak(GithubContributionResponse response) {
+  private StreakStatsDto calculateStreak(GithubContributionResponse response, ZonedDateTime requestTime) {
     List<GithubContributionResponse.ContributionDay> allDays = new ArrayList<>();
     if (response.data() != null && response.data().user() != null) {
       response.data().user().contributionsCollection().contributionCalendar().weeks()
@@ -327,8 +354,13 @@ public class GithubService {
     }
     allDays.sort(Comparator.comparing(GithubContributionResponse.ContributionDay::date));
 
-    Instant now = clock.instant();
-    LocalDate today = LocalDate.ofInstant(now, clock.getZone());
+    LocalDate today = requestTime.toLocalDate();
+    LocalDate effectiveEnd = requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+    if (today.isAfter(effectiveEnd)) {
+      effectiveEnd = today;
+    }
+    LocalDate calendarEnd = effectiveEnd;
+    allDays.removeIf(d -> LocalDate.parse(d.date()).isAfter(calendarEnd));
     int currentYear = today.getYear();
     DateTimeFormatter rangeFmt = DateTimeFormatter.ofPattern("MMM dd", Locale.US);
 
@@ -367,7 +399,7 @@ public class GithubService {
     if (size > 0) {
       var lastDay = allDays.get(size - 1);
       LocalDate lastDate = LocalDate.parse(lastDay.date());
-      LocalDate utcToday = LocalDate.ofInstant(now, ZoneOffset.UTC);
+      LocalDate utcToday = requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
       if (utcToday.isAfter(today) && lastDate.isEqual(utcToday)) {
         streakDate = utcToday;
       }
@@ -509,7 +541,7 @@ public class GithubService {
   }
 
   public Mono<Void> refreshStreakStats(String username) {
-    return fetchStreakStatsFromApi(username)
+    return Mono.defer(() -> fetchStreakStatsFromApi(username, ZonedDateTime.now(clock)))
         .then()
         .onErrorResume(e -> {
           System.err.println("Erro ao atualizar Streak: " + e.getMessage());

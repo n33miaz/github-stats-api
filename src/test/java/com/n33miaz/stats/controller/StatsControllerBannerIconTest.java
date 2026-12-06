@@ -34,7 +34,8 @@ import com.n33miaz.stats.service.WakaTimeService;
 import reactor.core.publisher.Mono;
 
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=showcase-test")
-@org.springframework.context.annotation.Import(com.n33miaz.stats.config.HttpCacheConfig.class)
+@org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
+        com.n33miaz.stats.config.ClockConfig.class })
 class StatsControllerBannerIconTest {
 
     private static final String DATA_URI = "data:image/svg+xml;base64,PHN2Zy8+";
