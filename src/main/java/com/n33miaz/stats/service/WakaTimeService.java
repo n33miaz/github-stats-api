@@ -156,7 +156,7 @@ public class WakaTimeService {
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
                             + err.getMessage() + " — tentando shadow cache");
-                    if (tracked) sourceHealth.failure(freshName, shadowKey);
+                    if (tracked) sourceHealth.failure(freshName, shadowKey, err);
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -308,7 +308,7 @@ public class WakaTimeService {
                 .doOnError(e -> {
                     if (isTrackedSummary(username, days)) {
                         sourceHealth.failure(CacheConfig.WAKATIME_SUMMARY,
-                                dailySummaryFallbackKey(username, days, ZonedDateTime.now(clock)));
+                                dailySummaryFallbackKey(username, days, ZonedDateTime.now(clock)), e);
                     }
                 })
                 .then()
@@ -321,7 +321,7 @@ public class WakaTimeService {
     public Mono<Void> refreshAllTimeStats(String username) {
         return fetchAllTimeStatsFromApi(username)
                 .doOnError(e -> {
-                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME);
+                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME, e);
                 })
                 .then()
                 .onErrorResume(e -> {
@@ -333,7 +333,7 @@ public class WakaTimeService {
     public Mono<Void> refreshWeeklyStats(String username) {
         return fetchWeeklyStatsFromApi(username)
                 .doOnError(e -> {
-                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS);
+                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS, e);
                 })
                 .then()
                 .onErrorResume(e -> {

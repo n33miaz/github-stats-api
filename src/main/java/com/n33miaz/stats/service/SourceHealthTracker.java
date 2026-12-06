@@ -2,11 +2,14 @@ package com.n33miaz.stats.service;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.n33miaz.stats.config.StatusProperties;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -19,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Remembers, in memory, the outcome of the latest upstream call behind each fresh cache.
- * Only instants are kept: no keys, user names or error messages.
+ * Only instants and a short error label are kept: no keys, user names, URLs or error messages.
  *
  * <p>Callers must record only calls whose input the public cannot choose (the configured
  * owner, configured repositories), otherwise any visitor could mark a source as failing.
@@ -40,16 +43,27 @@ public class SourceHealthTracker {
         }
     }
 
+    /**
+     * {@code lastError} describes the latest failure: the HTTP status and the provider's error code
+     * (for example {@code HTTP 403, error 10}), or the exception type when there was no HTTP answer.
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record SourceReport(String status, Long dataAgeSeconds,
-            @JsonFormat(shape = JsonFormat.Shape.STRING) Instant lastFailureAt) {
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Instant lastFailureAt, String lastError) {
+
+        public SourceReport(String status, Long dataAgeSeconds, Instant lastFailureAt) {
+            this(status, dataAgeSeconds, lastFailureAt, null);
+        }
     }
 
     public record Report(String status, Map<String, SourceReport> sources) {
     }
 
-    private record Outcome(Instant lastSuccess, Instant lastFailure, boolean failed) {
+    private record Outcome(Instant lastSuccess, Instant lastFailure, boolean failed, String lastError) {
     }
+
+    private static final int MAX_ERROR_TEXT = 60;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final Map<String, Outcome> outcomes = new ConcurrentHashMap<>();
     private final Clock clock;
@@ -87,16 +101,58 @@ public class SourceHealthTracker {
         failure(scoped(cacheName, scope));
     }
 
+    void failure(String cacheName, String scope, Throwable error) {
+        failure(scoped(cacheName, scope), error);
+    }
+
     void success(String cacheName) {
         Instant now = clock.instant();
         outcomes.compute(cacheName, (name, previous) ->
-                new Outcome(now, previous == null ? null : previous.lastFailure(), false));
+                new Outcome(now, previous == null ? null : previous.lastFailure(), false,
+                        previous == null ? null : previous.lastError()));
     }
 
     void failure(String cacheName) {
+        failure(cacheName, (Throwable) null);
+    }
+
+    void failure(String cacheName, Throwable error) {
         Instant now = clock.instant();
+        String label = describe(error);
         outcomes.compute(cacheName, (name, previous) ->
-                new Outcome(previous == null ? null : previous.lastSuccess(), now, true));
+                new Outcome(previous == null ? null : previous.lastSuccess(), now, true, label));
+    }
+
+    /**
+     * HTTP status plus the provider's {@code error} field, or the exception type. Never the exception
+     * message: WebClient messages carry the request URL, and the Last.fm URL carries the API key.
+     */
+    static String describe(Throwable error) {
+        if (error == null) return null;
+        Throwable cause = error;
+        while (!(cause instanceof WebClientResponseException) && cause.getCause() != null
+                && cause.getCause() != cause) {
+            cause = cause.getCause();
+        }
+        if (cause instanceof WebClientResponseException response) {
+            String code = providerError(response.getResponseBodyAsString());
+            return "HTTP " + response.getStatusCode().value() + (code == null ? "" : ", error " + code);
+        }
+        return error.getClass().getSimpleName();
+    }
+
+    private static String providerError(String body) {
+        if (body == null || body.isBlank()) return null;
+        try {
+            JsonNode error = JSON.readTree(body).path("error");
+            if (error.isIntegralNumber()) return error.asText();
+            if (!error.isTextual()) return null;
+            String text = error.asText().replaceAll("[^A-Za-z0-9 .,:'_-]", "").trim();
+            if (text.isEmpty()) return null;
+            return text.length() > MAX_ERROR_TEXT ? text.substring(0, MAX_ERROR_TEXT) : text;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public Report report() {
@@ -121,6 +177,7 @@ public class SourceHealthTracker {
     private SourceReport reportFor(Source source, Instant now) {
         Instant newest = null;
         Instant lastFailure = null;
+        String lastError = null;
         boolean failing = false;
         for (var entry : outcomes.entrySet()) {
             if (!entry.getKey().startsWith(source.id() + "_")) {
@@ -128,6 +185,9 @@ public class SourceHealthTracker {
             }
             Outcome outcome = entry.getValue();
             newest = latest(newest, outcome.lastSuccess());
+            if (outcome.lastFailure() != null && (lastFailure == null || outcome.lastFailure().isAfter(lastFailure))) {
+                lastError = outcome.lastError();
+            }
             lastFailure = latest(lastFailure, outcome.lastFailure());
             failing |= outcome.failed();
         }
@@ -140,7 +200,7 @@ public class SourceHealthTracker {
         } else {
             status = OK;
         }
-        return new SourceReport(status, age, lastFailure);
+        return new SourceReport(status, age, lastFailure, lastError);
     }
 
     private Duration threshold(Source source) {
