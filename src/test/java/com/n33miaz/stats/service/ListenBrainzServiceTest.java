@@ -58,7 +58,7 @@ class ListenBrainzServiceTest {
         WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
             URI url = request.url();
             if (MusicFixtures.COVER_HOST.equals(url.getHost())) {
-                return Mono.just(MusicFixtures.png(url.getPath().split("/")[2]));
+                return Mono.just(MusicFixtures.png(MusicFixtures.coverKey(url.getPath().split("/")[2])));
             }
             requests.add(url);
             return Mono.just(api.apply(url));
@@ -176,6 +176,33 @@ class ListenBrainzServiceTest {
         assertThat(data.topArtists()).isEmpty();
         assertThat(data.topAlbums()).isEmpty();
         assertThat(health.report().sources().get("lastfm").lastError()).isNull();
+    }
+
+    @Test
+    void unknownPeriodsShareTheSevenDayCacheEntryAndOneUpstreamFetch() {
+        ListenBrainzService service = service(LISTENER, url -> byPath(url,
+                Map.of("/playing-now", "playing-now-empty.json", "/listens", "listens.json")));
+
+        service.getDashboardData(LISTENER, "junk-1").block();
+        long afterFirst = requests.stream().filter(url -> url.getQuery() != null
+                && url.getQuery().contains("count=1000")).count();
+        service.getDashboardData(LISTENER, "junk-2").block();
+        service.getDashboardData(LISTENER, "7day").block();
+        long afterAll = requests.stream().filter(url -> url.getQuery() != null
+                && url.getQuery().contains("count=1000")).count();
+
+        assertThat(afterFirst).isPositive();
+        assertThat(afterAll).isEqualTo(afterFirst);
+    }
+
+    @Test
+    void coverReleaseIdThatIsNotAUuidIsNotRequested() {
+        ListenBrainzService service = service(LISTENER, url -> byPath(url,
+                Map.of("/playing-now", "playing-now-empty.json", "/listens", "listens.json")));
+
+        String url = ReflectionTestUtils.invokeMethod(service, "coverUrl", "../../evil", 1L);
+
+        assertThat(url).isNull();
     }
 
     @Test

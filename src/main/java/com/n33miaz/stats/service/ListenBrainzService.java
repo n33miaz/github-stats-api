@@ -51,6 +51,8 @@ public class ListenBrainzService implements MusicSource {
             "3month", "quarter",
             "6month", "half_yearly",
             "12month", "year");
+    private static final java.util.regex.Pattern UUID_PATTERN = java.util.regex.Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     private static final Set<String> KNOWN_PERIODS =
             Set.of("overall", "7day", "1month", "3month", "6month", "12month");
     private static final ListenBrainzResponse EMPTY =
@@ -103,7 +105,8 @@ public class ListenBrainzService implements MusicSource {
     }
 
     @Override
-    public Mono<MusicDashboardData> getDashboardData(String username, String period) {
+    public Mono<MusicDashboardData> getDashboardData(String username, String rawPeriod) {
+        String period = normalizePeriod(rawPeriod);
         String listener = listener();
         if (listener.isEmpty()) {
             return Mono.just(new MusicDashboardData(new TrackInfo("No Track", "Unknown", "",
@@ -115,7 +118,8 @@ public class ListenBrainzService implements MusicSource {
     }
 
     @Override
-    public Mono<Void> refreshDashboardData(String username, String period) {
+    public Mono<Void> refreshDashboardData(String username, String rawPeriod) {
+        String period = normalizePeriod(rawPeriod);
         String listener = listener();
         if (listener.isEmpty()) return Mono.empty();
         return fetchSummary(listener, period)
@@ -285,6 +289,11 @@ public class ListenBrainzService implements MusicSource {
 
     private boolean isTrackedSummary(String username, String period) {
         return sourceHealth.isOwner(username) && KNOWN_PERIODS.contains(period);
+    }
+
+    /** Unknown periods use the 7-day window, so they must also share its cache entry. */
+    private static String normalizePeriod(String period) {
+        return period != null && KNOWN_PERIODS.contains(period) ? period : "7day";
     }
 
     private static String summaryKey(String listener, String period) {
@@ -479,12 +488,16 @@ public class ListenBrainzService implements MusicSource {
                 .findFirst().orElse(null);
     }
 
+    private static boolean isUuid(String value) {
+        return UUID_PATTERN.matcher(value).matches();
+    }
+
     private String coverUrl(MbidMapping mapping) {
         return mapping == null ? null : coverUrl(mapping.caaReleaseMbid(), mapping.caaId());
     }
 
     private String coverUrl(String releaseMbid, Long caaId) {
-        if (isBlank(releaseMbid) || caaId == null) return null;
+        if (isBlank(releaseMbid) || caaId == null || !isUuid(releaseMbid)) return null;
         return properties.coverBaseUrl() + "/release/" + releaseMbid + "/" + caaId + "-" + properties.coverSize()
                 + ".jpg";
     }

@@ -51,6 +51,18 @@ final class MusicFixtures {
             "four", new Color(0x8E44AD),
             "five", new Color(0xF39C12));
 
+    /** Release IDs are UUIDs in the real API; fixtures derive one from the short cover key. */
+    static String releaseId(String key) {
+        return "00000000-0000-4000-8000-%012d".formatted(List.of("one", "two", "three", "four", "five").indexOf(key) + 1);
+    }
+
+    static String coverKey(String releaseId) {
+        for (String key : COVERS.keySet()) {
+            if (releaseId(key).equals(releaseId)) return key;
+        }
+        throw new AssertionError("Unknown release: " + releaseId);
+    }
+
     private MusicFixtures() {
     }
 
@@ -153,7 +165,7 @@ final class MusicFixtures {
         WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
             if (COVER_HOST.equals(request.url().getHost())) {
                 String[] segments = request.url().getPath().split("/");
-                return Mono.just(png(segments[2]));
+                return Mono.just(png(coverKey(segments[2])));
             }
             String path = request.url().getPath();
             if (path.endsWith("/playing-now")) {
@@ -194,7 +206,7 @@ final class MusicFixtures {
 
     private static String listen(long at, String artist, String track, String release, String cover) {
         String releaseField = release == null ? "" : ",\"release_name\":\"" + release + "\"";
-        String mapping = cover == null ? "" : ",\"mbid_mapping\":{\"caa_id\":1,\"caa_release_mbid\":\"" + cover + "\"}";
+        String mapping = cover == null ? "" : ",\"mbid_mapping\":{\"caa_id\":1,\"caa_release_mbid\":\"" + releaseId(cover) + "\"}";
         return "{\"listened_at\":" + at + ",\"track_metadata\":{\"artist_name\":\"" + artist
                 + "\",\"track_name\":\"" + track + "\"" + releaseField + mapping + "}}";
     }
