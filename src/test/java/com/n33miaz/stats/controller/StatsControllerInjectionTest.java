@@ -88,7 +88,8 @@ class StatsControllerInjectionTest {
         when(waka.getAllTimeStats(anyString())).thenReturn(Mono.empty());
         when(waka.getDailySummaries(anyString(), anyInt())).thenReturn(Mono.empty());
         when(waka.getWeeklyStats(anyString())).thenReturn(Mono.just(
-                new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null))));
+                new WakaTimeService.Timed<>(new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null)),
+                        java.time.Instant.now())));
         when(lastFm.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
         when(badges.getIconBase64(anyString())).thenReturn(Mono.just(""));
     }

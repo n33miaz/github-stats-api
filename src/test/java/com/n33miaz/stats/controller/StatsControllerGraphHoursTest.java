@@ -66,7 +66,7 @@ class StatsControllerGraphHoursTest {
         when(githubService.fetchContributions(anyString()))
                 .thenReturn(Mono.just(new GithubContributionResponse(null)));
         when(wakaTimeService.getDailySummaries("demo", 7))
-                .thenReturn(Mono.just(new WakaTimeSummaryResponse(List.of())));
+                .thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeSummaryResponse(List.of()), java.time.Instant.now())));
     }
 
     private String graph(String... params) throws Exception {

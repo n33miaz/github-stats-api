@@ -209,6 +209,24 @@ public class SvgService {
     public record BadgeItem(String label, String iconBase64) {
     }
 
+    private static final java.util.regex.Pattern ROOT_SIZE = java.util.regex.Pattern
+            .compile("<svg[^>]*?width=\"(\\d+)\"[^>]*?height=\"(\\d+)\"");
+
+    /** Adds a small, low-contrast note in the bottom-right corner; no-op without note or size. */
+    public String withFootnote(String svg, String note, Map<String, String> colors) {
+        if (svg == null || note == null || note.isBlank()) return svg;
+        java.util.regex.Matcher m = ROOT_SIZE.matcher(svg);
+        int end = svg.lastIndexOf("</svg>");
+        if (!m.find() || end < 0) return svg;
+        int width = Integer.parseInt(m.group(1));
+        int height = Integer.parseInt(m.group(2));
+        String color = colors != null ? colors.getOrDefault("text_color", "8b949e") : "8b949e";
+        String text = String.format(java.util.Locale.US,
+                "<text class=\"data-age\" x=\"%d\" y=\"%d\" text-anchor=\"end\" font-family=\"'Segoe UI', Ubuntu, Sans-Serif\" font-size=\"9\" fill=\"#%s\" fill-opacity=\"0.55\">%s</text>",
+                width - 10, height - 6, color, escapeHtml(note));
+        return svg.substring(0, end) + text + svg.substring(end);
+    }
+
     public String generateBadgesGrid(List<BadgeItem> badges, int maxWidth, int gap, Map<String, String> colors,
             boolean hideBorder) {
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
