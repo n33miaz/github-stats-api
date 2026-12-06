@@ -10,8 +10,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.util.UriBuilder;
@@ -39,6 +42,9 @@ public class WakaTimeService {
 
     @Value("${wakatime.api-key}")
     private String apiKey;
+
+    @Value("${wakatime.basic-timeout:8s}")
+    private Duration basicTimeout = Duration.ofSeconds(8);
 
     @Value("${wakatime.stale-after:24h}")
     private Duration staleAfter = Duration.ofHours(24);
@@ -93,9 +99,14 @@ public class WakaTimeService {
 
     /** "data from &lt;date&gt;" when the payload is older than the threshold, null when fresh. */
     public String dataAgeNotice(Timed<?> timed) {
-        if (timed == null || timed.fetchedAt() == null) return null;
-        if (!timed.fetchedAt().isBefore(clock.instant().minus(staleAfter))) return null;
+        Duration timeUntilStale = timeUntilStale(timed);
+        if (timeUntilStale == null || !timeUntilStale.isNegative()) return null;
         return "data from " + DateTimeFormatter.ISO_LOCAL_DATE.format(timed.fetchedAt().atZone(noticeZone));
+    }
+
+    public Duration timeUntilStale(Timed<?> timed) {
+        if (timed == null || timed.fetchedAt() == null) return null;
+        return Duration.between(clock.instant(), timed.fetchedAt().plus(staleAfter));
     }
 
     /**
@@ -109,24 +120,27 @@ public class WakaTimeService {
         if (cached != null) return Mono.just(cached);
 
         return fetcher
-                .timeout(Duration.ofSeconds(8))
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
                             + err.getMessage() + " — tentando shadow cache");
+                    return Mono.empty();
+                })
+                .switchIfEmpty(Mono.defer(() -> {
                     Timed<T> stale = lookup(shadowName, key);
                     if (stale != null) {
                         System.out.println("    ↳ servindo dado stale de " + shadowName);
                         return Mono.just(stale);
                     }
                     return Mono.empty();
-                });
+                }));
     }
 
     @SuppressWarnings("unchecked")
     private <T> Timed<T> lookup(String cacheName, String key) {
         Cache cache = cacheManager.getCache(cacheName);
         Cache.ValueWrapper wrapper = cache != null ? cache.get(key) : null;
-        return wrapper != null && wrapper.get() instanceof Timed<?> timed ? (Timed<T>) timed : null;
+        return wrapper != null && wrapper.get() instanceof Timed<?> timed && isUsable(timed.data())
+                ? (Timed<T>) timed : null;
     }
 
     // =========================================================
@@ -162,7 +176,7 @@ public class WakaTimeService {
     private <T> Mono<Timed<T>> fetch(Function<UriBuilder, URI> uri, Class<T> type,
                                      String freshName, String shadowName, String key) {
         return viaOAuth(uri, type)
-                .switchIfEmpty(Mono.defer(() -> request(uri, authorizationHeader(), type)))
+                .switchIfEmpty(Mono.defer(() -> request(uri, authorizationHeader(), type).timeout(basicTimeout)))
                 .map(body -> new Timed<>(body, clock.instant()))
                 .doOnNext(timed -> storeBoth(freshName, shadowName, key, timed));
     }
@@ -186,7 +200,27 @@ public class WakaTimeService {
                 .uri(uri)
                 .headers(h -> h.set(HttpHeaders.AUTHORIZATION, authorization))
                 .retrieve()
-                .bodyToMono(type);
+                .toEntity(type)
+                .filter(response -> response.getStatusCode().is2xxSuccessful()
+                        && response.getStatusCode() != HttpStatus.ACCEPTED)
+                .mapNotNull(HttpEntity::getBody)
+                .filter(WakaTimeService::isUsable);
+    }
+
+    private static boolean isUsable(Object body) {
+        return switch (body) {
+            case WakaTimeAllTimeResponse response -> response.data() != null
+                    && StringUtils.hasText(response.data().text())
+                    && !Boolean.FALSE.equals(response.data().upToDate())
+                    && (response.data().percentCalculated() == null || response.data().percentCalculated() >= 100);
+            case WakaTimeStatsResponse response -> response.data() != null
+                    && (response.data().languages() != null || response.data().editors() != null
+                    || StringUtils.hasText(response.data().humanReadableTotal()));
+            case WakaTimeSummaryResponse response -> response.data() != null
+                    && response.data().stream().allMatch(day -> day != null && day.grandTotal() != null
+                    && day.range() != null && StringUtils.hasText(day.range().date()));
+            case null, default -> false;
+        };
     }
 
     private String authorizationHeader() {

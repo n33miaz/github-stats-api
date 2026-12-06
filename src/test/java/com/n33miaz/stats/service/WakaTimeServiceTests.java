@@ -1,8 +1,11 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.config.WakaTimeOAuthProperties;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -17,6 +20,7 @@ import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.test.StepVerifier;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -47,6 +51,8 @@ class WakaTimeServiceTests {
     private final Deque<ClientResponse> tokenResponses = new ConcurrentLinkedDeque<>();
     private final MutableClock clock = new MutableClock(Instant.parse("2026-06-01T12:00:00Z"));
     private Function<String, ClientResponse> apiResponder = auth -> json(HttpStatus.OK, "{}");
+    private Function<ClientRequest, Mono<ClientResponse>> apiExchange = request ->
+            Mono.just(apiResponder.apply(request.headers().getFirst(HttpHeaders.AUTHORIZATION)));
     private Function<Integer, Mono<ClientResponse>> tokenResponder = n -> Mono.just(tokenResponses.isEmpty()
             ? json(HttpStatus.INTERNAL_SERVER_ERROR, "{}")
             : tokenResponses.poll());
@@ -57,7 +63,7 @@ class WakaTimeServiceTests {
             tokenBodies.add(bodyOf(request));
             return tokenResponder.apply(tokenBodies.size());
         }
-        return Mono.just(apiResponder.apply(request.headers().getFirst(HttpHeaders.AUTHORIZATION)));
+        return apiExchange.apply(request);
     };
 
     private WakaTimeService newService() {
@@ -142,6 +148,9 @@ class WakaTimeServiceTests {
     @Test
     void configuredOAuthUsesBearerTokenAndReusesIt() {
         tokenResponses.add(token("access-1", "refresh-2", 3600));
+        apiExchange = request -> Mono.just(json(HttpStatus.OK,
+                request.url().getPath().endsWith("/all_time_since_today") ? ALL_TIME_JSON
+                        : "{\"data\":{\"languages\":[],\"editors\":[],\"human_readable_total\":\"0 secs\"}}"));
         WakaTimeService service = newServiceWithOAuth(configuredOAuth());
 
         service.getAllTimeStats("someuser").block();
@@ -159,6 +168,7 @@ class WakaTimeServiceTests {
     void renewsAccessTokenOnExpiryWithNewestRefreshToken() {
         tokenResponses.add(token("access-1", "refresh-2", 3600));
         tokenResponses.add(token("access-2", "refresh-3", 3600));
+        apiResponder = auth -> json(HttpStatus.OK, ALL_TIME_JSON);
         WakaTimeService service = newServiceWithOAuth(configuredOAuth());
 
         service.refreshAllTimeStats("someuser").block();
@@ -182,6 +192,67 @@ class WakaTimeServiceTests {
         assertThat(result.data().data().text()).isEqualTo("12 hrs 34 mins");
         assertThat(tokenBodies).hasSize(1);
         assertThat(apiAuthorizations()).containsExactly(BASIC);
+    }
+
+    @Test
+    void basicHasItsOwnTimeoutAfterSlowOAuth() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        apiExchange = request -> BASIC.equals(request.headers().getFirst(HttpHeaders.AUTHORIZATION))
+                ? Mono.delay(Duration.ofSeconds(4)).map(ignored -> json(HttpStatus.OK, ALL_TIME_JSON))
+                : Mono.never();
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        StepVerifier.withVirtualTime(() -> service.getAllTimeStats("someuser"))
+                .thenAwait(Duration.ofSeconds(9))
+                .assertNext(result -> assertThat(result.data().data().text()).isEqualTo("12 hrs 34 mins"))
+                .expectComplete()
+                .verify(Duration.ofSeconds(3));
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"data\":null}", "{\"data\":{\"text\":\"0 secs\",\"is_up_to_date\":false}}",
+            "{\"data\":{\"text\":\"0 secs\",\"percent_calculated\":25}}", "{\"data\":{}}"})
+    void unusableOAuthDataFallsBackAndPreservesShadowCache(String unusable) {
+        var caches = new ConcurrentMapCacheManager();
+        var fresh = caches.getCache(CacheConfig.WAKATIME_ALL_TIME);
+        var shadow = caches.getCache(CacheConfig.WAKATIME_ALL_TIME_FALLBACK);
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+        ReflectionTestUtils.setField(service, "cacheManager", caches);
+        apiResponder = auth -> json(HttpStatus.OK, ALL_TIME_JSON);
+        var previous = service.getAllTimeStats("someuser").block();
+        fresh.evict("someuser");
+        clock.advance(Duration.ofMinutes(1));
+        requests.clear();
+        apiResponder = auth -> json(HttpStatus.OK, unusable);
+
+        assertThat(service.getAllTimeStats("someuser").block()).isSameAs(previous);
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
+        assertThat(fresh.get("someuser")).isNull();
+        assertThat(shadow.get("someuser").get()).isSameAs(previous);
+
+        apiResponder = auth -> json(HttpStatus.OK, BASIC.equals(auth) ? ALL_TIME_JSON : unusable);
+        var updated = service.getAllTimeStats("someuser").block();
+        assertThat(updated).isNotNull();
+        assertThat(updated.fetchedAt()).isEqualTo(clock.instant());
+        assertThat(updated.data().data().text()).isEqualTo("12 hrs 34 mins");
+        assertThat(fresh.get("someuser").get()).isSameAs(updated);
+        assertThat(shadow.get("someuser").get()).isSameAs(updated);
+    }
+
+    @Test
+    void acceptedOAuthResponseFallsBackToBasicWhileStatsArePending() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        apiResponder = auth -> BASIC.equals(auth) ? json(HttpStatus.OK, ALL_TIME_JSON)
+                : json(HttpStatus.ACCEPTED, "{\"data\":{\"text\":\"0 secs\"}}");
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+
+        var result = service.getAllTimeStats("someuser").block();
+
+        assertThat(result).isNotNull();
+        assertThat(result.data().data().text()).isEqualTo("12 hrs 34 mins");
+        assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
     }
 
     @Test
@@ -303,7 +374,7 @@ class WakaTimeServiceTests {
     }
 
     private void assertEmptyTokenResponseIsExchangedOnce(ClientResponse response) {
-        tokenResponses.add(response);
+        tokenResponder = n -> Mono.just(n == 1 ? response : token("access-2", "refresh-3", 3600));
         WakaTimeTokenProvider provider = new WakaTimeTokenProvider(
                 configuredOAuth(), WebClient.builder().exchangeFunction(stub), clock);
 
@@ -311,6 +382,14 @@ class WakaTimeServiceTests {
         assertThat(provider.accessToken().block()).isNull();
 
         assertThat(tokenBodies).hasSize(1);
+
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(provider.accessToken().block()).isNull();
+        assertThat(tokenBodies).hasSize(1);
+
+        clock.advance(Duration.ofMinutes(3).plusSeconds(1));
+        assertThat(provider.accessToken().block()).isEqualTo("access-2");
+        assertThat(tokenBodies).hasSize(2);
     }
 
     @Test

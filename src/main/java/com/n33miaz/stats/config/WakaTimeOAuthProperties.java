@@ -8,7 +8,7 @@ import java.net.URI;
 import java.time.Duration;
 
 /**
- * Optional OAuth source for WakaTime. Every value is empty by default, so a
+ * Optional OAuth source for WakaTime. Credentials are empty by default, so a
  * deploy without the WAKATIME_OAUTH_* environment variables keeps using the
  * API key path.
  */
@@ -16,11 +16,13 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "wakatime.oauth")
 public class WakaTimeOAuthProperties {
 
+    private static final URI DEFAULT_TOKEN_URI = URI.create("https://wakatime.com/oauth/token");
+
     private String clientId = "";
     private String clientSecret = "";
     private String refreshToken = "";
     private String redirectUri = "";
-    private String tokenUrl = "https://wakatime.com/oauth/token";
+    private String tokenUrl = DEFAULT_TOKEN_URI.toString();
     private Duration attemptTimeout = Duration.ofSeconds(5);
     private Duration exchangeTimeout = Duration.ofSeconds(15);
     private Duration minExchangeInterval = Duration.ofMinutes(1);
@@ -30,14 +32,16 @@ public class WakaTimeOAuthProperties {
 
     public boolean isConfigured() {
         return StringUtils.hasText(clientId) && StringUtils.hasText(clientSecret)
-                && StringUtils.hasText(refreshToken) && isHttps(tokenUrl);
+                && StringUtils.hasText(refreshToken) && isTokenEndpointConfigured();
     }
 
     /** The token request carries the client secret and refresh token, so only https is accepted. */
-    private static boolean isHttps(String url) {
-        if (!StringUtils.hasText(url)) return false;
+    private boolean isTokenEndpointConfigured() {
+        if (!StringUtils.hasText(tokenUrl)) return false;
         try {
-            return "https".equalsIgnoreCase(URI.create(url).getScheme());
+            URI uri = URI.create(tokenUrl);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && (!DEFAULT_TOKEN_URI.equals(uri) || StringUtils.hasText(redirectUri));
         } catch (IllegalArgumentException e) {
             return false;
         }

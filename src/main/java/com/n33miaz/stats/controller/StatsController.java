@@ -7,6 +7,7 @@ import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WeeklyFocus;
 import com.n33miaz.stats.service.WakaTimeService;
+import com.n33miaz.stats.service.WakaTimeService.Timed;
 import com.n33miaz.stats.service.LastFmService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.theme.Themes;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -337,7 +339,7 @@ public class StatsController {
                     String svg = svgService.withFootnote(
                             svgService.generateStatsCard(stats, colors, hide_border, time.value()),
                             time.notice(), colors);
-                    return createSvgResponse(svg, CardCacheProperties.STATS);
+                    return createStatsResponse(svg, time);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 450, 220, colors,
@@ -384,7 +386,7 @@ public class StatsController {
 
         Mono<WakaValue<String>> wakaTimeMono;
         if (timeCoded != null && !timeCoded.isEmpty()) {
-            wakaTimeMono = Mono.just(new WakaValue<>(timeCoded, null));
+            wakaTimeMono = Mono.just(new WakaValue<>(timeCoded, null, null));
         } else {
             wakaTimeMono = todayText(finalWakaUser);
         }
@@ -396,7 +398,7 @@ public class StatsController {
                     String svg = svgService.withFootnote(
                             svgService.generateStreakCard(stats, colors, hide_border, time.value()),
                             time.notice(), colors);
-                    return createSvgResponse(svg, CardCacheProperties.STATS);
+                    return createStatsResponse(svg, time);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Streak...", 450, 220, colors,
@@ -433,27 +435,24 @@ public class StatsController {
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
-        Mono<String> statsMono = Mono.zip(
+        return Mono.zip(
                 githubService.fetchUserStats(username),
-                allTimeText(finalWakaUser))
-                .map(tuple -> svgService.withFootnote(
-                        svgService.generateStatsCard(tuple.getT1(), colors, hide_border, tuple.getT2().value()),
-                        tuple.getT2().notice(), colors));
-
-        Mono<String> streakMono = Mono.zip(
+                allTimeText(finalWakaUser),
                 githubService.fetchStreakStats(username),
                 todayText(finalWakaUser))
-                .map(tuple -> svgService.withFootnote(
-                        svgService.generateStreakCard(tuple.getT1(), colors, hide_border, tuple.getT2().value()),
-                        tuple.getT2().notice(), colors));
-
-        return Mono.zip(statsMono, streakMono)
                 .map(tuple -> {
-                    List<com.n33miaz.stats.service.SvgService.SvgMergeItem> items = List.of(
-                            new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT1(), null),
-                            new com.n33miaz.stats.service.SvgService.SvgMergeItem(tuple.getT2(), null));
-                    String merged = svgService.mergeSvgsHorizontal(items, 5);
-                    return createSvgResponse(merged, CardCacheProperties.STATS);
+                    var allTime = tuple.getT2();
+                    var today = tuple.getT4();
+                    String stats = svgService.withFootnote(
+                            svgService.generateStatsCard(tuple.getT1(), colors, hide_border, allTime.value()),
+                            allTime.notice(), colors);
+                    String streak = svgService.withFootnote(
+                            svgService.generateStreakCard(tuple.getT3(), colors, hide_border, today.value()),
+                            today.notice(), colors);
+                    String merged = svgService.mergeSvgsHorizontal(List.of(
+                            new SvgService.SvgMergeItem(stats, null),
+                            new SvgService.SvgMergeItem(streak, null)), 5);
+                    return createStatsResponse(merged, allTime, today);
                 })
                 .onErrorResume(e -> {
                     e.printStackTrace();
@@ -560,9 +559,9 @@ public class StatsController {
         return Mono.zip(
                 githubService.fetchTopLanguages(username),
                 wakaTimeService.getWeeklyStats(finalWakaUser)
-                        .map(timed -> new WakaValue<>(timed.data().data(), wakaTimeService.dataAgeNotice(timed)))
+                        .map(timed -> wakaValue(timed.data().data(), timed))
                         .defaultIfEmpty(new WakaValue<>(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
-                                Collections.emptyList(), Collections.emptyList(), null), null)))
+                                Collections.emptyList(), Collections.emptyList(), null), null, null)))
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
                     var waka = tuple.getT2();
@@ -570,7 +569,7 @@ public class StatsController {
                             svgService.generateLanguageCard(ghLangs, waka.value(), colors, hide_border, linkUrl, focusMode,
                                     handedOver),
                             waka.notice(), colors);
-                    return createSvgResponse(svg, CardCacheProperties.STATS);
+                    return createStatsResponse(svg, waka);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Langs...", 800, 215, colors,
@@ -606,9 +605,9 @@ public class StatsController {
         return Mono.zip(
                 githubService.fetchContributions(username),
                 wakaTimeService.getDailySummaries(finalWakaUser, window)
-                        .map(timed -> new WakaValue<>(timed.data(), wakaTimeService.dataAgeNotice(timed)))
+                        .map(timed -> wakaValue(timed.data(), timed))
                         .defaultIfEmpty(new WakaValue<>(
-                                new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList()), null)))
+                                new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList()), null, null)))
                 .map(tuple -> {
                     var githubData = tuple.getT1();
                     var waka = tuple.getT2();
@@ -616,7 +615,7 @@ public class StatsController {
                             svgService.generateContributionGraph(githubData, waka.value(), colors, hide_border,
                                     username, window),
                             waka.notice(), colors);
-                    return createSvgResponse(svg, CardCacheProperties.STATS);
+                    return createStatsResponse(svg, waka);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Graph...", 800, 300, colors,
@@ -680,8 +679,11 @@ public class StatsController {
                 });
     }
 
-    /** A value rendered from WakaTime plus the optional "data from" notice. */
-    record WakaValue<T>(T value, String notice) {
+    private record WakaValue<T>(T value, String notice, Timed<?> timed) {
+    }
+
+    private <T> WakaValue<T> wakaValue(T value, Timed<?> timed) {
+        return new WakaValue<>(value, wakaTimeService.dataAgeNotice(timed), timed);
     }
 
     private Mono<WakaValue<String>> allTimeText(String wakaUser) {
@@ -690,9 +692,9 @@ public class StatsController {
                     var res = timed.data();
                     String text = (res != null && res.data() != null && res.data().text() != null)
                             ? res.data().text() : "";
-                    return new WakaValue<>(text, wakaTimeService.dataAgeNotice(timed));
+                    return wakaValue(text, timed);
                 })
-                .defaultIfEmpty(new WakaValue<>("", null));
+                .defaultIfEmpty(new WakaValue<>("", null, null));
     }
 
     private Mono<WakaValue<String>> todayText(String wakaUser) {
@@ -704,9 +706,9 @@ public class StatsController {
                         var todayData = response.data().get(response.data().size() - 1);
                         if (todayData.grandTotal() != null) text = todayData.grandTotal().text();
                     }
-                    return new WakaValue<>(text, wakaTimeService.dataAgeNotice(timed));
+                    return wakaValue(text, timed);
                 })
-                .defaultIfEmpty(new WakaValue<>("", null));
+                .defaultIfEmpty(new WakaValue<>("", null, null));
     }
 
     /** Theme colours overridden by the valid colour parameters of the request. */
@@ -737,6 +739,16 @@ public class StatsController {
 
     private ResponseEntity<String> createSvgResponse(String svg, String cardType) {
         return createSvgResponse(svg, cardCache.maxAgeFor(cardType));
+    }
+
+    private ResponseEntity<String> createStatsResponse(String svg, WakaValue<?>... values) {
+        long maxAge = cardCache.maxAgeFor(CardCacheProperties.STATS);
+        for (WakaValue<?> value : values) {
+            if (value.timed() == null || value.notice() != null) continue;
+            Duration remaining = wakaTimeService.timeUntilStale(value.timed());
+            if (remaining != null) maxAge = Math.min(maxAge, Math.max(0, remaining.toSeconds()));
+        }
+        return createSvgResponse(svg, (int) maxAge);
     }
 
     private ResponseEntity<String> createSvgResponse(String svg, int cacheAge) {

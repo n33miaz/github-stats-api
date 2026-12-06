@@ -37,6 +37,20 @@ class WakaTimeOAuthPropertiesTest {
     }
 
     @Test
+    void defaultTokenUrlRequiresRedirectUri() {
+        WakaTimeOAuthProperties properties = new WakaTimeOAuthProperties();
+        properties.setClientId("id-test");
+        properties.setClientSecret("secret-test");
+        properties.setRefreshToken("refresh-test");
+
+        assertThat(properties.isConfigured()).isFalse();
+        properties.setRedirectUri("  ");
+        assertThat(properties.isConfigured()).isFalse();
+        properties.setRedirectUri("https://example.test/callback");
+        assertThat(properties.isConfigured()).isTrue();
+    }
+
+    @Test
     void documentedEnvironmentVariablesBind() {
         Binder binder = binderFor(Map.of(
                 "WAKATIME_OAUTH_CLIENT_ID", "id-test",
