@@ -39,7 +39,8 @@ enum SampleCard {
                             new GithubService.LanguageStat("Go", "#00ADD8", 300, 30)),
                     new WakaTimeStatsResponse.Data(List.of(new WakaTimeStatsResponse.Item("Java", 60, "6 hrs"),
                             new WakaTimeStatsResponse.Item("Elixir", 40, "4 hrs")), List.of(), null),
-                    colors, false, "https://example.com/w", WeeklyFocus.Mode.TIME);
+                    colors, false, "https://example.com/w", WeeklyFocus.Mode.TIME,
+                    java.util.Set.of());
             case GRAPH -> s.generateContributionGraph(contributions(), codingTime(), colors, false, "sample-user", 7);
             case MUSIC -> s.generateMusicDashboard(new LastFmService.MusicDashboardData(
                     new LastFmService.TrackInfo("song", "Sample Artist", "Album", "", true, "", 5),
