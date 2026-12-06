@@ -1,20 +1,20 @@
-# Review guide
+# Guia de revisão
 
-How the service works is described in `README.md`. This guide only sets review priorities.
+O funcionamento do serviço está descrito no `README.md`. Este guia só define as prioridades da revisão.
 
-## Priorities
+## Prioridades
 
-1. Security: API keys, tokens and the admin secret must never reach logs, exception messages or responses.
-2. Request parameters used in SVG markup or upstream calls are validated or escaped.
-3. Responses keep the right `Cache-Control` headers.
-4. A fixed bug comes with a regression test that fails without the fix.
+1. Segurança: chaves de API, tokens e o segredo de administração nunca chegam a log, mensagem de exceção ou resposta.
+2. Parâmetro de requisição usado em SVG ou em chamada externa é validado ou escapado.
+3. As respostas mantêm os cabeçalhos `Cache-Control` certos.
+4. Correção de bug vem com teste de regressão que falha sem a correção.
 
-## Sensitive areas
+## Áreas sensíveis
 
-- `src/main/**`: public HTTP service that returns SVG cards. Flag unescaped user input in SVG, unbounded upstream calls and missing error handling for upstream rate limits.
-- `src/test/resources/snapshots/**` and `src/test/resources/visual/**`: approved visual snapshots, changed only with an explicit visual approval.
-- `**/*.md`: public text describes the subject and the outcome, with no internal process history, planning codes, personal data or local machine paths.
+- `src/main/**`: serviço HTTP público que devolve cards em SVG. Aponte entrada do usuário sem escape no SVG, chamada externa sem limite e falta de tratamento para limite de taxa da origem.
+- `src/test/resources/snapshots/**` e `src/test/resources/visual/**`: snapshots visuais aprovados, que só mudam com aprovação visual explícita.
+- `**/*.md`: texto público descreve o assunto e o resultado, sem histórico de processo interno, códigos de planejamento, dados pessoais nem caminhos da máquina local.
 
-## Comments
+## Comentários
 
-Report defects with a concrete failure scenario (input, state, wrong result). Skip formatting preferences already enforced by CI.
+Aponte defeitos com um cenário concreto de falha (entrada, estado, resultado errado). Não repita preferências de formatação que o CI já cobra.
