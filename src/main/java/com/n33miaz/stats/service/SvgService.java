@@ -503,12 +503,80 @@ public class SvgService {
     }
 
     // --- PROJECT BANNER ---
+    private String bannerIconMarkup(String icon, String title, String titleColor, double x, double y,
+            double size, double scale, String bookPaths) {
+        String kind = icon == null || icon.isBlank() ? BANNER_ICON_BOOK : icon.trim();
+        if (kind.equalsIgnoreCase(BANNER_ICON_BOOK)) {
+            return String.format(java.util.Locale.US, "<g transform=\"translate(%.1f, %.1f) scale(%.1f)\">%s</g>",
+                    x, y, scale, bookPaths);
+        }
+        if (kind.equalsIgnoreCase(BANNER_ICON_MONOGRAM)) {
+            String initials = monogramInitials(title);
+            if (initials.isEmpty()) {
+                return "";
+            }
+            return String.format(java.util.Locale.US, """
+                    <g class="banner-monogram">
+                                        <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="24" fill="#%s" fill-opacity="0.15" stroke="#%s" stroke-opacity="0.5" stroke-width="2" />
+                                        <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="central" style="font: 700 44px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s;">%s</text>
+                                    </g>""",
+                    x, y, size, size, titleColor, titleColor,
+                    x + size / 2, y + size / 2, titleColor, escapeHtml(initials));
+        }
+        if (kind.startsWith(SVG_DATA_URI_PREFIX)) {
+            return String.format(java.util.Locale.US,
+                    "<image x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\" href=\"%s\" />",
+                    x, y, size, size, escapeHtml(kind));
+        }
+        return "";
+    }
+
+    private static String monogramInitials(String title) {
+        if (title == null) {
+            return "";
+        }
+        String[] words = title.trim().split("[^\\p{L}\\p{N}]+");
+        StringBuilder out = new StringBuilder();
+        for (String w : words) {
+            if (!w.isEmpty() && out.codePointCount(0, out.length()) < 2) {
+                out.appendCodePoint(w.codePointAt(0));
+            }
+        }
+        if (out.codePointCount(0, out.length()) == 1) {
+            String first = java.util.Arrays.stream(words).filter(w -> !w.isEmpty()).findFirst().orElse("");
+            if (first.codePointCount(0, first.length()) > 1) {
+                out.appendCodePoint(first.codePointAt(first.offsetByCodePoints(0, 1)));
+            }
+        }
+        return out.toString().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    public static final String BANNER_ICON_NONE = "none";
+    public static final String BANNER_ICON_BOOK = "book";
+    public static final String BANNER_ICON_MONOGRAM = "monogram";
+
+    private static final String SVG_DATA_URI_PREFIX = "data:image/svg+xml;base64,";
+
     public String generateProjectBanner(
             String title,
             String subtitle,
             String tag,
             Map<String, String> colors,
             String linkUrl) {
+        return generateProjectBanner(title, subtitle, tag, colors, linkUrl, BANNER_ICON_BOOK);
+    }
+
+    /**
+     * {@code icon} is {@code none}, {@code book}, {@code monogram} or an SVG data URI
+     * (a resolved badge icon). A missing value keeps the book; anything else draws no icon.
+     */
+    public String generateProjectBanner(
+            String title,
+            String subtitle,
+            String tag,
+            Map<String, String> colors,
+            String linkUrl,
+            String icon) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -532,7 +600,10 @@ public class SvgService {
                 """
                 .formatted(iconColor);
 
-        int titleY = (int) (iconY + iconSize + 40);
+        String iconMarkup = bannerIconMarkup(icon, title, titleColor, iconX, iconY, iconSize, scale, iconPaths);
+        boolean hasIcon = !iconMarkup.isEmpty();
+
+        int titleY = hasIcon ? (int) (iconY + iconSize + 40) : 109;
         int subY = titleY + 25;
         int tagY = subY + 35;
         int tagWidth = estimateTextWidthBold(tag) + 40;
@@ -555,7 +626,7 @@ public class SvgService {
         String content = String.format(java.util.Locale.US,
                 """
                             <g class="fade-in">
-                                <g transform="translate(%.1f, %.1f) scale(%.1f)">%s</g>
+                                %s
                                 <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
                                 <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
                                 <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
@@ -572,7 +643,7 @@ public class SvgService {
                                 </g>
                             </g>
                         """,
-                iconX, iconY, scale, iconPaths,
+                iconMarkup,
                 titleY, escapeHtml(title),
                 subY, escapeHtml(subtitle),
                 tagX, tagY, tagWidth, titleColor, titleColor,
