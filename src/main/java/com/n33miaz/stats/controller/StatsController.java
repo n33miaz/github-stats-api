@@ -290,15 +290,38 @@ public class StatsController {
             + "Parameters: lines = lines separated by ';' (default \"Hello\", at most 10 lines, each cut at 100 characters); "
             + "color = hex text color with or without '#' (default 2f80ed); "
             + "size = font size in px (8-64, default 20); "
-            + "width = image width in px (100-1200, default 500). Text is XML-escaped.")
+            + "width = image width in px (100-1200, default 500); "
+            + "theme = color preset used for the text (color overrides it); "
+            + "animation = type (default), fade, slide, erase-left or blink; "
+            + "cursor = none, bar, underscore or block (default none, bar for blink); cursor_color = hex (default text color); "
+            + "center, v_center = true/false to center horizontally/vertically (default false); "
+            + "height = image height in px (20-200, default twice the size); "
+            + "speed = typing/transition speed multiplier (0.25-4, default 1); pause = hold time multiplier (0.1-5, default 1); "
+            + "repeat = true loops, false stops on the last line (default true, false for blink); "
+            + "font = courier (default), monospace, sans-serif or serif; weight = 400-900. "
+            + "Invalid values fall back to defaults. Text is XML-escaped.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/typing")
     public ResponseEntity<String> getTyping(
             @Parameter(description = "Lines separated by ';' (max 10 lines, 100 characters each)", example = "Hello;World") @RequestParam(defaultValue = TypingService.DEFAULT_LINE) String lines,
             @Parameter(description = "Text color (hex)", example = "2f80ed") @RequestParam(required = false) String color,
             @Parameter(description = "Font size in px (8-64)", example = "20") @RequestParam(required = false) Integer size,
-            @Parameter(description = "Image width in px (100-1200)", example = "500") @RequestParam(required = false) Integer width) {
-        return createSvgResponse(typingService.generateTyping(lines, color, size, width), CardCacheProperties.OTHERS);
+            @Parameter(description = "Image width in px (100-1200)", example = "500") @RequestParam(required = false) Integer width,
+            @Parameter(description = "Color preset for the text; color overrides it") @RequestParam(required = false) String theme,
+            @Parameter(description = "Animation: type, fade, slide, erase-left, blink", example = "type") @RequestParam(required = false) String animation,
+            @Parameter(description = "Cursor: none, bar, underscore, block") @RequestParam(required = false) String cursor,
+            @Parameter(description = "Cursor color (hex), defaults to the text color") @RequestParam(required = false) String cursor_color,
+            @Parameter(description = "Center the text horizontally") @RequestParam(required = false) String center,
+            @Parameter(description = "Center the text vertically") @RequestParam(required = false) String v_center,
+            @Parameter(description = "Image height in px (20-200)") @RequestParam(required = false) String height,
+            @Parameter(description = "Hold time multiplier (0.1-5)") @RequestParam(required = false) String pause,
+            @Parameter(description = "Speed multiplier (0.25-4)") @RequestParam(required = false) String speed,
+            @Parameter(description = "Loop (true) or stop on the last line (false)") @RequestParam(required = false) String repeat,
+            @Parameter(description = "Font: courier, monospace, sans-serif, serif") @RequestParam(required = false) String font,
+            @Parameter(description = "Font weight (400-900)") @RequestParam(required = false) String weight) {
+        TypingService.Options options = new TypingService.Options(color, size, width, theme, animation, cursor,
+                cursor_color, center, v_center, height, pause, speed, repeat, font, weight);
+        return createSvgResponse(typingService.generateTyping(lines, options), CardCacheProperties.OTHERS);
     }
 
     @Operation(summary = "Estatísticas Gerais", description = "Card com total de commits, PRs, Issues, Contribuições e Rank (GitHub + WakaTime).")
