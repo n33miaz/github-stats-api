@@ -50,7 +50,7 @@ jobs:
               lines=$(jq -er '
                 .sources | to_entries | select(length > 0) | .[]
                 | select(.value.status | IN("ok", "stale", "failing"))
-                | "- \(.key): \(.value.status), data age in seconds: \(.value.dataAgeSeconds // "none"), last failure: \(.value.lastFailureAt // "none") \(.value.lastError // "")"
+                | "- \(.key): \(.value.status), data age in seconds: \(.value.dataAgeSeconds // "none"), last failure: \(.value.lastFailureAt // "none")"
               ' <<<"$body"); then
               report=$lines
               if jq -e '[.sources[].status] | all(. == "ok")' <<<"$body" >/dev/null; then
