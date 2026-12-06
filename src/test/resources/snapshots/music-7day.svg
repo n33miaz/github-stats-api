@@ -1,0 +1,101 @@
+<svg width="800" height="215" viewBox="0 0 800 215" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+            .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
+    .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .stat-value { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .desc { font: 400 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .icon { fill: #586069; }
+
+    /* Animação Padrão de Entrada */
+    .fade-in { opacity: 0; animation: fadeInUp 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+    /* Delays padronizados */
+    .d-1 { animation-delay: 0.1s; }
+    .d-2 { animation-delay: 0.25s; }
+    .d-3 { animation-delay: 0.4s; }
+    .d-4 { animation-delay: 0.55s; }
+    .d-5 { animation-delay: 0.7s; }
+
+    @keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+        .section-header { font: 700 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #2f80ed; text-transform: uppercase; letter-spacing: 1px; }
+        .track-title { font: 700 19px 'Segoe UI', Ubuntu, Sans-Serif; fill: #2f80ed; }
+        .track-artist { font: 400 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #434d58; opacity: 0.9; }
+        .stat-title { font: 600 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #434d58; }
+        .stat-sub { font: 400 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #434d58; opacity: 0.7; }
+        .album-art { filter: drop-shadow(0px 8px 16px rgba(0,0,0,0.3)); }
+    </style>
+    <a href="https://music.example.test/profile/" target="_blank" style="cursor: pointer;">    <rect x="0.5" y="0.5" rx="10" height="214" width="799" fill="#fffefe" stroke="#e4e2e2" stroke-opacity="1" />
+
+    <defs>
+        <clipPath id="clip-main"><rect x="25" y="50" width="110" height="110" rx="6" /></clipPath>
+        <clipPath id="clip-circle"><circle cx="16" cy="16" r="16" /></clipPath>
+        <clipPath id="clip-square"><rect x="0" y="0" width="32" height="32" rx="4" /></clipPath>
+    </defs>
+
+    <!-- ESQUERDA -->
+    <g class="fade-in d-1">
+        <text x="170" y="30" text-anchor="middle" class="section-header">LAST PLAYED</text>
+        <image x="25" y="50" width="110" height="110" href="data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDkAPO/0m5OIx91KObo+bL8lunQetHN0fNl+S3ToPWjm7O9/kt06DpmvJPtN/63/wCAHN2d7fJbp0HTNHN2difJbp1PTNHN2difJbp1PTNHN0fKi+S3TqfWkG/9b/8AADm6PlRfJbp1PrQT53+jWwxGPvPQT53+jWwxGPvPQTv/ANGtuEH3n9aA/r/gICd5+zWvCD7z+tBOz/Rbblz99/SgnZ/o1ty5+8/pQT5P+jWwzIfvPQH9f8BBzdnc3yW6dB0zRzdnYnyW6dT0zRzdnYnyW6dT0zRzdHyovkt06n1oDf8Arf8A4Ac3R8qL5LdOp9aCfO/0a2GIx956CfO/0a2GIx956Cd/+jW3CD7z+tAf1/wEBO//AEa24Qfef1oJ2f6NbcufvP6UE7P9GtuXP3n9KCfJ/wBGthmQ/eegP6/4CAnyf9GthmQ/eeg4tR5UXz3D9T6UEi1HlRfPcP1PpRxaDYvz3D9T1xQG39bf8EObo+VF8lunU+tBPnf6NbDEY+89BPnf6NbDEY+89BO//RrbhB95/WgP6/4CAnf/AKNbcIPvP60E7P8ARrblz95/SgnZ/o1ty5+8/pQT5P8Ao1sMyH7z0B/X/AQE+T/o1sMyH7z0Ei1HlRfPcP1PpQSLUeVF89w/U+lHFoNi/PcP1PXFAbf1t/wQ4tBsX57h+p64o4tBub57h+g64o4tBvb57h+g64oAFqPNl+e4foPSgNv62/4IE7/9FtuEH339aCdn+jW3Ln7z+lBOwfZrXlz95/Sgnyf9GthmQ/eegP6/4CAnyf8ARrYZkP3noJFqPKi+e4fqfSjItR5UXz3D9T6UcWg2J89w/U9cUBt/W3/BDi0GxfnuH6nriji0G9vnuH6Driji0G5vnuH6DrigAWo82X57h+g9KA2/rb/ggALUebL89w/QelAHk/6TcnMh+6lAHk/6TcnMh+6lAGwfabnlz91PSgP6/wCCz//Z" clip-path="url(#clip-main)" class="album-art"/>
+        <text x="150" y="90" text-anchor="start" class="track-title">Fixture Song</text>
+        <text x="150" y="115" text-anchor="start" class="track-artist">Artist One</text>
+           <g transform="translate(170, 180)">
+      <rect x="-40" y="0" width="80" height="20" rx="10" fill="#39d353" fill-opacity="0.15"/>
+      <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="bold" fill="#39d353">3 plays</text>
+  </g>
+
+    </g>
+
+    <line x1="340" y1="30" x2="340" y2="180" stroke="#434d58" stroke-width="1" stroke-opacity="0.2" />
+
+    <!-- DIREITA -->
+    <g class="fade-in d-2">
+        <text x="460" y="30" text-anchor="middle" class="section-header">Top Artists</text>
+            <g transform="translate(370, 50)">
+        <image width='32' height='32' href='data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDkAPO/0m5OIx91KObo+bL8lunQetHN0fNl+S3ToPWjm7O9/kt06DpmvJPtN/63/wCAHN2d7fJbp0HTNHN2difJbp1PTNHN2difJbp1PTNHN0fKi+S3TqfWkG/9b/8AADm6PlRfJbp1PrQT53+jWwxGPvPQT53+jWwxGPvPQTv/ANGtuEH3n9aA/r/gICd5+zWvCD7z+tBOz/Rbblz99/SgnZ/o1ty5+8/pQT5P+jWwzIfvPQH9f8BBzdnc3yW6dB0zRzdnYnyW6dT0zRzdnYnyW6dT0zRzdHyovkt06n1oDf8Arf8A4Ac3R8qL5LdOp9aCfO/0a2GIx956CfO/0a2GIx956Cd/+jW3CD7z+tAf1/wEBO//AEa24Qfef1oJ2f6NbcufvP6UE7P9GtuXP3n9KCfJ/wBGthmQ/eegP6/4CAnyf9GthmQ/eeg4tR5UXz3D9T6UEi1HlRfPcP1PpRxaDYvz3D9T1xQG39bf8EObo+VF8lunU+tBPnf6NbDEY+89BPnf6NbDEY+89BO//RrbhB95/WgP6/4CAnf/AKNbcIPvP60E7P8ARrblz95/SgnZ/o1ty5+8/pQT5P8Ao1sMyH7z0B/X/AQE+T/o1sMyH7z0Ei1HlRfPcP1PpQSLUeVF89w/U+lHFoNi/PcP1PXFAbf1t/wQ4tBsX57h+p64o4tBub57h+g64o4tBvb57h+g64oAFqPNl+e4foPSgNv62/4IE7/9FtuEH339aCdn+jW3Ln7z+lBOwfZrXlz95/Sgnyf9GthmQ/eegP6/4CAnyf8ARrYZkP3noJFqPKi+e4fqfSjItR5UXz3D9T6UcWg2J89w/U9cUBt/W3/BDi0GxfnuH6nriji0G9vnuH6Driji0G5vnuH6DrigAWo82X57h+g9KA2/rb/ggALUebL89w/QelAHk/6TcnMh+6lAHk/6TcnMh+6lAGwfabnlz91PSgP6/wCCz//Z' clip-path='url(#clip-circle)' />
+        <text x="42" y="14" class="stat-title">Artist One</text>
+        <text x="42" y="28" class="stat-sub">5 plays</text>
+    </g>
+    <g transform="translate(370, 92)">
+        <image width='32' height='32' href='data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmwPP/ANJuTiIfcSgA3Z86b5LZOg9aADdnzpvktk6D1o5vDvf93bJ0HTNfQnzYc3h3v+7tk6Dpmjm8OxP3dsnU9M0c3h2J+7tk6npmjm7byYfktk6n1oD+vQObtvJh+S2TqfWgnzyLa1GIh996CfPP2a2GIh996Qnefslrwg++/rQAE7z9ltOEH339aUnZ/olry5++/pQTs/0W15c/ff0oJ8j/AEW1GZT99/8AP+RQH9f8FhzeNvf93bJ0HTNHN4difu7ZOp6Zo5vG2J+7tk6npmjm7byYfktk6n1oD+vQObtvJh+S2TqfWgnzz9mthiIffegnzz9mthiIffekJ3n7Ja8IPvv60ABO8/ZLXhB99/WlJ2f6La8ufvv6UE7P9FteXP339KCfI/0W1GZT99/8/wCRQH9f8FgT5H+i2ozKfvv/AJ/yKOLQeTD89y/U+lHFoPJh+e5fqfSjizGxP3ly/U9cUAHN2fJh+S2TqfWgnzz9mthiIffegnzz9lthiIffekJ3n7Ja8IPvv60ABO8/ZLXhB99/WlJ2f6La8ufvv6UE7P8ARbXlz99/SgnyP9FtRmU/ff8Az/kUB/X/AAWBPkf6LajMp++/+f8AIo4tB5MPz3L9T6UcWg8mH57l+p9KOLMbE/eXL9T1xQAcWY2J+8uX6nrijAsxvf8AeXL9B1xRxZje/wC8uX6Driji0HnTfPcv0HpQH9eohJc/ZLXhB99/WlJ2f6La8ufvv6UE7B9ltOXP339KCfIxa2ozKfvv/n/IoD+v+CwJ8j/RbUZlP33/AM/5FHFoPJh+e5fqfSji0XyYfnuX6n0o4sxsT95cv1PXFABxZjYn7y5fqeuKOLMb3/eXL9B1xQMWY3v+8uX6Driji0HnTfPcv0HpQH9eocWg86b57l+g9KAPIzc3JzKfuJQB5H+k3JzKfuJQBs/0q65c/cT0oEf/2Q==' clip-path='url(#clip-circle)' />
+        <text x="42" y="14" class="stat-title">Artist Two</text>
+        <text x="42" y="28" class="stat-sub">4 plays</text>
+    </g>
+    <g transform="translate(370, 134)">
+        <image width='32' height='32' href='data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDJA+0Zu7s7YR9xP8/5NABvG8+f93ap0HrQAbxvPn/d2qdB60AG+be/7u0j6DpmuM+R/r0/4IDN829/3dpH0HTNGTfNsT93aR9T0zQSb5tifu7SPqemaObxvIg/d2qdT60B/Xp/wQ5vG8iD93ap1I70E/aMWloNsQ++/wDn/JoJ+0YtLQbYh99/8/5NDNvP2Oz4Qfff1/z/AJ4oD+v+CwLbz9js+EH339fx/wA/lQSEH2Oz5c/ff0oJ2D7HZ8ufvv6UE/ZwLS0G6Vvvv/n/ACKA/r/gsMG+be/7u0j6Dpmgk3zbE/d2kfU9M0HN82xP3dpH1PTNHN43kQfu7VOp9aA/r0/4Ic3jeRB+7tU6n1oJ+0YtLQbYh99/8/5NBP2jFpaDbEPvv/n/ACaGbefsdnwg++/r/n/PFAf1/wAFgzbz9js+EH339f8AP+eKCdg+x2fLn77+lBOwfY7Plz99/Sgn7OBaWg3Sn77/AOf8igP6/wCCwJ+zgWloN0p++/8An/Io4s18iD95dP1PpRxZr5EH7y6fqfSjixXYn7y7k6nrigP69f8AgBzeN5EH7u1TqfWgn7Ri0tBtiH33/wA/5NBP2jFpaDbEPvv/AJ/yaGbefsdnwg++/r/n/PFAf1/wWDNvP2Oz4Qfff1/z/nignYPsdny5++/pQTsH2Oz5c/ff0oJ+zgWloN0p++/+f8igP6/4LAn7OBaWg3Sn77/5/wAijizXyIP3l0/U+lHFmvkQfvLp+p9KOLFdifvLuTqeuKA/r1/4AcWK7E/eXcnU9cUYFiu9/wB5dydB1xRxYrvf95dydB1xQMWa+fP+8un6D0oD+vX/AIAMS5+x2fCD77+v+f8APFBOwfY7Plz99/SgnYPsdny5+/J6UE/ZwLS0G6U/ff8Az/kUB/X/AAWBP2cC0tBulP33/wA/5FHFmvkQfvLp+p9KOLNfIg/eXT9SO1HFiuxP3l3J1PXFAf16/wDADixXYn7y7k6nrijixXe/7y7k6DrigYsV3v8AvLuToOuKMCzXz5/3l0/QelAf16/8AOLNfPn/AHl0/QelAH2cG7uzumb7if5/yKAPs+bu7O6Y/cT/AD/kUAbB9svOXP3E9KA/r/gI/9k=' clip-path='url(#clip-circle)' />
+        <text x="42" y="14" class="stat-title">Artist Three</text>
+        <text x="42" y="28" class="stat-sub">3 plays</text>
+    </g>
+
+    </g>
+
+    <g class="fade-in d-3">
+        <text x="680" y="30" text-anchor="middle" class="section-header">Top Albums</text>
+            <g transform="translate(590, 50)">
+        <image width='32' height='32' href='data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDkAPO/0m5OIx91KObo+bL8lunQetHN0fNl+S3ToPWjm7O9/kt06DpmvJPtN/63/wCAHN2d7fJbp0HTNHN2difJbp1PTNHN2difJbp1PTNHN0fKi+S3TqfWkG/9b/8AADm6PlRfJbp1PrQT53+jWwxGPvPQT53+jWwxGPvPQTv/ANGtuEH3n9aA/r/gICd5+zWvCD7z+tBOz/Rbblz99/SgnZ/o1ty5+8/pQT5P+jWwzIfvPQH9f8BBzdnc3yW6dB0zRzdnYnyW6dT0zRzdnYnyW6dT0zRzdHyovkt06n1oDf8Arf8A4Ac3R8qL5LdOp9aCfO/0a2GIx956CfO/0a2GIx956Cd/+jW3CD7z+tAf1/wEBO//AEa24Qfef1oJ2f6NbcufvP6UE7P9GtuXP3n9KCfJ/wBGthmQ/eegP6/4CAnyf9GthmQ/eeg4tR5UXz3D9T6UEi1HlRfPcP1PpRxaDYvz3D9T1xQG39bf8EObo+VF8lunU+tBPnf6NbDEY+89BPnf6NbDEY+89BO//RrbhB95/WgP6/4CAnf/AKNbcIPvP60E7P8ARrblz95/SgnZ/o1ty5+8/pQT5P8Ao1sMyH7z0B/X/AQE+T/o1sMyH7z0Ei1HlRfPcP1PpQSLUeVF89w/U+lHFoNi/PcP1PXFAbf1t/wQ4tBsX57h+p64o4tBub57h+g64o4tBvb57h+g64oAFqPNl+e4foPSgNv62/4IE7/9FtuEH339aCdn+jW3Ln7z+lBOwfZrXlz95/Sgnyf9GthmQ/eegP6/4CAnyf8ARrYZkP3noJFqPKi+e4fqfSjItR5UXz3D9T6UcWg2J89w/U9cUBt/W3/BDi0GxfnuH6nriji0G9vnuH6Driji0G5vnuH6DrigAWo82X57h+g9KA2/rb/ggALUebL89w/QelAHk/6TcnMh+6lAHk/6TcnMh+6lAGwfabnlz91PSgP6/wCCz//Z' clip-path='url(#clip-square)' />
+        <text x="42" y="14" class="stat-title">Album One</text>
+        <text x="42" y="28" class="stat-sub">5 plays</text>
+    </g>
+    <g transform="translate(590, 92)">
+        <image width='32' height='32' href='data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmwPP/ANJuTiIfcSgA3Z86b5LZOg9aADdnzpvktk6D1o5vDvf93bJ0HTNfQnzYc3h3v+7tk6Dpmjm8OxP3dsnU9M0c3h2J+7tk6npmjm7byYfktk6n1oD+vQObtvJh+S2TqfWgnzyLa1GIh996CfPP2a2GIh996Qnefslrwg++/rQAE7z9ltOEH339aUnZ/olry5++/pQTs/0W15c/ff0oJ8j/AEW1GZT99/8AP+RQH9f8FhzeNvf93bJ0HTNHN4difu7ZOp6Zo5vG2J+7tk6npmjm7byYfktk6n1oD+vQObtvJh+S2TqfWgnzz9mthiIffegnzz9mthiIffekJ3n7Ja8IPvv60ABO8/ZLXhB99/WlJ2f6La8ufvv6UE7P9FteXP339KCfI/0W1GZT99/8/wCRQH9f8FgT5H+i2ozKfvv/AJ/yKOLQeTD89y/U+lHFoPJh+e5fqfSjizGxP3ly/U9cUAHN2fJh+S2TqfWgnzz9mthiIffegnzz9lthiIffekJ3n7Ja8IPvv60ABO8/ZLXhB99/WlJ2f6La8ufvv6UE7P8ARbXlz99/SgnyP9FtRmU/ff8Az/kUB/X/AAWBPkf6LajMp++/+f8AIo4tB5MPz3L9T6UcWg8mH57l+p9KOLMbE/eXL9T1xQAcWY2J+8uX6nrijAsxvf8AeXL9B1xRxZje/wC8uX6Driji0HnTfPcv0HpQH9eohJc/ZLXhB99/WlJ2f6La8ufvv6UE7B9ltOXP339KCfIxa2ozKfvv/n/IoD+v+CwJ8j/RbUZlP33/AM/5FHFoPJh+e5fqfSji0XyYfnuX6n0o4sxsT95cv1PXFABxZjYn7y5fqeuKOLMb3/eXL9B1xQMWY3v+8uX6Driji0HnTfPcv0HpQH9eocWg86b57l+g9KAPIzc3JzKfuJQB5H+k3JzKfuJQBs/0q65c/cT0oEf/2Q==' clip-path='url(#clip-square)' />
+        <text x="42" y="14" class="stat-title">Album Two</text>
+        <text x="42" y="28" class="stat-sub">4 plays</text>
+    </g>
+    <g transform="translate(590, 134)">
+        <image width='32' height='32' href='data:image/jpeg;base64,/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDJA+0Zu7s7YR9xP8/5NABvG8+f93ap0HrQAbxvPn/d2qdB60AG+be/7u0j6DpmuM+R/r0/4IDN829/3dpH0HTNGTfNsT93aR9T0zQSb5tifu7SPqemaObxvIg/d2qdT60B/Xp/wQ5vG8iD93ap1I70E/aMWloNsQ++/wDn/JoJ+0YtLQbYh99/8/5NDNvP2Oz4Qfff1/z/AJ4oD+v+CwLbz9js+EH339fx/wA/lQSEH2Oz5c/ff0oJ2D7HZ8ufvv6UE/ZwLS0G6Vvvv/n/ACKA/r/gsMG+be/7u0j6Dpmgk3zbE/d2kfU9M0HN82xP3dpH1PTNHN43kQfu7VOp9aA/r0/4Ic3jeRB+7tU6n1oJ+0YtLQbYh99/8/5NBP2jFpaDbEPvv/n/ACaGbefsdnwg++/r/n/PFAf1/wAFgzbz9js+EH339f8AP+eKCdg+x2fLn77+lBOwfY7Plz99/Sgn7OBaWg3Sn77/AOf8igP6/wCCwJ+zgWloN0p++/8An/Io4s18iD95dP1PpRxZr5EH7y6fqfSjixXYn7y7k6nrigP69f8AgBzeN5EH7u1TqfWgn7Ri0tBtiH33/wA/5NBP2jFpaDbEPvv/AJ/yaGbefsdnwg++/r/n/PFAf1/wWDNvP2Oz4Qfff1/z/nignYPsdny5++/pQTsH2Oz5c/ff0oJ+zgWloN0p++/+f8igP6/4LAn7OBaWg3Sn77/5/wAijizXyIP3l0/U+lHFmvkQfvLp+p9KOLFdifvLuTqeuKA/r1/4AcWK7E/eXcnU9cUYFiu9/wB5dydB1xRxYrvf95dydB1xQMWa+fP+8un6D0oD+vX/AIAMS5+x2fCD77+v+f8APFBOwfY7Plz99/SgnYPsdny5+/J6UE/ZwLS0G6U/ff8Az/kUB/X/AAWBP2cC0tBulP33/wA/5FHFmvkQfvLp+p9KOLNfIg/eXT9SO1HFiuxP3l3J1PXFAf16/wDADixXYn7y7k6nrijixXe/7y7k6DrigYsV3v8AvLuToOuKMCzXz5/3l0/QelAf16/8AOLNfPn/AHl0/QelAH2cG7uzumb7if5/yKAPs+bu7O6Y/cT/AD/kUAbB9svOXP3E9KA/r/gI/9k=' clip-path='url(#clip-square)' />
+        <text x="42" y="14" class="stat-title">Album Three</text>
+        <text x="42" y="28" class="stat-sub">2 plays</text>
+    </g>
+
+    </g>
+
+        <g transform="translate(570, 180)">
+        <rect x="-40" y="0" width="80" height="20" rx="10" fill="#39d353" fill-opacity="0.15"/>
+        <text x="0" y="14" text-anchor="middle" font-size="10" font-weight="600" fill="#39d353">7 Days</text>
+    </g>
+
+</a>
+</svg>

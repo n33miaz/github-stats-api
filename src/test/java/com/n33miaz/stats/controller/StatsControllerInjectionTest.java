@@ -30,7 +30,7 @@ import com.n33miaz.stats.dto.StreakStatsDto;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.ShowcaseCatalog.RepoRef;
 import com.n33miaz.stats.service.ShowcaseCatalog.Showcase;
@@ -60,7 +60,7 @@ class StatsControllerInjectionTest {
     @MockitoBean
     private WakaTimeService waka;
     @MockitoBean
-    private LastFmService lastFm;
+    private MusicService musicService;
     @MockitoBean
     private BadgeService badges;
     @MockitoBean
@@ -91,7 +91,7 @@ class StatsControllerInjectionTest {
         when(waka.getWeeklyStats(anyString())).thenReturn(Mono.just(
                 new WakaTimeService.Timed<>(new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null)),
                         java.time.Instant.now())));
-        when(lastFm.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
+        when(musicService.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
         when(badges.getIconBase64(anyString())).thenReturn(Mono.just(""));
     }
 
