@@ -35,7 +35,7 @@ public class WakaTimeService {
 
     public WakaTimeService(WebClient.Builder webClientBuilder, Clock clock) {
         this.clock = clock;
-        this.webClient = webClientBuilder
+        this.webClient = webClientBuilder.clone()
                 .baseUrl("https://wakatime.com/api/v1")
                 .build();
     }

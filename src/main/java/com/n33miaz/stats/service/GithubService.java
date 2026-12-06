@@ -38,7 +38,7 @@ public class GithubService {
       @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
       Clock clock) {
     this.clock = clock;
-    this.restWebClient = webClientBuilder
+    this.restWebClient = webClientBuilder.clone()
         .baseUrl("https://api.github.com")
         .defaultHeader("Authorization", "Bearer " + token)
         .defaultHeader("Accept", "application/vnd.github.cloak-preview")

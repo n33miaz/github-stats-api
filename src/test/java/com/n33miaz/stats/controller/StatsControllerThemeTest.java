@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,7 +29,7 @@ class StatsControllerThemeTest {
     @BeforeEach
     void setUp() {
         svgService = mock(SvgService.class);
-        when(svgService.generateProjectBanner(anyString(), anyString(), anyString(), any(), anyString()))
+        when(svgService.generateProjectBanner(anyString(), anyString(), anyString(), any(), anyString(), anyString()))
                 .thenReturn("<svg/>");
         controller = new StatsController();
         ReflectionTestUtils.setField(controller, "svgService", svgService);
@@ -36,10 +37,10 @@ class StatsControllerThemeTest {
 
     @SuppressWarnings("unchecked")
     private Map<String, String> bannerColors(String titleColor, String textColor, String theme) {
-        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme);
+        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme, null).block();
         ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
         verify(svgService).generateProjectBanner(anyString(), anyString(), anyString(), captor.capture(),
-                anyString());
+                anyString(), eq("book"));
         return captor.getValue();
     }
 

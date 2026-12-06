@@ -34,7 +34,7 @@ public class BadgeService {
             Map.entry("pwsh", "powershell"),
             Map.entry("ps", "powershell"));
 
-    private static final List<String> BUNDLED_ICON_FILES = List.of("csharp", "rust", "powershell");
+    private static final List<String> BUNDLED_ICON_FILES = List.of("csharp", "rust", "powershell", "linux");
 
     private final WebClient webClient;
 
@@ -64,6 +64,11 @@ public class BadgeService {
 
     private static final String FALLBACK_ICON_BASE64 = "data:image/svg+xml;base64," +
             java.util.Base64.getEncoder().encodeToString(FALLBACK_ICON_SVG.getBytes());
+
+    /** True when {@code base64} is the placeholder returned for an unknown or failed icon. */
+    public static boolean isFallbackIcon(String base64) {
+        return FALLBACK_ICON_BASE64.equals(base64);
+    }
 
     static {
         String gmailSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"#EA4335\"><path d=\"M24 4.5v15c0 .85-.65 1.5-1.5 1.5H1.5C.65 21 0 20.35 0 19.5v-15C0 3.65.65 3 1.5 3h21C23.35 3 24 3.65 24 4.5zM12 12.81L21.3 6.25h-18.6L12 12.81zM3.25 18h17.5V8.34L12.5 13.75 3.25 8.34V18z\"/></svg>";

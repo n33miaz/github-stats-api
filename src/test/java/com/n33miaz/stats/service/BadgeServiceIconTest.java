@@ -234,4 +234,36 @@ class BadgeServiceIconTest {
         }
         assertTrue(requested.isEmpty(), "built-in icons need no download");
     }
+
+    @Test
+    void linuxBadgeNeedsNoNetwork() {
+        BadgeService s = service(Map.of());
+
+        String icon = s.getIconBase64("linux").block();
+
+        assertTrue(requested.isEmpty(), () -> "unexpected requests: " + requested);
+        assertFalse(decoded(icon).contains("stroke=\"#8b949e\""), "must not be the fallback icon");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "csharp", "rust", "powershell", "linux" })
+    void bundledIconsStayVisibleOnTheDarkBadge(String name) {
+        BadgeService s = service(Map.of());
+
+        String body = decoded(s.getIconBase64(name).block());
+
+        java.util.regex.Matcher fills = java.util.regex.Pattern
+                .compile("fill=\"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\"").matcher(body);
+        boolean visible = false;
+        while (fills.find()) {
+            String hex = fills.group(1);
+            if (hex.length() == 3) {
+                hex = hex.replaceAll("(.)", "$1$1");
+            }
+            int rgb = Integer.parseInt(hex, 16);
+            int brightest = Math.max((rgb >> 16) & 0xff, Math.max((rgb >> 8) & 0xff, rgb & 0xff));
+            visible |= brightest >= 0x60;
+        }
+        assertTrue(visible, name + " has no colour that shows on #0d1117");
+    }
 }
