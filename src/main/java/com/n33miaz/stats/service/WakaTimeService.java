@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.function.Function;
@@ -77,13 +78,28 @@ public class WakaTimeService {
     // =========================================================
 
     public Mono<Timed<WakaTimeSummaryResponse>> getDailySummaries(String username, int days) {
-        String cacheKey = username + "_" + days;
+        return getDailySummaries(username, days, ZonedDateTime.now(clock));
+    }
+
+    public Mono<Timed<WakaTimeSummaryResponse>> getDailySummaries(String username, int days, ZonedDateTime requestTime) {
+        String cacheKey = dailySummaryKey(username, days, requestTime);
+        String shadowKey = dailySummaryFallbackKey(username, days, requestTime);
         return readThrough(
                 CacheConfig.WAKATIME_SUMMARY,
                 CacheConfig.WAKATIME_SUMMARY_FALLBACK,
-                cacheKey,
+                cacheKey, shadowKey,
                 isTrackedSummary(username, days),
-                body -> isUsableSummary(body, days), fetchDailySummariesFromApi(username, days, cacheKey));
+                body -> isUsableSummary(body, days),
+                fetchDailySummariesFromApi(username, days, requestTime, cacheKey, shadowKey));
+    }
+
+    private String dailySummaryKey(String username, int days, ZonedDateTime requestTime) {
+        return dailySummaryFallbackKey(username, days, requestTime) + ":" + requestTime.toLocalDate();
+    }
+
+    // Without a date, so stale data stays available after the day changes.
+    private String dailySummaryFallbackKey(String username, int days, ZonedDateTime requestTime) {
+        return username + ":" + days + ":" + requestTime.getZone();
     }
 
     public Mono<Timed<WakaTimeAllTimeResponse>> getAllTimeStats(String username) {
@@ -123,6 +139,11 @@ public class WakaTimeService {
      */
     private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key, boolean tracked,
                                            Predicate<Object> usable, Mono<Timed<T>> fetcher) {
+        return readThrough(freshName, shadowName, key, key, tracked, usable, fetcher);
+    }
+
+    private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key, String shadowKey,
+                                           boolean tracked, Predicate<Object> usable, Mono<Timed<T>> fetcher) {
         Timed<T> cached = lookup(freshName, key, usable);
         if (cached != null) return Mono.just(cached);
 
@@ -134,7 +155,7 @@ public class WakaTimeService {
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
-                    Timed<T> stale = lookup(shadowName, key, usable);
+                    Timed<T> stale = lookup(shadowName, shadowKey, usable);
                     if (stale != null) {
                         System.out.println("    ↳ servindo dado stale de " + shadowName);
                         return Mono.just(stale);
@@ -155,41 +176,44 @@ public class WakaTimeService {
     // FETCH — chama API e popula fresh + shadow
     // =========================================================
 
-    private Mono<Timed<WakaTimeSummaryResponse>> fetchDailySummariesFromApi(String username, int days, String cacheKey) {
-        LocalDate end = LocalDate.now(clock);
+    private Mono<Timed<WakaTimeSummaryResponse>> fetchDailySummariesFromApi(
+            String username, int days, ZonedDateTime requestTime, String cacheKey, String shadowKey) {
+        LocalDate end = requestTime.toLocalDate();
         LocalDate start = end.minusDays(days);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
         return fetch(uri -> uri.path("/users/{user}/summaries")
                         .queryParam("start", start.format(fmt))
                         .queryParam("end", end.format(fmt))
-                        .build(username),
+                        .queryParam("timezone", "{zone}")
+                        .build(username, requestTime.getZone().getId()),
                 WakaTimeSummaryResponse.class, body -> isUsableSummary(body, days),
-                CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey,
+                CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey, shadowKey,
                 isTrackedSummary(username, days));
     }
 
     private Mono<Timed<WakaTimeAllTimeResponse>> fetchAllTimeStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/all_time_since_today").build(username),
                 WakaTimeAllTimeResponse.class, WakaTimeService::isUsableStats,
-                CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username,
+                CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username, username,
                 sourceHealth.isOwner(username));
     }
 
     private Mono<Timed<WakaTimeStatsResponse>> fetchWeeklyStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/stats/last_7_days").build(username),
                 WakaTimeStatsResponse.class, WakaTimeService::isUsableStats,
-                CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username,
+                CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username, username,
                 sourceHealth.isOwner(username));
     }
 
     /** OAuth first when configured; the API key request otherwise or on any OAuth failure. */
     private <T> Mono<Timed<T>> fetch(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable,
-                                     String freshName, String shadowName, String key, boolean tracked) {
+                                     String freshName, String shadowName, String key, String shadowKey,
+                                     boolean tracked) {
         return viaOAuth(uri, type, usable)
                 .switchIfEmpty(Mono.defer(() -> request(uri, authorizationHeader(), type, usable).timeout(basicTimeout)))
                 .map(body -> new Timed<>(body, clock.instant()))
-                .doOnNext(timed -> storeBoth(freshName, shadowName, key, timed, tracked));
+                .doOnNext(timed -> storeBoth(freshName, shadowName, key, shadowKey, timed, tracked));
     }
 
     private <T> Mono<T> viaOAuth(Function<UriBuilder, URI> uri, Class<T> type, Predicate<Object> usable) {
@@ -249,19 +273,24 @@ public class WakaTimeService {
         return (days == 0 || days == 7) && sourceHealth.isOwner(username);
     }
 
-    private void storeBoth(String freshName, String shadowName, String key, Object value, boolean tracked) {
+    private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value,
+                           boolean tracked) {
         Cache fresh = cacheManager.getCache(freshName);
         Cache shadow = cacheManager.getCache(shadowName);
         if (fresh != null) fresh.put(key, value);
-        if (shadow != null) shadow.put(key, value);
+        if (shadow != null) shadow.put(shadowKey, value);
         if (tracked) sourceHealth.success(freshName);
     }
 
-    // ==================================================    // REFRESH — chamado pelo CacheMaintenanceService
-    // ==================================================
+    // =========================================================
+    // REFRESH — chamado pelo CacheMaintenanceService
+    // =========================================================
     public Mono<Void> refreshDailySummaries(String username, int days) {
-        String cacheKey = username + "_" + days;
-        return fetchDailySummariesFromApi(username, days, cacheKey)
+        return Mono.defer(() -> {
+                    ZonedDateTime now = ZonedDateTime.now(clock);
+                    return fetchDailySummariesFromApi(username, days, now,
+                            dailySummaryKey(username, days, now), dailySummaryFallbackKey(username, days, now));
+                })
                 .doOnError(e -> {
                     if (isTrackedSummary(username, days)) sourceHealth.failure(CacheConfig.WAKATIME_SUMMARY);
                 })

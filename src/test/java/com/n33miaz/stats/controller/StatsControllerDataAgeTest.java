@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -52,7 +53,7 @@ class StatsControllerDataAgeTest {
         when(wakaClock.instant()).thenReturn(NOW);
         GithubService githubService = mock(GithubService.class);
         when(githubService.fetchUserStats(anyString())).thenReturn(Mono.just(STATS));
-        when(githubService.fetchStreakStats(anyString()))
+        when(githubService.fetchStreakStats(anyString(), any()))
                 .thenReturn(Mono.just(new StreakStatsDto(35, 2, "May 31 - Jun 1", 4, "May 1 - May 4")));
         when(githubService.fetchTopLanguages(anyString())).thenReturn(Mono.just(
                 List.of(new GithubService.LanguageStat("Java", "b07219", 1000, 100))));
@@ -64,12 +65,13 @@ class StatsControllerDataAgeTest {
         ReflectionTestUtils.setField(controller, "svgService", new SvgService(CLOCK));
         ReflectionTestUtils.setField(controller, "githubService", githubService);
         ReflectionTestUtils.setField(controller, "wakaTimeService", wakaMock);
+        ReflectionTestUtils.setField(controller, "clock", CLOCK);
     }
 
     private ResponseEntity<String> statsCard(Instant fetchedAt) {
         when(wakaMock.getAllTimeStats(anyString())).thenReturn(Mono.just(new Timed<>(ALL_TIME, fetchedAt)));
         ResponseEntity<String> response = controller
-                .getGithubStats("someuser", null, null, null, null, null, null, false, null).block();
+                .getGithubStats(null, "someuser", null, null, null, null, null, null, false, null).block();
         assertThat(response).isNotNull();
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         return response;
@@ -116,7 +118,7 @@ class StatsControllerDataAgeTest {
                 new Timed<>(ALL_TIME, NOW.minus(Duration.ofDays(1)).plusSeconds(1))));
 
         var pendingResponse = controller.getGithubStats(
-                "someuser", null, null, null, null, null, null, false, null).toFuture();
+                null, "someuser", null, null, null, null, null, null, false, null).toFuture();
         when(wakaClock.instant()).thenReturn(NOW.plusSeconds(2));
         assertThat(pendingStats.tryEmitValue(STATS)).isEqualTo(Sinks.EmitResult.OK);
 
@@ -131,10 +133,10 @@ class StatsControllerDataAgeTest {
                 .thenReturn(Mono.just(new Timed<>(ALL_TIME, NOW.minus(Duration.ofDays(1)).plusSeconds(40))));
         var summary = new WakaTimeSummaryResponse.Summary(
                 new WakaTimeSummaryResponse.GrandTotal(10800.0, "3 hrs"), new WakaTimeSummaryResponse.Range("2026-06-01"));
-        when(wakaMock.getDailySummaries("someuser", 0)).thenReturn(Mono.just(new Timed<>(
+        when(wakaMock.getDailySummaries(eq("someuser"), eq(0), any())).thenReturn(Mono.just(new Timed<>(
                 new WakaTimeSummaryResponse(List.of(summary)), NOW.minus(Duration.ofDays(1)).plusSeconds(15))));
 
-        var response = controller.getCombinedStats("someuser", null, null, null, null, null, null, false, null).block();
+        var response = controller.getCombinedStats(null, "someuser", null, null, null, null, null, null, false, null).block();
 
         assertThat(response).isNotNull();
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -148,7 +150,7 @@ class StatsControllerDataAgeTest {
                 .thenReturn(Mono.just(new Timed<>(WEEKLY, NOW.minus(Duration.ofHours(30)))));
 
         ResponseEntity<String> response = controller
-                .getLanguagesCard("someuser", null, null, null, null, null, null, false, "grouped", null, null).block();
+                .getLanguagesCard(null, "someuser", null, null, null, null, null, null, false, "grouped", null, null).block();
 
         assertThat(response).isNotNull();
         assertThat(response.getBody()).contains("class=\"data-age\"");
@@ -159,7 +161,7 @@ class StatsControllerDataAgeTest {
         when(wakaMock.getAllTimeStats(anyString())).thenReturn(Mono.empty());
 
         ResponseEntity<String> response = controller
-                .getGithubStats("someuser", null, null, null, null, null, null, false, null).block();
+                .getGithubStats(null, "someuser", null, null, null, null, null, null, false, null).block();
 
         assertThat(response).isNotNull();
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);

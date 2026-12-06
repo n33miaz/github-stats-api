@@ -91,6 +91,12 @@ The [`Source check`](.github/workflows/source-check.yml) workflow calls the endp
 
 To change the interval, edit the `cron` line of the workflow. Short intervals keep a free instance awake.
 
+### Card time zones
+
+Use `tz` with an IANA time zone ID, for example `/api/graph?username=example-user&tz=Europe/Lisbon`.
+`/api/streak`, `/api/layout/stats`, and `/api/graph` use it for local dates. Missing or invalid values fall back to `app.timezone`, which defaults to `America/Sao_Paulo`.
+`/api/stats` and `/api/langs` also accept `tz`. It does not change their output: lifetime and weekly totals use the reporting ranges of the upstream APIs.
+
 ### WakaTime OAuth (optional)
 
 When these environment variables are set, WakaTime data is read with a personal OAuth token (scopes `read_stats` and `read_summaries`). The refresh token is exchanged for an access token, kept in memory and renewed before it expires. Without them, or when OAuth fails, the API key request is used as before.

@@ -121,6 +121,19 @@ class WakaTimeServiceTests {
     }
 
     @Test
+    void summariesRequestSendsEncodedTimezoneMatchingDateRange() {
+        WakaTimeService service = newService();
+        apiResponder = auth -> json(HttpStatus.OK, SUMMARY_JSON);
+        var requestTime = java.time.ZonedDateTime.of(2026, 6, 1, 23, 30, 0, 0, ZoneId.of("America/Sao_Paulo"));
+
+        service.getDailySummaries("someuser", 7, requestTime).block();
+
+        String query = requests.getFirst().url().getRawQuery();
+        assertThat(query).contains("timezone=America%2FSao_Paulo");
+        assertThat(query).contains("start=2026-05-25").contains("end=2026-06-01");
+    }
+
+    @Test
     void requestsCarryKeyInAuthorizationHeaderOnly() {
         WakaTimeService service = newService();
 
@@ -288,15 +301,17 @@ class WakaTimeServiceTests {
         WakaTimeService service = newServiceWithOAuth(configuredOAuth());
         ReflectionTestUtils.setField(service, "cacheManager", caches);
         apiResponder = auth -> json(HttpStatus.OK, SUMMARY_JSON);
+        String freshKey = "someuser:7:" + clock.getZone() + ":" + java.time.LocalDate.now(clock);
+        String shadowKey = "someuser:7:" + clock.getZone();
         var previous = service.getDailySummaries("someuser", 7).block();
-        fresh.evict("someuser_7");
+        fresh.evict(freshKey);
         requests.clear();
         apiResponder = auth -> json(HttpStatus.OK, "{\"data\":[]}");
 
         assertThat(service.getDailySummaries("someuser", 7).block()).isSameAs(previous);
         assertThat(apiAuthorizations()).containsExactly("Bearer access-1", BASIC);
-        assertThat(fresh.get("someuser_7")).isNull();
-        assertThat(shadow.get("someuser_7").get()).isSameAs(previous);
+        assertThat(fresh.get(freshKey)).isNull();
+        assertThat(shadow.get(shadowKey).get()).isSameAs(previous);
     }
 
     @Test

@@ -78,6 +78,27 @@ class GithubServiceTest {
     }
 
     @Test
+    void streakIgnoresCalendarDaysAfterRequestDateWhenRequestCrossesUtcMidnight() {
+        var client = WebClient.builder().exchangeFunction(request -> jsonResponse("""
+                {"data":{"user":{"contributionsCollection":{"contributionCalendar":{
+                  "weeks":[{"contributionDays":[
+                    {"date":"2026-05-31","contributionCount":2},
+                    {"date":"2026-06-01","contributionCount":4},
+                    {"date":"2026-06-02","contributionCount":0}]}]}}}}}
+                """)).build();
+        var service = new GithubService(WebClient.builder(), "test-token", Clock.systemUTC());
+        ReflectionTestUtils.setField(service, "webClient", client);
+        ReflectionTestUtils.setField(service, "cacheManager",
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_CONTRIB, CacheConfig.GITHUB_CONTRIB_FALLBACK,
+                        CacheConfig.GITHUB_STREAK, CacheConfig.GITHUB_STREAK_FALLBACK));
+        var requestTime = java.time.ZonedDateTime.parse("2026-06-01T23:59:59Z");
+
+        var stats = service.fetchStreakStats("demo-user", requestTime).block(Duration.ofSeconds(2));
+
+        assertEquals(2, stats.currentStreak());
+    }
+
+    @Test
     void missingCalendarUsesLastGoodCalendarWithoutRefreshingIt() {
         String user = "demo-user";
         var caches = new ConcurrentMapCacheManager(CacheConfig.GITHUB_CONTRIB, CacheConfig.GITHUB_CONTRIB_FALLBACK);

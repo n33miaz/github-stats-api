@@ -36,7 +36,8 @@ import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=showcase-test")
-@org.springframework.context.annotation.Import(com.n33miaz.stats.config.HttpCacheConfig.class)
+@org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
+        com.n33miaz.stats.config.ClockConfig.class })
 class StatsControllerShowcaseTest {
 
     @Autowired
