@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -27,6 +28,48 @@ jobs:
           cache: maven
       - name: Build and test
         run: ./mvnw -B verify
+      - name: Compare profile cards with the base branch
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          APPROVAL_PREFIX: visual-aprovado-
+          APPROVAL_SHA_LENGTH: "12"
+        run: bash .github/scripts/compare-profile-cards.sh
+      - name: Render before and after images
+        if: always() && hashFiles('target/visual-diff/*.html') != ''
+        shell: bash
+        run: |
+          if ! command -v google-chrome >/dev/null; then
+            echo "::error::google-chrome is not available; the artifact has no before and after images."
+            exit 1
+          fi
+          rm -f target/visual-diff/*.png
+          missing=0
+          for page in target/visual-diff/*.html; do
+            png="${page%.html}.png"
+            chrome_status=0
+            google-chrome --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --hide-scrollbars \
+              --virtual-time-budget=5000 --window-size=960,1200 --screenshot="$PWD/$png" "file://$PWD/$page" \
+              || chrome_status=$?
+            if [ ! -s "$png" ] || [ "$(head -c 8 "$png" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+              echo "::error file=$page::no PNG image was rendered for $page (google-chrome exit $chrome_status)"
+              missing=$((missing + 1))
+            fi
+          done
+          if [ "$missing" -gt 0 ]; then
+            echo "::error::$missing before and after page(s) have no PNG image; compare the SVG files in the artifact."
+            exit 1
+          fi
+      - name: Upload before and after images
+        if: always() && hashFiles('target/visual-diff/*.svg') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profile-visual-diff
+          path: target/visual-diff/
+          retention-days: 14
 
   ci-ok:
     name: ci-ok
