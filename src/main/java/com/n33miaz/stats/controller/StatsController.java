@@ -230,7 +230,7 @@ public class StatsController {
     private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, String icon,
             Map<String, String> colors, AtomicBoolean degraded) {
         if (repo == null) {
-            return bannerIcon(icon, SvgService.BANNER_ICON_BOOK)
+            return bannerIcon(icon, SvgService.BANNER_ICON_BOOK, degraded)
                     .map(resolved -> new SvgService.SvgMergeItem(
                             svgService.generateProjectBanner(DEFAULT_BANNER_TITLE, DEFAULT_BANNER_SUBTITLE,
                                     DEFAULT_BANNER_TAG, colors, DEFAULT_BANNER_LINK, resolved),
@@ -238,7 +238,7 @@ public class StatsController {
         }
         String url = "https://github.com/" + repo.owner() + "/" + repo.name();
         return githubService.fetchRepository(repo.owner(), repo.name())
-                .flatMap(r -> bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM)
+                .flatMap(r -> bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM, degraded)
                         .map(resolved -> new SvgService.SvgMergeItem(
                                 svgService.generateProjectBanner(
                                         r.name(),
@@ -255,7 +255,7 @@ public class StatsController {
     private Mono<SvgService.SvgMergeItem> plainBanner(ShowcaseCatalog.RepoRef repo, String icon, String url,
             Map<String, String> colors, AtomicBoolean degraded) {
         degraded.set(true);
-        return bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM)
+        return bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM, degraded)
                 .map(resolved -> new SvgService.SvgMergeItem(
                         svgService.generateProjectBanner(repo.name(), DEFAULT_BANNER_SUBTITLE, DEFAULT_BANNER_TAG,
                                 colors, url, resolved),
@@ -266,7 +266,7 @@ public class StatsController {
      * Resolves a requested banner icon: none, book and monogram pass through, any other value is a
      * badge icon name (same pipeline and fallbacks as the badges). An unknown icon draws none.
      */
-    private Mono<String> bannerIcon(String requested, String defaultIcon) {
+    private Mono<String> bannerIcon(String requested, String defaultIcon, AtomicBoolean degraded) {
         if (requested == null || requested.isBlank()) {
             return Mono.just(defaultIcon);
         }
@@ -279,8 +279,14 @@ public class StatsController {
         }
         return Mono.defer(() -> badgeService.getIconBase64(name))
                 .map(base64 -> BadgeService.isFallbackIcon(base64) ? SvgService.BANNER_ICON_NONE : base64)
-                .defaultIfEmpty(SvgService.BANNER_ICON_NONE)
-                .onErrorReturn(SvgService.BANNER_ICON_NONE);
+                .switchIfEmpty(Mono.fromSupplier(() -> {
+                    degraded.set(true);
+                    return SvgService.BANNER_ICON_NONE;
+                }))
+                .onErrorResume(e -> {
+                    degraded.set(true);
+                    return Mono.just(SvgService.BANNER_ICON_NONE);
+                });
     }
 
     private Mono<SvgService.SvgMergeItem> showcasePin(ShowcaseCatalog.RepoRef repo, Map<String, String> colors,
@@ -316,7 +322,7 @@ public class StatsController {
 
         String linkUrl = DEFAULT_BANNER_LINK;
 
-        return bannerIcon(icon, SvgService.BANNER_ICON_BOOK).map(resolved -> createSvgResponse(
+        return bannerIcon(icon, SvgService.BANNER_ICON_BOOK, new AtomicBoolean()).map(resolved -> createSvgResponse(
                 svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl, resolved),
                 CardCacheProperties.OTHERS));
     }

@@ -141,4 +141,27 @@ class StatsControllerBannerIconTest {
         when(github.fetchRepository("acme", "demo-app")).thenReturn(Mono.empty());
         assertTrue(body("/api/layout/showcase?project=plain").contains("banner-monogram"));
     }
+
+    private String cacheControl(String url) throws Exception {
+        MvcResult started = mockMvc.perform(get(url)).andExpect(request().asyncStarted()).andReturn();
+        return mockMvc.perform(asyncDispatch(started)).andExpect(status().isOk()).andReturn().getResponse()
+                .getHeader("Cache-Control");
+    }
+
+    @Test
+    void showcaseIconLookupFailureUsesTheShortCache() throws Exception {
+        when(badges.getIconBase64("java")).thenReturn(Mono.error(new RuntimeException("upstream down")));
+        assertEquals("public, max-age=5", cacheControl("/api/layout/showcase?project=iconic"));
+    }
+
+    @Test
+    void showcaseIconLookupEmptyUsesTheShortCache() throws Exception {
+        when(badges.getIconBase64("java")).thenReturn(Mono.empty());
+        assertEquals("public, max-age=5", cacheControl("/api/layout/showcase?project=iconic"));
+    }
+
+    @Test
+    void showcaseResolvedIconKeepsTheLongCache() throws Exception {
+        assertEquals("public, max-age=3600", cacheControl("/api/layout/showcase?project=iconic"));
+    }
 }
