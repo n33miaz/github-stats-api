@@ -1,0 +1,484 @@
+package com.n33miaz.stats.capacity;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.n33miaz.stats.GithubStatsApiApplication;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.springframework.boot.SpringApplication;
+import org.springframework.cache.CacheManager;
+import org.springframework.context.ConfigurableApplicationContext;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Local capacity measurement. Starts a stub of the GitHub, WakaTime and Last.fm APIs on
+ * localhost with fixed latencies and realistic payload sizes, starts the application in
+ * this JVM pointed at the stub, and loads a typical card set for N made-up users. The
+ * owner is a separate made-up user warmed at startup; usage limits are off unless the
+ * {@code limit.user}, {@code limit.ip} and {@code limit.reserve} system properties set them.
+ * <p>
+ * Not a test: run it with {@code main} (see docs/capacity.md). Argument: number of users.
+ */
+public final class CapacityHarness {
+
+    private static final String OWNER = "owner-demo";
+    private static final int CLIENT_CONCURRENCY = 32;
+    private static final int WARM_ROUNDS = 3;
+    private static final Duration STARTUP_SETTLE = Duration.ofSeconds(25);
+
+    private final Map<String, AtomicLong> calls = new ConcurrentHashMap<>();
+    private final Random random = new Random(42);
+    private byte[] cover;
+
+    public static void main(String[] args) throws Exception {
+        int users = args.length > 0 ? Integer.parseInt(args[0]) : 1;
+        System.setProperty("spring.devtools.restart.enabled", "false");
+        new CapacityHarness().run(users);
+        System.exit(0);
+    }
+
+    private void run(int userCount) throws Exception {
+        cover = coverJpeg();
+        HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 1024);
+        stub.createContext("/", this::serve);
+        stub.setExecutor(Executors.newFixedThreadPool(64));
+        stub.start();
+        String base = "http://127.0.0.1:" + stub.getAddress().getPort();
+
+        List<String> users = new ArrayList<>();
+        for (int i = 1; i <= userCount; i++) {
+            users.add(String.format("user-%02d", i));
+        }
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+        ConfigurableApplicationContext app = SpringApplication.run(GithubStatsApiApplication.class,
+                "--spring.config.name=capacity",
+                "--spring.devtools.restart.enabled=false",
+                "--server.port=" + port,
+                "--github.token=stub", "--wakatime.api-key=stub", "--lastfm.api-key=stub",
+                "--github.graphql-url=" + base + "/graphql",
+                "--github.rest-url=" + base,
+                "--wakatime.base-url=" + base + "/waka",
+                "--lastfm.base-url=" + base + "/lastfm/",
+                "--stats.allowed-users=" + String.join(",", users),
+                "--stats.owner=" + OWNER,
+                "--stats.limits.max-users=" + (userCount + 1),
+                "--stats.limits.user-requests-per-minute=" + System.getProperty("limit.user", "0"),
+                "--stats.limits.ip-requests-per-minute=" + System.getProperty("limit.ip", "0"),
+                "--stats.limits.owner-reserve=" + System.getProperty("limit.reserve", "0"));
+
+        Thread.sleep(STARTUP_SETTLE.toMillis());
+        long warmupCalls = total();
+        Map<String, Long> warmupByEndpoint = snapshot();
+        reset();
+        long idleHeap = heapAfterGc();
+        CacheManager caches = app.getBean(CacheManager.class);
+        List<String> ownerCaches = new ArrayList<>();
+        for (String name : caches.getCacheNames()) {
+            if (nativeCache(caches, name).asMap().keySet().stream().anyMatch(k -> k.toString().startsWith(OWNER))) {
+                ownerCaches.add(name);
+            }
+        }
+
+        HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .executor(Executors.newFixedThreadPool(CLIENT_CONCURRENCY)).build();
+        List<URI> requests = new ArrayList<>();
+        for (String user : users) {
+            for (String path : cardSet(user)) {
+                requests.add(URI.create("http://127.0.0.1:" + port + path));
+            }
+        }
+
+        var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+        long cpu0 = os.getProcessCpuTime();
+        List<Long> cold = load(client, requests);
+        long cpu1 = os.getProcessCpuTime();
+        long coldCalls = total();
+        Map<String, Long> coldByEndpoint = snapshot();
+        reset();
+
+        List<Long> warm = new ArrayList<>();
+        for (int i = 0; i < WARM_ROUNDS; i++) {
+            warm.addAll(load(client, requests));
+        }
+        long cpu2 = os.getProcessCpuTime();
+        long warmCalls = total();
+
+        long entries = 0;
+        Map<String, Long> perCache = new TreeMap<>();
+        List<String> ownerMissing = new ArrayList<>();
+        for (String name : caches.getCacheNames()) {
+            Cache<Object, Object> nativeCache = nativeCache(caches, name);
+            nativeCache.cleanUp();
+            long size = nativeCache.estimatedSize();
+            entries += size;
+            perCache.put(name, size);
+            boolean ownerPresent = nativeCache.asMap().keySet().stream()
+                    .anyMatch(k -> k.toString().startsWith(OWNER));
+            if (ownerCaches.contains(name) && !ownerPresent) {
+                ownerMissing.add(name);
+            }
+        }
+        long heap = heapAfterGc();
+        long nonHeap = ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getUsed();
+        long direct = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+                .mapToLong(BufferPoolMXBean::getMemoryUsed).sum();
+
+        System.out.println();
+        System.out.println("=== capacity users=" + userCount + " requests/pass=" + requests.size() + " ===");
+        System.out.printf("heap idle MB=%.1f, heap after load MB=%.1f, non-heap MB=%.1f, direct MB=%.1f,"
+                + " threads=%d, working set MB=%s%n",
+                mb(idleHeap), mb(heap), mb(nonHeap), mb(direct),
+                ManagementFactory.getThreadMXBean().getThreadCount(), workingSetMb());
+        System.out.printf("cache entries=%d %s%n", entries, perCache);
+        System.out.println("caches that lost the owner's entries: " + ownerMissing);
+        System.out.printf("latency cold p50=%d p95=%d max=%d ms; warm p50=%d p95=%d max=%d ms%n",
+                pct(cold, 50), pct(cold, 95), pct(cold, 100), pct(warm, 50), pct(warm, 95), pct(warm, 100));
+        System.out.printf("cpu ms per request cold=%.1f warm=%.1f%n",
+                (cpu1 - cpu0) / 1e6 / requests.size(), (cpu2 - cpu1) / 1e6 / (requests.size() * WARM_ROUNDS));
+        System.out.println("upstream calls startup warm-up=" + warmupCalls + " " + warmupByEndpoint);
+        System.out.println("upstream calls cold pass=" + coldCalls + " " + coldByEndpoint);
+        System.out.println("upstream calls warm passes=" + warmCalls);
+        app.close();
+        stub.stop(0);
+    }
+
+    /** A typical profile README: stats, streak, languages, graph, music and three pins. */
+    private static List<String> cardSet(String user) {
+        return List.of(
+                "/api/stats?username=" + user,
+                "/api/streak?username=" + user,
+                "/api/langs?username=" + user,
+                "/api/graph?username=" + user,
+                "/api/music?user=" + user,
+                "/api/layout/pins?username=" + user + "&repo1=alpha&repo2=beta&repo3=gamma");
+    }
+
+    private List<Long> load(HttpClient client, List<URI> uris) {
+        Semaphore inFlight = new Semaphore(CLIENT_CONCURRENCY);
+        List<Long> latencies = Collections.synchronizedList(new ArrayList<>());
+        List<CompletableFuture<?>> futures = new ArrayList<>();
+        for (URI uri : uris) {
+            inFlight.acquireUninterruptibly();
+            long start = System.nanoTime();
+            futures.add(client.sendAsync(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(60)).build(),
+                    HttpResponse.BodyHandlers.discarding())
+                    .whenComplete((r, e) -> {
+                        latencies.add((System.nanoTime() - start) / 1_000_000);
+                        if (e != null || r.statusCode() != 200) {
+                            System.out.println("request failed: " + uri + " " + (e != null ? e : r.statusCode()));
+                        }
+                        inFlight.release();
+                    }));
+        }
+        CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+        return new ArrayList<>(latencies);
+    }
+
+    // ---------------------------------------------------------------- stub
+
+    private void serve(HttpExchange ex) throws IOException {
+        String path = ex.getRequestURI().getPath();
+        String query = ex.getRequestURI().getRawQuery() == null ? "" : ex.getRequestURI().getRawQuery();
+        String body;
+        try (InputStream in = ex.getRequestBody()) {
+            body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String endpoint;
+        String json = null;
+        byte[] bytes = null;
+        int latency;
+        if (path.equals("/graphql")) {
+            if (body.contains("contributionDays")) {
+                endpoint = "github graphql contributions";
+                json = contributions();
+                latency = 450;
+            } else if (body.contains("languages(first: 10")) {
+                endpoint = "github graphql languages";
+                json = languages();
+                latency = 900;
+            } else if (body.contains("repository(owner")) {
+                endpoint = "github graphql repository";
+                json = "{\"data\":{\"repository\":{\"name\":\"alpha\",\"description\":\"Sample project\","
+                        + "\"stargazerCount\":12,\"forkCount\":3,\"primaryLanguage\":{\"name\":\"Java\","
+                        + "\"color\":\"#b07219\"},\"object\":{\"history\":{\"totalCount\":321}}}}}";
+                latency = 300;
+            } else {
+                endpoint = "github graphql stats";
+                json = stats();
+                latency = 500;
+            }
+        } else if (path.startsWith("/search/commits")) {
+            endpoint = "github rest search";
+            json = "{\"total_count\":1234,\"incomplete_results\":false,\"items\":[]}";
+            latency = 400;
+        } else if (path.startsWith("/waka/")) {
+            if (path.endsWith("/summaries")) {
+                endpoint = "wakatime summaries";
+                json = summaries(query);
+                latency = 450;
+            } else if (path.endsWith("/all_time_since_today")) {
+                endpoint = "wakatime all_time";
+                json = "{\"data\":{\"text\":\"1,234 hrs 5 mins\",\"total_seconds\":4442700.0,"
+                        + "\"is_up_to_date\":true,\"percent_calculated\":100}}";
+                latency = 300;
+            } else {
+                endpoint = "wakatime stats";
+                json = weeklyStats();
+                latency = 500;
+            }
+        } else if (path.startsWith("/lastfm/")) {
+            String method = param(query, "method");
+            endpoint = "lastfm " + method;
+            String subject = param(query, "user") != null ? param(query, "user") : param(query, "artist");
+            json = lastFm(method, subject, "http://" + ex.getRequestHeaders().getFirst("Host"));
+            latency = 250;
+        } else if (path.startsWith("/img/")) {
+            endpoint = "image download";
+            bytes = cover;
+            latency = 120;
+        } else {
+            endpoint = "unknown " + path;
+            json = "{}";
+            latency = 0;
+        }
+        calls.computeIfAbsent(endpoint, k -> new AtomicLong()).incrementAndGet();
+        sleep(latency + random.nextInt(Math.max(1, latency / 5)));
+        byte[] out = bytes != null ? bytes : json.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", bytes != null ? "image/jpeg" : "application/json");
+        ex.sendResponseHeaders(200, out.length);
+        ex.getResponseBody().write(out);
+        ex.close();
+    }
+
+    private static String stats() {
+        StringBuilder nodes = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            nodes.append(i == 0 ? "" : ",").append("{\"stargazers\":{\"totalCount\":").append(i % 7).append("}}");
+        }
+        return "{\"data\":{\"user\":{\"pullRequests\":{\"totalCount\":87},\"issues\":{\"totalCount\":23},"
+                + "\"repositoriesContributedTo\":{\"totalCount\":14},\"followers\":{\"totalCount\":56},"
+                + "\"contributionsCollection\":{\"contributionCalendar\":{\"totalContributions\":987}},"
+                + "\"repositories\":{\"nodes\":[" + nodes + "]}}}}";
+    }
+
+    private static String contributions() {
+        StringBuilder weeks = new StringBuilder();
+        LocalDate day = LocalDate.now().minusDays(370);
+        for (int w = 0; w < 53; w++) {
+            weeks.append(w == 0 ? "" : ",").append("{\"contributionDays\":[");
+            for (int d = 0; d < 7; d++) {
+                weeks.append(d == 0 ? "" : ",").append("{\"date\":\"").append(day).append("\",\"contributionCount\":")
+                        .append((w * 7 + d) % 9).append(",\"color\":\"#40c463\"}");
+                day = day.plusDays(1);
+            }
+            weeks.append("]}");
+        }
+        return "{\"data\":{\"user\":{\"contributionsCollection\":{\"contributionCalendar\":{\"weeks\":["
+                + weeks + "]}}}}}";
+    }
+
+    private static final String[] LANGS = { "Java", "TypeScript", "JavaScript", "Python", "CSS", "HTML", "Shell",
+            "Go", "Rust", "C#", "Kotlin", "Dockerfile" };
+
+    private static String languages() {
+        StringBuilder repos = new StringBuilder();
+        for (int r = 0; r < 100; r++) {
+            repos.append(r == 0 ? "" : ",").append("{\"name\":\"repo-").append(r).append("\",\"languages\":{\"edges\":[");
+            for (int l = 0; l < 5; l++) {
+                repos.append(l == 0 ? "" : ",").append("{\"size\":").append(10_000 + r * 97 + l * 1_000)
+                        .append(",\"node\":{\"name\":\"").append(LANGS[(r + l) % LANGS.length])
+                        .append("\",\"color\":\"#3572A5\"}}");
+            }
+            repos.append("]}}");
+        }
+        return "{\"data\":{\"user\":{\"repositories\":{\"nodes\":[" + repos + "]}}}}";
+    }
+
+    private static String items(int count) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < count; i++) {
+            sb.append(i == 0 ? "" : ",").append("{\"name\":\"").append(LANGS[i % LANGS.length])
+                    .append("\",\"total_seconds\":").append(3600 - i * 100).append(",\"percent\":")
+                    .append(20 - i).append(".5,\"digital\":\"1:00:00\",\"text\":\"1 hr ").append(i)
+                    .append(" mins\",\"hours\":1,\"minutes\":").append(i).append(",\"seconds\":0}");
+        }
+        return sb.append("]").toString();
+    }
+
+    private static String summaries(String query) {
+        LocalDate start = LocalDate.parse(param(query, "start"));
+        LocalDate end = LocalDate.parse(param(query, "end"));
+        StringBuilder days = new StringBuilder();
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            days.append(days.isEmpty() ? "" : ",").append("{\"grand_total\":{\"total_seconds\":14400.0,"
+                    + "\"text\":\"4 hrs\",\"digital\":\"4:00\",\"hours\":4,\"minutes\":0},\"range\":{\"date\":\"")
+                    .append(d).append("\",\"start\":\"").append(d).append("T00:00:00Z\",\"end\":\"").append(d)
+                    .append("T23:59:59Z\"},\"languages\":").append(items(10)).append(",\"editors\":")
+                    .append(items(2)).append(",\"projects\":").append(items(6)).append(",\"categories\":")
+                    .append(items(2)).append(",\"operating_systems\":").append(items(1)).append(",\"machines\":")
+                    .append(items(1)).append(",\"dependencies\":").append(items(8)).append("}");
+        }
+        return "{\"data\":[" + days + "],\"cumulative_total\":{\"seconds\":0}}";
+    }
+
+    private static String weeklyStats() {
+        return "{\"data\":{\"languages\":" + items(30) + ",\"editors\":" + items(3) + ",\"projects\":" + items(15)
+                + ",\"operating_systems\":" + items(2) + ",\"categories\":" + items(2) + ",\"machines\":" + items(2)
+                + ",\"human_readable_total\":\"28 hrs 10 mins\",\"total_seconds\":101400.0}}";
+    }
+
+    private static final String PLACEHOLDER = "https://lastfm.freetls.fastly.net/i/u/300x300/"
+            + "2a96cbd8b46e442fc41c2b86b821562f.png";
+
+    private static String images(String url) {
+        return "[{\"#text\":\"" + url + "\",\"size\":\"small\"},{\"#text\":\"" + url + "\",\"size\":\"medium\"},"
+                + "{\"#text\":\"" + url + "\",\"size\":\"large\"},{\"#text\":\"" + url + "\",\"size\":\"extralarge\"}]";
+    }
+
+    private static String lastFm(String method, String user, String origin) {
+        String u = user == null ? "artist" : user;
+        return switch (method) {
+            case "user.getrecenttracks" -> "{\"recenttracks\":{\"track\":[{\"name\":\"Song for " + u
+                    + "\",\"artist\":{\"#text\":\"Band " + u + "\",\"mbid\":\"\"},\"album\":{\"#text\":\"Record "
+                    + u + "\",\"mbid\":\"\"},\"image\":" + images(origin + "/img/" + u + "-track.jpg")
+                    + ",\"@attr\":{\"nowplaying\":\"true\"},\"url\":\"https://example.invalid/track\"}],"
+                    + "\"@attr\":{\"user\":\"" + u + "\",\"totalPages\":\"9000\",\"total\":\"9000\"}}}";
+            case "track.getInfo" -> "{\"track\":{\"name\":\"Song\",\"userplaycount\":\"42\",\"listeners\":\"1000\","
+                    + "\"playcount\":\"50000\",\"toptags\":{\"tag\":[{\"name\":\"rock\"},{\"name\":\"indie\"}]},"
+                    + "\"wiki\":{\"summary\":\"" + "x".repeat(1500) + "\"}}}";
+            case "user.gettopartists" -> {
+                StringBuilder sb = new StringBuilder("{\"topartists\":{\"artist\":[");
+                for (int i = 0; i < 3; i++) {
+                    sb.append(i == 0 ? "" : ",").append("{\"name\":\"Artist ").append(u).append('-').append(i)
+                            .append("\",\"playcount\":\"").append(300 - i * 50).append("\",\"image\":")
+                            .append(images(PLACEHOLDER)).append('}');
+                }
+                yield sb.append("]}}").toString();
+            }
+            case "user.gettopalbums" -> {
+                StringBuilder sb = new StringBuilder("{\"topalbums\":{\"album\":[");
+                for (int i = 0; i < 3; i++) {
+                    sb.append(i == 0 ? "" : ",").append("{\"name\":\"Album ").append(u).append('-').append(i)
+                            .append("\",\"playcount\":\"").append(120 - i * 20).append("\",\"artist\":{\"#text\":"
+                                    + "\"Artist\",\"name\":\"Artist\"},\"image\":")
+                            .append(images(origin + "/img/" + u + "-album-" + i + ".jpg")).append('}');
+                }
+                yield sb.append("]}}").toString();
+            }
+            default -> "{\"topalbums\":{\"album\":[{\"name\":\"Best of\",\"playcount\":\"999\",\"artist\":{\"#text\":"
+                    + "\"Artist\"},\"image\":" + images(origin + "/img/artist-" + Math.abs(u.hashCode() % 100000)
+                    + ".jpg") + "}]}}";
+        };
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static String param(String query, String name) {
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(name)) {
+                return java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
+
+    private byte[] coverJpeg() throws IOException {
+        BufferedImage image = new BufferedImage(300, 300, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 300; y++) {
+            for (int x = 0; x < 300; x++) {
+                int noise = random.nextInt(40);
+                image.setRGB(x, y, ((x * 255 / 300 + noise) % 256) << 16 | ((y * 255 / 300) % 256) << 8 | noise * 3);
+            }
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpg", out);
+        return out.toByteArray();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Cache<Object, Object> nativeCache(CacheManager manager, String name) {
+        return (Cache<Object, Object>) manager.getCache(name).getNativeCache();
+    }
+
+    private long total() {
+        return calls.values().stream().mapToLong(AtomicLong::get).sum();
+    }
+
+    private Map<String, Long> snapshot() {
+        Map<String, Long> map = new TreeMap<>();
+        calls.forEach((k, v) -> map.put(k, v.get()));
+        return map;
+    }
+
+    private void reset() {
+        calls.clear();
+    }
+
+    private static long heapAfterGc() throws InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            System.gc();
+            Thread.sleep(200);
+        }
+        return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+    }
+
+    private static String workingSetMb() {
+        try {
+            Process p = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    "(Get-Process -Id " + ProcessHandle.current().pid() + ").WorkingSet64").start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            return String.format("%.1f", Long.parseLong(out) / 1048576.0);
+        } catch (Exception e) {
+            return "n/a";
+        }
+    }
+
+    private static double mb(long bytes) {
+        return bytes / 1048576.0;
+    }
+
+    private static long pct(List<Long> values, int percentile) {
+        List<Long> sorted = new ArrayList<>(values);
+        Collections.sort(sorted);
+        int index = (int) Math.ceil(percentile / 100.0 * sorted.size()) - 1;
+        return sorted.get(Math.max(0, Math.min(index, sorted.size() - 1)));
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
