@@ -34,7 +34,7 @@ public class BadgeService {
             Map.entry("pwsh", "powershell"),
             Map.entry("ps", "powershell"));
 
-    private static final List<String> BUNDLED_ICON_FILES = List.of("csharp", "rust", "powershell");
+    private static final List<String> BUNDLED_ICON_FILES = List.of("csharp", "rust", "powershell", "linux");
 
     private final WebClient webClient;
 
