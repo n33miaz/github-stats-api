@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -62,13 +63,13 @@ class StatsControllerHideConfiguredTest {
     @BeforeEach
     void stubServices() {
         when(githubService.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of()));
-        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeStatsResponse(
+        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeStatsResponse(
                 new WakaTimeStatsResponse.Data(List.of(
                         new WakaTimeStatsResponse.Item("Java", 30, "3 hrs"),
                         new WakaTimeStatsResponse.Item("Python", 10, "1 hr"),
                         new WakaTimeStatsResponse.Item("PowerShell", 20, "2 hrs"),
                         new WakaTimeStatsResponse.Item("Markdown", 30, "3 hrs"),
-                        new WakaTimeStatsResponse.Item("JSON", 10, "1 hr")), List.of(), null))));
+                        new WakaTimeStatsResponse.Item("JSON", 10, "1 hr")), List.of(), null)), Instant.now())));
     }
 
     private String card(String hide) throws Exception {

@@ -1,0 +1,195 @@
+package com.n33miaz.stats.service;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.n33miaz.stats.config.WakaTimeOAuthProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Mono;
+import reactor.netty.http.client.HttpClientRequest;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+
+/**
+ * Exchanges the configured refresh token for an access token and keeps both in
+ * memory. The access token is reused until shortly before it expires; the
+ * newest refresh token returned by WakaTime replaces the configured one. Any
+ * failed renewal reuses a still-valid access token when available.
+ * Exchanges are spaced by a minimum interval and run independently of the
+ * caller, so a caller timeout never discards a rotated refresh token.
+ */
+@Component
+public class WakaTimeTokenProvider {
+
+    private static final Logger log = LoggerFactory.getLogger(WakaTimeTokenProvider.class);
+
+    private final WakaTimeOAuthProperties properties;
+    private final WebClient webClient;
+    private final Clock clock;
+
+    private String refreshToken;
+    private AccessToken current;
+    private Mono<String> inFlight;
+    private Instant retryAfter = Instant.MIN;
+    private Instant lastExchange = Instant.MIN;
+
+    @Autowired
+    public WakaTimeTokenProvider(WakaTimeOAuthProperties properties, WebClient.Builder webClientBuilder) {
+        this(properties, webClientBuilder, Clock.systemUTC());
+    }
+
+    WakaTimeTokenProvider(WakaTimeOAuthProperties properties, WebClient.Builder webClientBuilder, Clock clock) {
+        this.properties = properties;
+        this.webClient = webClientBuilder.build();
+        this.clock = clock;
+        this.refreshToken = properties.getRefreshToken();
+    }
+
+    public boolean isConfigured() {
+        return properties.isConfigured();
+    }
+
+    public Duration attemptTimeout() {
+        return properties.getAttemptTimeout();
+    }
+
+    /** Emits a valid access token, or completes empty when OAuth is unavailable. */
+    public synchronized Mono<String> accessToken() {
+        if (!isConfigured()) return Mono.empty();
+        Instant now = clock.instant();
+        if (current != null && now.isBefore(current.expiresAt().minus(properties.getRenewBefore()))) {
+            return Mono.just(current.value());
+        }
+        if (inFlight != null) return inFlight.switchIfEmpty(Mono.defer(this::validCurrentToken));
+        if (now.isBefore(retryAfter) || now.isBefore(lastExchange.plus(minExchangeInterval()))) {
+            return Mono.defer(this::validCurrentToken);
+        }
+        lastExchange = now;
+        Mono<String> exchange = exchange()
+                .onErrorResume(e -> {
+                    markFailure(e);
+                    return Mono.empty();
+                })
+                .doFinally(signal -> clearInFlight())
+                .cache();
+        inFlight = exchange;
+        exchange.subscribe();
+        return exchange.switchIfEmpty(Mono.defer(this::validCurrentToken));
+    }
+
+    private synchronized Mono<String> validCurrentToken() {
+        return current != null && clock.instant().isBefore(current.expiresAt())
+                ? Mono.just(current.value()) : Mono.empty();
+    }
+
+    /**
+     * Drops the cached access token so a later call renews it. A token rejected
+     * right after it was issued points to a lasting problem, so renewal then
+     * waits for the failure back-off instead of exchanging again at once.
+     */
+    public synchronized void invalidate(String token) {
+        if (current == null || !current.value().equals(token)) return;
+        Instant now = clock.instant();
+        if (now.isBefore(current.issuedAt().plus(minExchangeInterval()))) {
+            retryAfter = now.plus(properties.getRetryAfterFailure());
+            log.warn("WakaTime rejected a freshly issued OAuth token; using the API key path");
+        }
+        current = null;
+    }
+
+    private Duration minExchangeInterval() {
+        Duration configured = properties.getMinExchangeInterval();
+        return configured.compareTo(properties.getRenewBefore()) >= 0 ? configured : properties.getRenewBefore();
+    }
+
+    private Mono<String> exchange() {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("client_id", properties.getClientId());
+        form.add("client_secret", properties.getClientSecret());
+        form.add("grant_type", "refresh_token");
+        form.add("refresh_token", refreshToken);
+        if (StringUtils.hasText(properties.getRedirectUri())) {
+            form.add("redirect_uri", properties.getRedirectUri());
+        }
+        return webClient.post()
+                .uri(properties.getTokenUrl())
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(BodyInserters.fromFormData(form))
+                .httpRequest(request -> {
+                    // The shared client's shorter response timeout would otherwise cut the exchange off.
+                    if (request.getNativeRequest() instanceof HttpClientRequest nativeRequest) {
+                        nativeRequest.responseTimeout(properties.getExchangeTimeout());
+                    }
+                })
+                .retrieve()
+                .bodyToMono(TokenResponse.class)
+                .switchIfEmpty(Mono.error(new IllegalStateException("empty token response")))
+                .timeout(properties.getExchangeTimeout())
+                .map(this::store);
+    }
+
+    private synchronized String store(TokenResponse response) {
+        if (!StringUtils.hasText(response.accessToken())) {
+            throw new IllegalStateException("token response without access_token");
+        }
+        Instant now = clock.instant();
+        current = new AccessToken(response.accessToken(), now, expiry(response, now));
+        if (StringUtils.hasText(response.refreshToken())) {
+            refreshToken = response.refreshToken();
+        }
+        return current.value();
+    }
+
+    private Instant expiry(TokenResponse response, Instant now) {
+        if (response.expiresIn() != null && response.expiresIn() > 0) {
+            return now.plusSeconds(response.expiresIn());
+        }
+        if (StringUtils.hasText(response.expiresAt())) {
+            try {
+                return OffsetDateTime.parse(response.expiresAt()).toInstant();
+            } catch (RuntimeException ignored) {
+                // fall through to the configured default
+            }
+        }
+        return now.plus(properties.getDefaultTokenTtl());
+    }
+
+    private synchronized void markFailure(Throwable e) {
+        retryAfter = clock.instant().plus(properties.getRetryAfterFailure());
+        log.warn("WakaTime OAuth token refresh failed ({})", describe(e));
+    }
+
+    static String describe(Throwable e) {
+        return e instanceof WebClientResponseException w
+                ? "HTTP " + w.getStatusCode().value()
+                : e.getClass().getSimpleName();
+    }
+
+    private synchronized void clearInFlight() {
+        inFlight = null;
+    }
+
+    private record AccessToken(String value, Instant issuedAt, Instant expiresAt) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record TokenResponse(
+            @JsonProperty("access_token") String accessToken,
+            @JsonProperty("refresh_token") String refreshToken,
+            @JsonProperty("expires_in") Long expiresIn,
+            @JsonProperty("expires_at") String expiresAt) {
+    }
+}

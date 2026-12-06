@@ -294,4 +294,79 @@ class TypingAnimationsTest {
             parse(svg);
         }
     }
-}
+
+    private static Options opts(String animation, String cursor, String center, String font, Integer size,
+            Integer width) {
+        return new Options(null, size, width, null, animation, cursor, null, center, null, null, null, null, null,
+                font, null);
+    }
+
+    private static double baseX(Document d) {
+        Element r = (Element) d.getElementsByTagName("clipPath").item(0).getFirstChild();
+        return Double.parseDouble(r.getAttribute("x"));
+    }
+
+    private static double sumAt(Document d, String attr, int index) {
+        var all = d.getElementsByTagName("animate");
+        double sum = 0;
+        for (int i = 0; i < all.getLength(); i++) {
+            Element e = (Element) all.item(i);
+            if (attr.equals(e.getAttribute("attributeName"))
+                    && e.getParentNode().getNodeName().equals("rect")
+                    && e.getParentNode().getParentNode().getNodeName().equals("clipPath")) {
+                sum += Double.parseDouble(e.getAttribute("values").split(";")[index]);
+            }
+        }
+        return sum;
+    }
+
+    @Test
+    void proportionalFontHoldRevealCoversTheCanvasWhenTheEstimateFallsShort() throws Exception {
+        Document d = render("W".repeat(40), opts("type", null, null, "serif", 20, 1000));
+        assertEquals(1000, baseX(d) + sumAt(d, "x", 2) + sumAt(d, "width", 2), 0.01);
+        assertEquals(0, sumAt(d, "width", 4), 0.01);
+    }
+
+    @Test
+    void proportionalFontHoldRevealCoversTheCanvasWhenCentered() throws Exception {
+        Document d = render("W".repeat(40), opts("type", null, "true", "serif", 20, 1000));
+        assertEquals(0, baseX(d) + sumAt(d, "x", 2), 0.01);
+        assertEquals(1000, sumAt(d, "width", 2), 0.01);
+    }
+
+    @Test
+    void typeCursorFollowsTheShrinkingRevealWhileDeleting() throws Exception {
+        Document d = render("Hello;World", opts("type", "bar", null, null, null, null));
+        var rects = d.getElementsByTagName("rect");
+        Element cursorMove = null;
+        for (int i = 0; i < rects.getLength(); i++) {
+            Element r = (Element) rects.item(i);
+            if (r.getParentNode().getNodeName().equals("g")) {
+                cursorMove = (Element) r.getElementsByTagName("animate").item(0);
+                break;
+            }
+        }
+        assertNotNull(cursorMove);
+        assertEquals("x", cursorMove.getAttribute("attributeName"));
+        String[] v = cursorMove.getAttribute("values").split(";");
+        assertEquals(v[0], v[4]);
+        assertFalse(v[2].equals(v[4]));
+    }
+
+    @Test
+    void typeCursorStaysAtTheEndOfTheKeptFinalLine() throws Exception {
+        Document d = render("Hello", new Options(null, null, null, null, "type", "bar", null, null, null, null,
+                null, null, "false", null, null));
+        var rects = d.getElementsByTagName("rect");
+        Element g = null;
+        for (int i = 0; i < rects.getLength(); i++) {
+            Element r = (Element) rects.item(i);
+            if (r.getParentNode().getNodeName().equals("g")) {
+                g = (Element) r.getElementsByTagName("animate").item(0);
+                break;
+            }
+        }
+        String[] v = g.getAttribute("values").split(";");
+        assertEquals(v[2], v[4]);
+        assertEquals(v[2], v[5]);
+    }}

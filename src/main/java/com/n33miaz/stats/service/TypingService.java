@@ -115,19 +115,21 @@ public class TypingService {
     }
 
     enum Font {
-        COURIER("courier", "'Courier New', Courier, monospace", CHAR_RATIO),
-        MONOSPACE("monospace", "'DejaVu Sans Mono', Menlo, Consolas, monospace", CHAR_RATIO),
-        SANS("sans-serif", "'Segoe UI', Ubuntu, Arial, sans-serif", 0.62),
-        SERIF("serif", "Georgia, 'Times New Roman', serif", 0.62);
+        COURIER("courier", "'Courier New', Courier, monospace", CHAR_RATIO, false),
+        MONOSPACE("monospace", "'DejaVu Sans Mono', Menlo, Consolas, monospace", CHAR_RATIO, false),
+        SANS("sans-serif", "'Segoe UI', Ubuntu, Arial, sans-serif", 0.62, true),
+        SERIF("serif", "Georgia, 'Times New Roman', serif", 0.62, true);
 
         final String key;
         final String stack;
         final double ratio;
+        final boolean proportional;
 
-        Font(String key, String stack, double ratio) {
+        Font(String key, String stack, double ratio, boolean proportional) {
             this.key = key;
             this.stack = stack;
             this.ratio = ratio;
+            this.proportional = proportional;
         }
 
         static Font parse(String raw) {
@@ -257,10 +259,13 @@ public class TypingService {
                         "<animate attributeName=\"x\" values=\"%s\" keyTimes=\"%s\" %s/>",
                         join(l, l, l, l, s.keep() ? l : r, l), keyTimes, c.timing()));
             }
+            if (c.font().proportional) {
+                appendHoldReveal(sb, c, s, left, fullWidth, keyTimes);
+            }
             sb.append(String.format(Locale.ROOT, "</rect></clipPath>%n"));
             sb.append(String.format(Locale.ROOT, "  <text %s clip-path=\"url(#c%d)\" %s%n", textAttrs, i, textTail));
             if (c.cursor() != CursorStyle.NONE) {
-                appendFollowingCursor(sb, c, s, left, fullWidth, keyTimes, total);
+                appendFollowingCursor(sb, anim, c, s, left, fullWidth, keyTimes, total);
             }
             return;
         }
@@ -287,11 +292,32 @@ public class TypingService {
         sb.append(String.format(Locale.ROOT, "  </g>%n"));
     }
 
-    private void appendFollowingCursor(StringBuilder sb, Canvas c, Span s, double left, double fullWidth,
+    /**
+     * Proportional glyph widths are only estimated, so while a line is held the reveal is widened to the whole
+     * canvas. The extra size is added on top of the typing animation and is dropped when the line starts leaving.
+     */
+    private void appendHoldReveal(StringBuilder sb, Canvas c, Span s, double left, double fullWidth,
+            String keyTimes) {
+        String none = "0";
+        String extraWidth = num(Math.max(0, c.width() - fullWidth));
+        String extraX = num(-left);
+        String kept = s.keep() ? extraWidth : none;
+        String keptX = s.keep() ? extraX : none;
+        sb.append(String.format(Locale.ROOT,
+                "<animate attributeName=\"width\" additive=\"sum\" calcMode=\"discrete\" values=\"%s\" "
+                        + "keyTimes=\"%s\" %s/>",
+                join(none, none, extraWidth, kept, kept, kept), keyTimes, c.timing()));
+        sb.append(String.format(Locale.ROOT,
+                "<animate attributeName=\"x\" additive=\"sum\" calcMode=\"discrete\" values=\"%s\" "
+                        + "keyTimes=\"%s\" %s/>",
+                join(none, none, extraX, keptX, keptX, keptX), keyTimes, c.timing()));
+    }
+    private void appendFollowingCursor(StringBuilder sb, Animation anim, Canvas c, Span s, double left, double fullWidth,
             String keyTimes, double total) {
         String from = num(cursorX(c, left));
         String to = num(cursorX(c, left + fullWidth));
-        String xValues = join(from, from, to, to, to, s.keep() ? to : from);
+        String leave = s.keep() || anim != Animation.TYPE ? to : from;
+        String xValues = join(from, from, to, to, leave, s.keep() ? to : from);
         String move = String.format(Locale.ROOT, "<animate attributeName=\"x\" values=\"%s\" keyTimes=\"%s\" %s/>",
                 xValues, keyTimes, c.timing());
         List<String> vals = new ArrayList<>();

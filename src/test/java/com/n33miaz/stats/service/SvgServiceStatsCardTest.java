@@ -11,6 +11,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.n33miaz.stats.dto.StreakStatsDto;
@@ -54,6 +56,22 @@ class SvgServiceStatsCardTest {
     private String card() {
         StatsData stats = new StatsData(321, 845, 7, 12, 3, new Rank("B", 40.0));
         return svgService.generateStatsCard(stats, Map.of(), false, "1,234 hrs 5 mins");
+    }
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void footnoteUsesAsciiCoordinatesUnderArabicLocale() {
+        Locale original = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+
+            String svg = svgService.withFootnote("<svg width=\"450\" height=\"220\"></svg>",
+                    "data from 2026-05-31", Map.of());
+
+            assertTrue(svg.contains("class=\"data-age\" x=\"440\" y=\"214\""), svg);
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, original);
+        }
     }
 
     @Test
