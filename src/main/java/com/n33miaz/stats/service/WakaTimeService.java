@@ -46,7 +46,7 @@ public class WakaTimeService {
     @Value("${wakatime.api-key}")
     private String apiKey;
 
-    /** WakaTime account that owns the API key; its requests go to {@code /users/current}. */
+    /** WakaTime account that owns the API key and the OAuth token; its requests go to {@code /users/current}. */
     @Value("${wakatime.key-owner:" + UserRestrictionFilter.DEFAULT_ALLOWED_USER + "}")
     private String keyOwner = UserRestrictionFilter.DEFAULT_ALLOWED_USER;
 
