@@ -209,6 +209,24 @@ public class SvgService {
     public record BadgeItem(String label, String iconBase64) {
     }
 
+    private static final java.util.regex.Pattern ROOT_SIZE = java.util.regex.Pattern
+            .compile("<svg[^>]*?width=\"(\\d+)\"[^>]*?height=\"(\\d+)\"");
+
+    /** Adds a small, low-contrast note in the bottom-right corner; no-op without note or size. */
+    public String withFootnote(String svg, String note, Map<String, String> colors) {
+        if (svg == null || note == null || note.isBlank()) return svg;
+        java.util.regex.Matcher m = ROOT_SIZE.matcher(svg);
+        int end = svg.lastIndexOf("</svg>");
+        if (!m.find() || end < 0) return svg;
+        int width = Integer.parseInt(m.group(1));
+        int height = Integer.parseInt(m.group(2));
+        String color = colors != null ? colors.getOrDefault("text_color", "8b949e") : "8b949e";
+        String text = String.format(java.util.Locale.US,
+                "<text class=\"data-age\" x=\"%d\" y=\"%d\" text-anchor=\"end\" font-family=\"'Segoe UI', Ubuntu, Sans-Serif\" font-size=\"9\" fill=\"#%s\" fill-opacity=\"0.55\">%s</text>",
+                width - 10, height - 6, color, escapeHtml(note));
+        return svg.substring(0, end) + text + svg.substring(end);
+    }
+
     public String generateBadgesGrid(List<BadgeItem> badges, int maxWidth, int gap, Map<String, String> colors,
             boolean hideBorder) {
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
@@ -503,12 +521,80 @@ public class SvgService {
     }
 
     // --- PROJECT BANNER ---
+    private String bannerIconMarkup(String icon, String title, String titleColor, double x, double y,
+            double size, double scale, String bookPaths) {
+        String kind = icon == null || icon.isBlank() ? BANNER_ICON_BOOK : icon.trim();
+        if (kind.equalsIgnoreCase(BANNER_ICON_BOOK)) {
+            return String.format(java.util.Locale.US, "<g transform=\"translate(%.1f, %.1f) scale(%.1f)\">%s</g>",
+                    x, y, scale, bookPaths);
+        }
+        if (kind.equalsIgnoreCase(BANNER_ICON_MONOGRAM)) {
+            String initials = monogramInitials(title);
+            if (initials.isEmpty()) {
+                return "";
+            }
+            return String.format(java.util.Locale.US, """
+                    <g class="banner-monogram">
+                                        <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="24" fill="#%s" fill-opacity="0.15" stroke="#%s" stroke-opacity="0.5" stroke-width="2" />
+                                        <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="central" style="font: 700 44px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s;">%s</text>
+                                    </g>""",
+                    x, y, size, size, titleColor, titleColor,
+                    x + size / 2, y + size / 2, titleColor, escapeHtml(initials));
+        }
+        if (kind.startsWith(SVG_DATA_URI_PREFIX)) {
+            return String.format(java.util.Locale.US,
+                    "<image x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\" href=\"%s\" />",
+                    x, y, size, size, escapeHtml(kind));
+        }
+        return "";
+    }
+
+    private static String monogramInitials(String title) {
+        if (title == null) {
+            return "";
+        }
+        String[] words = title.trim().split("[^\\p{L}\\p{N}]+");
+        StringBuilder out = new StringBuilder();
+        for (String w : words) {
+            if (!w.isEmpty() && out.codePointCount(0, out.length()) < 2) {
+                out.appendCodePoint(w.codePointAt(0));
+            }
+        }
+        if (out.codePointCount(0, out.length()) == 1) {
+            String first = java.util.Arrays.stream(words).filter(w -> !w.isEmpty()).findFirst().orElse("");
+            if (first.codePointCount(0, first.length()) > 1) {
+                out.appendCodePoint(first.codePointAt(first.offsetByCodePoints(0, 1)));
+            }
+        }
+        return out.toString().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    public static final String BANNER_ICON_NONE = "none";
+    public static final String BANNER_ICON_BOOK = "book";
+    public static final String BANNER_ICON_MONOGRAM = "monogram";
+
+    private static final String SVG_DATA_URI_PREFIX = "data:image/svg+xml;base64,";
+
     public String generateProjectBanner(
             String title,
             String subtitle,
             String tag,
             Map<String, String> colors,
             String linkUrl) {
+        return generateProjectBanner(title, subtitle, tag, colors, linkUrl, BANNER_ICON_BOOK);
+    }
+
+    /**
+     * {@code icon} is {@code none}, {@code book}, {@code monogram} or an SVG data URI
+     * (a resolved badge icon). A missing value keeps the book; anything else draws no icon.
+     */
+    public String generateProjectBanner(
+            String title,
+            String subtitle,
+            String tag,
+            Map<String, String> colors,
+            String linkUrl,
+            String icon) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -532,7 +618,10 @@ public class SvgService {
                 """
                 .formatted(iconColor);
 
-        int titleY = (int) (iconY + iconSize + 40);
+        String iconMarkup = bannerIconMarkup(icon, title, titleColor, iconX, iconY, iconSize, scale, iconPaths);
+        boolean hasIcon = !iconMarkup.isEmpty();
+
+        int titleY = hasIcon ? (int) (iconY + iconSize + 40) : 109;
         int subY = titleY + 25;
         int tagY = subY + 35;
         int tagWidth = estimateTextWidthBold(tag) + 40;
@@ -555,7 +644,7 @@ public class SvgService {
         String content = String.format(java.util.Locale.US,
                 """
                             <g class="fade-in">
-                                <g transform="translate(%.1f, %.1f) scale(%.1f)">%s</g>
+                                %s
                                 <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
                                 <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
                                 <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
@@ -572,7 +661,7 @@ public class SvgService {
                                 </g>
                             </g>
                         """,
-                iconX, iconY, scale, iconPaths,
+                iconMarkup,
                 titleY, escapeHtml(title),
                 subY, escapeHtml(subtitle),
                 tagX, tagY, tagWidth, titleColor, titleColor,
@@ -882,7 +971,8 @@ public class SvgService {
             Map<String, String> colors,
             boolean hideBorder,
             String linkUrl,
-            WeeklyFocus.Mode focus) {
+            WeeklyFocus.Mode focus,
+            java.util.Set<String> handedOver) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -905,9 +995,6 @@ public class SvgService {
 
         // Filtros + normalização
         var ignoredGh = java.util.Set.of("Jupyter Notebook", "CSS", "HTML", "SCSS", "Makefile");
-        var ignoredWaka = java.util.Set.of(
-                "JSON", "Bash", "YAML", "XML", "Text", "Plain Text", "Other", "INI", "Git Config",
-                "TOML", "Properties", "Env File", "Log", "CSV", "TSV", "Diff", "Git", "GitHub Actions");
 
         // GitHub — aplica aliases (CSHTML/Razor → C#, TSX → TypeScript etc.) e agrega
         var ghAggregated = aggregateGhWithAliases(ghLangs, ignoredGh);
@@ -944,9 +1031,9 @@ public class SvgService {
             legendY_Gh += 22;
         }
 
-        // WakaTime — aliases, ignorados, redistribuição e modo de foco
+        // WakaTime: aliases, redistribution and focus mode
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                WeeklyFocus.compute(wakaData, ignoredWaka, focus);
+                WeeklyFocus.compute(wakaData, handedOver, focus);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
@@ -1051,6 +1138,18 @@ public class SvgService {
             boolean hideBorder,
             String username,
             int days) {
+        return generateContributionGraph(githubData, wakaData, colors, hideBorder, username, days, true);
+    }
+
+    /** With {@code showHours} off the coding hours line, points, axis and legend are left out. */
+    public String generateContributionGraph(
+            com.n33miaz.stats.dto.GithubContributionResponse githubData,
+            com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String username,
+            int days,
+            boolean showHours) {
 
         // Cores e Estilos Comuns
         String commonCss = getCommonStyles(colors);
@@ -1058,7 +1157,7 @@ public class SvgService {
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String wakaColor = "39d353";
+        String wakaColor = colors.getOrDefault("hours_color", "39d353");
 
         // Dados
         List<DailyStat> stats = mergeData(githubData, wakaData, days);
@@ -1088,9 +1187,11 @@ public class SvgService {
             labelsSvg.append(String.format(java.util.Locale.US,
                     "<text x='%d' y='%d' text-anchor='end' class='axis-text'>%d</text>", padLeft - 10, y + 4,
                     (int) (maxCommits * ratio)));
-            labelsSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10, y + 4,
-                    formatDurationShort((long) (maxSeconds * ratio))));
+            if (showHours) {
+                labelsSvg.append(String.format(java.util.Locale.US,
+                        "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10,
+                        y + 4, formatDurationShort((long) (maxSeconds * ratio))));
+            }
         }
 
         // Pontos e Tooltips
@@ -1135,7 +1236,7 @@ public class SvgService {
             String timeTooltip = formatDurationFull((long) stat.seconds);
             String tooltipAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
             boolean overlap = Math.abs(yCommits - yWaka) < 12;
-            boolean hasWaka = stat.seconds > 0;
+            boolean hasWaka = showHours && stat.seconds > 0;
 
             if (overlap && hasWaka) {
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
@@ -1152,7 +1253,21 @@ public class SvgService {
 
         String commitsLinePath = buildSmoothPath(commitPoints, false, 0, 0, 0);
         String commitsAreaPath = buildSmoothPath(commitPoints, true, height - padBottom, padLeft, width - padRight);
-        String wakaLinePath = buildSmoothPath(wakaPoints, false, 0, 0, 0);
+        // The commits legend moves right when it is the only one
+        int legendX = showHours ? width - padRight - 170 : width - padRight - 75;
+        String hoursLegend = "";
+        String hoursLine = "";
+        if (showHours) {
+            // Leading line breaks and indentation continue the surrounding template
+            hoursLegend = String.format(java.util.Locale.US,
+                    "\n            <rect x=\"80\" y=\"-8\" width=\"10\" height=\"10\" rx=\"2\" fill=\"#%s\" />"
+                            + "\n            <text x=\"95\" y=\"1\" class=\"legend\" fill=\"#%s\">Coding Time</text>",
+                    wakaColor, textColor);
+            hoursLine = String.format(java.util.Locale.US,
+                    "\n    <path d=\"%s\" fill=\"none\" stroke=\"#%s\" stroke-width=\"2\" stroke-linecap=\"round\" "
+                            + "stroke-linejoin=\"round\" class=\"line-path\"/>",
+                    buildSmoothPath(wakaPoints, false, 0, 0, 0), wakaColor);
+        }
 
         return String.format(java.util.Locale.US,
                 """
@@ -1193,9 +1308,7 @@ public class SvgService {
                             <g transform="translate(%d, 40)">
                                 <g class="fade-in d-1">
                                     <rect x="-55" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>
-                                    <rect x="80" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                    <text x="95" y="1" class="legend" fill="#%s">Coding Time</text>
+                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>%s
                                 </g>
                             </g>
 
@@ -1210,8 +1323,7 @@ public class SvgService {
                                 </linearGradient>
                             </defs>
 
-                            <path d="%s" fill="url(#gradCommits)" class="area-path" />
-                            <path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
+                            <path d="%s" fill="url(#gradCommits)" class="area-path" />%s
                             <path d="%s" fill="none" stroke="#%s" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
 
                             %s
@@ -1221,11 +1333,11 @@ public class SvgService {
                 commonCss, textColor, titleColor,
                 totalAnimationDuration,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                padLeft, graphTitle, width - padRight - 170,
-                titleColor, textColor, wakaColor, textColor,
+                padLeft, graphTitle, legendX,
+                titleColor, textColor, hoursLegend,
                 gridSvg, labelsSvg, xAxisSvg,
                 titleColor, titleColor,
-                commitsAreaPath, wakaLinePath, wakaColor, commitsLinePath, titleColor,
+                commitsAreaPath, hoursLine, commitsLinePath, titleColor,
                 pointsAndTooltipsSvg);
     }
 

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -59,10 +60,10 @@ class StatsControllerFocusConfiguredDefaultTest {
     @BeforeEach
     void stubServices() {
         when(githubService.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of()));
-        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeStatsResponse(
+        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeStatsResponse(
                 new WakaTimeStatsResponse.Data(List.of(
                         new WakaTimeStatsResponse.Item("TypeScript", 60, "6 hrs"),
-                        new WakaTimeStatsResponse.Item("PowerShell", 40, "4 hrs")), List.of(), null))));
+                        new WakaTimeStatsResponse.Item("Shell", 40, "4 hrs")), List.of(), null)), Instant.now())));
     }
 
     private String card(String focus) throws Exception {

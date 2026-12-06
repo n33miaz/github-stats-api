@@ -81,7 +81,7 @@ public class LastFmService {
             java.util.Base64.getEncoder().encodeToString(FALLBACK_IMAGE_SVG.getBytes());
 
     public LastFmService(WebClient.Builder webClientBuilder) {
-        this.webClient = webClientBuilder
+        this.webClient = webClientBuilder.clone()
                 .baseUrl("http://ws.audioscrobbler.com/2.0/")
                 .build();
     }

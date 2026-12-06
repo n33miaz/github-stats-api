@@ -59,7 +59,7 @@ class SvgServiceCompositionTest {
                 List.of(new GithubService.LanguageStat("<b>", "\"><script>", 10, 100)),
                 new WakaTimeStatsResponse.Data(
                         List.of(new WakaTimeStatsResponse.Item("<i>", 100, MARKUP)), List.of(), null),
-                Map.of(), false, null, WeeklyFocus.Mode.TIME);
+                Map.of(), false, null, WeeklyFocus.Mode.TIME, java.util.Set.of());
 
         assertFalse(card.contains("<script>") || card.contains("<b>") || card.contains("<i>"), card);
     }

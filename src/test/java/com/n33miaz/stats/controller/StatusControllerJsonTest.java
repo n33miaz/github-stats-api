@@ -69,12 +69,12 @@ class StatusControllerJsonTest {
     }
 
     private void succeedEverySource() {
-        WakaTimeService wakaTime = wired(new WakaTimeService(answering("{}"), Clock.systemUTC()));
+        WakaTimeService wakaTime = wired(new WakaTimeService(answering("{\"data\":{\"languages\":[]}}"), Clock.systemUTC()));
         ReflectionTestUtils.setField(wakaTime, "apiKey", "test-key");
         wakaTime.getWeeklyStats(OWNER).block();
 
-        GithubService github = wired(new GithubService(answering("{}"), "test-token", Clock.systemUTC()));
-        ReflectionTestUtils.setField(github, "webClient", answering("{}").build());
+        GithubService github = wired(new GithubService(answering("{\"data\":{\"user\":{\"contributionsCollection\":{\"contributionCalendar\":{\"weeks\":[]}}}}}"), "test-token", Clock.systemUTC()));
+        ReflectionTestUtils.setField(github, "webClient", answering("{\"data\":{\"user\":{\"contributionsCollection\":{\"contributionCalendar\":{\"weeks\":[]}}}}}").build());
         github.fetchContributions(OWNER).block();
 
         LastFmService lastFm = wired(new LastFmService(answering("{}")));

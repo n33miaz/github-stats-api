@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -18,7 +19,10 @@ public class UserRestrictionFilter implements Filter {
 
     static final String DEFAULT_ALLOWED_USER = "n33miaz";
 
-    private static final List<String> USER_PARAMS = List.of("username", "user", "login");
+    private static final List<String> USER_PARAMS = List.of("username", "user", "login", "waka_user");
+
+    /** WakaTime alias for the owner of the API key, never accepted from a caller. */
+    private static final String RESERVED_USER = "current";
 
     private final Set<String> allowedUsers;
 
@@ -37,6 +41,7 @@ public class UserRestrictionFilter implements Filter {
                 .map(String::strip)
                 .filter(user -> !user.isEmpty())
                 .map(user -> user.toLowerCase(Locale.ROOT))
+                .filter(user -> !user.equals(RESERVED_USER))
                 .collect(Collectors.toUnmodifiableSet());
         return configured.isEmpty() ? Set.of(DEFAULT_ALLOWED_USER) : configured;
     }
@@ -54,15 +59,12 @@ public class UserRestrictionFilter implements Filter {
             return;
         }
 
-        boolean isRestricted = false;
-
-        for (String param : USER_PARAMS) {
-            String value = req.getParameter(param);
-            if (value != null && !allowedUsers.contains(value.toLowerCase(Locale.ROOT))) {
-                isRestricted = true;
-                break;
-            }
-        }
+        // every value counts: the controllers receive repeated parameters joined together
+        boolean isRestricted = USER_PARAMS.stream()
+                .map(req::getParameterValues)
+                .filter(Objects::nonNull)
+                .flatMap(Arrays::stream)
+                .anyMatch(value -> !allowedUsers.contains(value.toLowerCase(Locale.ROOT)));
 
         if (isRestricted) {
             writeAccessDeniedSvg(res);

@@ -66,6 +66,7 @@ class SourceHealthRecordingTest {
     @Test
     void wakaTimeRecordsSuccessAndFailureOfTheOwner() {
         WakaTimeService service = wakaTime();
+        body = "{\"data\":{\"languages\":[]}}";
         service.getWeeklyStats(OWNER).block(TIMEOUT);
         assertThat(statusOf("wakatime")).isEqualTo("ok");
 
