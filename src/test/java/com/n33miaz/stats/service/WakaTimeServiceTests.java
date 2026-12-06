@@ -666,6 +666,74 @@ class WakaTimeServiceTests {
         assertThat(apiAuthorizations()).containsExactly(BASIC);
     }
 
+    private static final String PERSONAL_TOKEN = "waka_tok_00000000-personal-test";
+    private static final String API_KEY_REJECTED =
+            "{\"error\":\"API Keys are only for plugins, use your personal oauth token\"}";
+
+    private static WakaTimeOAuthProperties personalToken(String token) {
+        WakaTimeOAuthProperties properties = new WakaTimeOAuthProperties();
+        properties.setAccessToken(token);
+        return properties;
+    }
+
+    /** WakaTime as it answers since API keys became write-only: reads need the OAuth token. */
+    private Mono<ClientResponse> wakaTimeRejectingApiKeys(ClientRequest request) {
+        String auth = request.headers().getFirst(HttpHeaders.AUTHORIZATION);
+        if (BASIC.equals(auth)) return Mono.just(json(HttpStatus.FORBIDDEN, API_KEY_REJECTED));
+        if (!("Bearer " + PERSONAL_TOKEN).equals(auth)) return Mono.just(json(HttpStatus.UNAUTHORIZED, "{}"));
+        String path = request.url().getPath();
+        if (path.endsWith("/stats/last_7_days")) {
+            return Mono.just(json(HttpStatus.OK,
+                    "{\"data\":{\"languages\":[{\"name\":\"Java\",\"percent\":100.0,\"total_seconds\":3600}]}}"));
+        }
+        if (path.endsWith("/all_time_since_today")) return Mono.just(json(HttpStatus.OK, ALL_TIME_JSON));
+        return Mono.just(json(HttpStatus.OK, SUMMARY_JSON));
+    }
+
+    @Test
+    void personalAccessTokenReadsWeeklyFocusAndTimeBadgesWithoutExchange() {
+        WakaTimeService service = newServiceWithOAuth(personalToken(System.lineSeparator() + PERSONAL_TOKEN + " "));
+        apiExchange = this::wakaTimeRejectingApiKeys;
+
+        assertOwnerDataServed(service, "n33miaz");
+
+        assertThat(tokenBodies).isEmpty();
+        assertThat(apiAuthorizations()).hasSize(3).containsOnly("Bearer " + PERSONAL_TOKEN);
+        assertThat(apiPaths()).containsExactly(
+                "/api/v1/users/current/stats/last_7_days",
+                "/api/v1/users/current/all_time_since_today",
+                "/api/v1/users/current/summaries");
+    }
+
+    @Test
+    void personalAccessTokenWinsOverRefreshToken() {
+        WakaTimeOAuthProperties properties = configuredOAuth();
+        properties.setAccessToken(PERSONAL_TOKEN);
+        WakaTimeService service = newServiceWithOAuth(properties);
+        apiExchange = this::wakaTimeRejectingApiKeys;
+
+        assertThat(service.getAllTimeStats("n33miaz").block()).isNotNull();
+
+        assertThat(tokenBodies).isEmpty();
+        assertThat(apiAuthorizations()).containsExactly("Bearer " + PERSONAL_TOKEN);
+    }
+
+    @Test
+    void rejectedPersonalTokenFallsBackToApiKeyAndIsRetriedAfterTheBackOff() {
+        WakaTimeService service = newServiceWithOAuth(personalToken(PERSONAL_TOKEN));
+        apiResponder = auth -> BASIC.equals(auth)
+                ? json(HttpStatus.OK, ALL_TIME_JSON) : json(HttpStatus.UNAUTHORIZED, "{}");
+
+        service.refreshAllTimeStats("n33miaz").block();
+        service.refreshAllTimeStats("n33miaz").block();
+        clock.advance(new WakaTimeOAuthProperties().getRetryAfterFailure().plusSeconds(1));
+        service.refreshAllTimeStats("n33miaz").block();
+
+        assertThat(tokenBodies).isEmpty();
+        assertThat(apiAuthorizations()).containsExactly(
+                "Bearer " + PERSONAL_TOKEN, BASIC, BASIC, "Bearer " + PERSONAL_TOKEN, BASIC);
+    }
+
     static final class MutableClock extends Clock {
         private volatile Instant now;
 

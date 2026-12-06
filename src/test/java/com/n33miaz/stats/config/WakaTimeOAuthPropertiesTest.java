@@ -71,6 +71,16 @@ class WakaTimeOAuthPropertiesTest {
     }
 
     @Test
+    void personalAccessTokenAloneConfiguresOAuth() {
+        WakaTimeOAuthProperties properties = binderFor(Map.of("WAKATIME_OAUTH_ACCESS_TOKEN", "personal-test"))
+                .bindOrCreate("wakatime.oauth", WakaTimeOAuthProperties.class);
+
+        assertThat(properties.getAccessToken()).isEqualTo("personal-test");
+        assertThat(properties.hasAccessToken()).isTrue();
+        assertThat(properties.isConfigured()).isTrue();
+    }
+
+    @Test
     void withoutVariablesOAuthIsNotConfigured() {
         WakaTimeOAuthProperties properties = binderFor(Map.of())
                 .bindOrCreate("wakatime.oauth", WakaTimeOAuthProperties.class);
