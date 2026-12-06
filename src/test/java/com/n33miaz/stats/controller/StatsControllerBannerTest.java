@@ -36,7 +36,8 @@ class StatsControllerBannerTest {
     @Test
     void declaredDefaultsAreTheGenericConstants() throws Exception {
         Method m = StatsController.class.getMethod("getProjectBanner",
-                String.class, String.class, String.class, String.class, String.class, String.class);
+                String.class, String.class, String.class, String.class, String.class, String.class,
+                java.util.Map.class);
         Parameter[] p = m.getParameters();
         assertEquals(StatsController.DEFAULT_BANNER_TITLE, p[0].getAnnotation(RequestParam.class).defaultValue());
         assertEquals(StatsController.DEFAULT_BANNER_SUBTITLE, p[1].getAnnotation(RequestParam.class).defaultValue());
@@ -45,7 +46,7 @@ class StatsControllerBannerTest {
 
     @Test
     void passesExplicitParametersThrough() {
-        ResponseEntity<String> r = controller.getProjectBanner("T", "S", "G", null, null, null);
+        ResponseEntity<String> r = controller.getProjectBanner("T", "S", "G", null, null, null, java.util.Map.of());
 
         assertEquals(200, r.getStatusCode().value());
         verify(svgService).generateProjectBanner(eq("T"), eq("S"), eq("G"), any(), anyString());

@@ -64,6 +64,40 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
     - _Nota:_ Imagens externas são convertidas para **Base64** no backend para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
 6.  **Response:** Retorna o SVG com headers de cache apropriados.
 
+## Colour parameters
+
+Colours are hex values without `#` (3, 4, 6 or 8 digits). An invalid value is ignored. Explicit parameters override the `theme` preset (`n33miaz`, `light`, `tokyonight`, `dracula`, `nord`), and a preset may set any name below. Routes are relative to `/api/`.
+
+| Parameter | Routes | Paints |
+|---|---|---|
+| `title_color` | all card routes | Titles |
+| `text_color` | all card routes | Text |
+| `icon_color` | card routes with icons | Icons |
+| `bg_color` | all card routes except `banner` | Card background |
+| `border_color` | all card routes except `banner` | Card border |
+| `color` | `typing` | Typed text |
+| `ring` | `stats`, `streak`, `layout/stats` | Rank ring and streak progress ring (default: title colour) |
+| `rank_color` | `stats`, `layout/stats` | Rank letter (default: text colour) |
+| `fire` | `streak`, `layout/stats` | Flame icon (default: title colour) |
+| `fire_bg_color` | `streak`, `layout/stats` | Circle behind the flame (default: background colour) |
+| `currStreakNum` | `streak`, `layout/stats` | Current streak number (default: title colour) |
+| `sideNums` | `streak`, `layout/stats` | Side numbers of the streak card (default: title colour) |
+| `sideLabels` | `streak`, `layout/stats` | Side labels of the streak card; the shown colour comes from label_color |
+| `dates` | `streak`, `layout/stats` | Date ranges (default: text colour) |
+| `label_color` | `stats`, `streak`, `layout/stats`, `langs` | Labels (default: text colour) |
+| `value_color` | `stats`, `layout/stats`, `pin`, `layout/pins`, `layout/showcase`, `langs` | Values, pin footer text and language count (default: the element's usual colour) |
+| `desc_color` | `pin`, `layout/pins`, `layout/showcase`, `langs` | Description, language shares and 'No Data' (default: text colour) |
+| `badge_color` | `stats`, `streak`, `layout/stats` | Coding time badge (default: 39d353) |
+| `divider_color` | `streak`, `layout/stats`, `langs` | Column dividers (default: text colour) |
+| `lang_color` | `pin`, `layout/pins`, `layout/showcase` | Language dot of a pin (default: language colour) |
+| `lang_colors` | `langs` | Comma separated colours of the Most Used chart, by position |
+| `focus_colors` | `langs` | Comma separated colours of the Weekly Focus chart, by position |
+| `logo_color` | `banner`, `layout/showcase` | Banner logo (default: title colour) |
+| `arrow_color` | `banner`, `layout/showcase` | Banner arrows (default: 39d353) |
+| `tag_color` | `banner`, `layout/showcase` | Banner tag text (default: title colour) |
+| `tag_bg_color` | `banner`, `layout/showcase` | Banner tag fill (default: title colour) |
+| `tag_border_color` | `banner`, `layout/showcase` | Banner tag border (default: title colour) |
+
 ## 🚧 Desafios e Soluções
 
 Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:

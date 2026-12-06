@@ -36,7 +36,7 @@ class StatsControllerThemeTest {
 
     @SuppressWarnings("unchecked")
     private Map<String, String> bannerColors(String titleColor, String textColor, String theme) {
-        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme);
+        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme, Map.of());
         ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
         verify(svgService).generateProjectBanner(anyString(), anyString(), anyString(), captor.capture(),
                 anyString());
