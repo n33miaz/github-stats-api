@@ -1,0 +1,9 @@
+<svg width="82" height="35" viewBox="0 0 82 35" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+        .badge-text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    </style>
+        <rect x="0.5" y="0.5" width="81" height="34" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1" stroke-opacity="0.6" />
+    <image x="12" y="7" width="20" height="20" href="data:image/png;base64,AAAA" />
+    <text x="40" y="18" dominant-baseline="middle" class="badge-text">Java</text>
+
+</svg>

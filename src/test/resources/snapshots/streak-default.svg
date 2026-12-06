@@ -1,0 +1,78 @@
+<svg width="450" height="220" viewBox="0 0 450 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+            .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
+    .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .stat-value { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .desc { font: 400 13px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+    .icon { fill: #586069; }
+
+    /* Animação Padrão de Entrada */
+    .fade-in { opacity: 0; animation: fadeInUp 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+    /* Delays padronizados */
+    .d-1 { animation-delay: 0.1s; }
+    .d-2 { animation-delay: 0.25s; }
+    .d-3 { animation-delay: 0.4s; }
+    .d-4 { animation-delay: 0.55s; }
+    .d-5 { animation-delay: 0.7s; }
+
+    @keyframes fadeInUp {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+        .big-stat { font: 700 30px 'Segoe UI', Ubuntu, Sans-Serif; }
+        .stat-dte { font: 400 12px 'Segoe UI', Ubuntu, Sans-Serif; }
+
+        .fire-anim { animation: firePulse 3s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+        @keyframes firePulse { 0% { opacity: 0.7; transform: scale(1); } 50% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0.7; transform: scale(1); } }
+
+        .progress-ring { stroke-dasharray: 238.761042; stroke-dashoffset: 119.380521; transition: stroke-dashoffset 1s ease-in-out; transform: rotate(-90deg); transform-origin: 225px 75px; }
+    </style>
+
+    <rect x="0.5" y="0.5" rx="10" height="219" width="449" fill="#fffefe" stroke="#e4e2e2" stroke-opacity="1" />
+
+    <!-- ESQUERDA -->
+    <g class="fade-in d-1">
+        <text x="75" y="82" text-anchor="middle" class="big-stat" fill="#2f80ed">321</text>
+        <text x="75" y="115" text-anchor="middle" class="stat-label" fill="#434d58">Commits</text>
+        <text x="75" y="135" text-anchor="middle" class="stat-dte" fill="#434d58" opacity="0.8">Current Year</text>
+    </g>
+
+    <line x1="150" y1="40" x2="150" y2="165" stroke="#434d58" stroke-width="1" stroke-opacity="0.2" />
+
+    <!-- MEIO -->
+    <g class="fade-in d-2">
+        <circle cx="225" cy="75" r="38" fill="none" stroke="#2f80ed" stroke-width="4" stroke-opacity="0.2" />
+        <circle cx="225" cy="75" r="38" fill="none" stroke="#2f80ed" stroke-width="4" stroke-linecap="round" class="progress-ring"/>
+
+        <text x="225" y="85" text-anchor="middle" class="big-stat" fill="#2f80ed">4</text>
+
+        <g transform="translate(225, 37)">
+            <circle cx="0" cy="0" r="14" fill="#fffefe" />
+            <g transform="translate(-12, -13) scale(1.5)">
+                <path d="M 8.5 2.5 c 0 0 -2 2 -2 4.5 c 0 1.5 1 2.5 1 2.5 c 0 0 -2 -0.5 -3 -3 c -0.5 1 -1 2.5 -0.5 4 c 0.5 2 2.5 3.5 5 3 c 2 -0.5 3 -2.5 2.5 -4.5 c -0.5 -1.5 -2 -2.5 -3 -2.5 c 0 0 1 -0.5 1.5 -1 c 0.5 -0.5 0.5 -1.5 0.5 -1.5 c 0 0 -1 0 -2 -1.5 Z" fill="#2f80ed" class="fire-anim" />
+            </g>
+        </g>
+
+        <text x="225" y="143" text-anchor="middle" class="stat-label" fill="#434d58">Current Streak</text>
+        <text x="225" y="163" text-anchor="middle" class="stat-dte" fill="#434d58" opacity="0.8">Mar 7 - Mar 10</text>
+    </g>
+
+    <line x1="300" y1="40" x2="300" y2="165" stroke="#434d58" stroke-width="1" stroke-opacity="0.2" />
+
+    <!-- DIREITA -->
+    <g class="fade-in d-3">
+        <text x="375" y="82" text-anchor="middle" class="big-stat" fill="#2f80ed">12</text>
+        <text x="375" y="115" text-anchor="middle" class="stat-label" fill="#434d58">Longest Streak</text>
+        <text x="375" y="135" text-anchor="middle" class="stat-dte" fill="#434d58" opacity="0.8">Jan 1 - Jan 12</text>
+    </g>
+
+    <g class="fade-in d-4">
+        <g transform="translate(225, 185)">
+    <rect x="-50" y="0" width="100" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
+    <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">2 hrs 5 mins</text>
+</g>
+
+    </g>
+</svg>
