@@ -74,6 +74,19 @@ public class SourceHealthTracker {
         return user != null && owners.contains(user);
     }
 
+    /** Identity of one tracked request: the cache plus what distinguishes it (user, period, window). */
+    static String scoped(String cacheName, String scope) {
+        return cacheName + "#" + scope;
+    }
+
+    void success(String cacheName, String scope) {
+        success(scoped(cacheName, scope));
+    }
+
+    void failure(String cacheName, String scope) {
+        failure(scoped(cacheName, scope));
+    }
+
     void success(String cacheName) {
         Instant now = clock.instant();
         outcomes.compute(cacheName, (name, previous) ->

@@ -268,7 +268,14 @@ public class GithubService {
         .retrieve()
         .bodyToMono(TotalCommitsDto.class)
         .map(TotalCommitsDto::totalCount)
-        .onErrorReturn(0);
+        .doOnNext(count -> {
+          if (sourceHealth.isOwner(username)) sourceHealth.success(CacheConfig.GITHUB_STATS, "commits");
+        })
+        .onErrorResume(err -> {
+          // The card keeps rendering with 0 commits, but the failure stays visible in the status.
+          if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_STATS, "commits");
+          return Mono.just(0);
+        });
   }
 
   // --- LÓGICA DE RANK E RECORDS ---
@@ -517,7 +524,12 @@ public class GithubService {
         .bodyValue(Map.of("query", query, "variables", Map.of("login", username)))
         .retrieve()
         .bodyToMono(com.n33miaz.stats.dto.TopLanguageResponse.class)
-        .map(this::aggregateLanguages)
+        .map(response -> {
+          if (response.data() == null) {
+            throw new IllegalStateException("GitHub returned no data for the languages query");
+          }
+          return aggregateLanguages(response);
+        })
         .doOnNext(stats -> storeBoth(
             CacheConfig.GITHUB_LANGS,
             CacheConfig.GITHUB_LANGS_FALLBACK,

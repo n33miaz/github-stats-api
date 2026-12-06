@@ -22,13 +22,15 @@ jobs:
     name: source-check
     if: vars.SOURCE_CHECK_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       STATS_API_URL: ${{ vars.STATS_API_URL }}
       ATTEMPTS: ${{ vars.SOURCE_CHECK_ATTEMPTS || '3' }}
       RETRY_SECONDS: ${{ vars.SOURCE_CHECK_RETRY_SECONDS || '60' }}
+      # Retries stop once another attempt could pass this budget; the job limit leaves the rest for the issue calls.
+      RETRY_BUDGET_SECONDS: ${{ vars.SOURCE_CHECK_BUDGET_SECONDS || '1200' }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Check the data sources
@@ -64,6 +66,10 @@ jobs:
             if [ "$state" = ok ] || [ "$attempt" -ge "$ATTEMPTS" ]; then
               break
             fi
+            if [ $((SECONDS + RETRY_SECONDS + 90)) -gt "$RETRY_BUDGET_SECONDS" ]; then
+              echo "Retry budget of $RETRY_BUDGET_SECONDS seconds reached."
+              break
+            fi
             sleep "$RETRY_SECONDS"
           done
 
@@ -77,7 +83,7 @@ jobs:
           fi
 
           if [ "$state" = unreachable ]; then
-            message="The status endpoint did not give a valid answer after $ATTEMPTS attempts."
+            message="The status endpoint did not give a valid answer after $attempt attempts."
           else
             message=$(printf 'Some data sources are not ok:\n\n%s' "$report")
           fi

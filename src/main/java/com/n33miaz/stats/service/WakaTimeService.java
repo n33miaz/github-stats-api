@@ -151,7 +151,7 @@ public class WakaTimeService {
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
                             + err.getMessage() + " — tentando shadow cache");
-                    if (tracked) sourceHealth.failure(freshName);
+                    if (tracked) sourceHealth.failure(freshName, shadowKey);
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -279,7 +279,7 @@ public class WakaTimeService {
         Cache shadow = cacheManager.getCache(shadowName);
         if (fresh != null) fresh.put(key, value);
         if (shadow != null) shadow.put(shadowKey, value);
-        if (tracked) sourceHealth.success(freshName);
+        if (tracked) sourceHealth.success(freshName, shadowKey);
     }
 
     // =========================================================
@@ -292,7 +292,10 @@ public class WakaTimeService {
                             dailySummaryKey(username, days, now), dailySummaryFallbackKey(username, days, now));
                 })
                 .doOnError(e -> {
-                    if (isTrackedSummary(username, days)) sourceHealth.failure(CacheConfig.WAKATIME_SUMMARY);
+                    if (isTrackedSummary(username, days)) {
+                        sourceHealth.failure(CacheConfig.WAKATIME_SUMMARY,
+                                dailySummaryFallbackKey(username, days, ZonedDateTime.now(clock)));
+                    }
                 })
                 .then()
                 .onErrorResume(e -> {

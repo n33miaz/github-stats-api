@@ -28,12 +28,26 @@ class SourceHealthRecordingTest {
     private HttpStatus status = HttpStatus.OK;
     private String body = "{}";
 
+    /** When set, answers the REST commit search instead of {@link #status}. */
+    private HttpStatus commitSearchStatus;
+
     private WebClient.Builder builder() {
-        return WebClient.builder().exchangeFunction(request -> Mono.just(ClientResponse.create(status)
-                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                .body(body)
-                .build()));
+        return WebClient.builder().exchangeFunction(request -> {
+            boolean commitSearch = request.url().getPath().contains("/search/commits");
+            HttpStatus answer = commitSearch && commitSearchStatus != null ? commitSearchStatus : status;
+            return Mono.just(ClientResponse.create(answer)
+                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                    .body(commitSearch ? "{\"total_count\":5}" : body)
+                    .build());
+        });
     }
+
+    private static final String STATS_BODY = "{\"data\":{\"user\":{\"pullRequests\":{\"totalCount\":1},"
+            + "\"issues\":{\"totalCount\":1},\"repositoriesContributedTo\":{\"totalCount\":1},"
+            + "\"followers\":{\"totalCount\":1},\"contributionsCollection\":{\"contributionCalendar\":"
+            + "{\"totalContributions\":1}},\"repositories\":{\"nodes\":[]}}}}";
+    private static final String LASTFM_BODY = "{\"recenttracks\":{\"track\":[]},"
+            + "\"topartists\":{\"artist\":[]},\"topalbums\":{\"album\":[]}}";
 
     private <T> T wired(T service) {
         ReflectionTestUtils.setField(service, "cacheManager", new ConcurrentMapCacheManager());
@@ -149,5 +163,69 @@ class SourceHealthRecordingTest {
         lastFm().refreshDashboardData(OWNER, "7day").block(TIMEOUT);
 
         assertThat(statusOf("lastfm")).isEqualTo("failing");
+    }
+
+    @Test
+    void failedCommitSearchIsNotHiddenByGraphQlSuccess() {
+        body = STATS_BODY;
+        commitSearchStatus = HttpStatus.BAD_GATEWAY;
+        GithubService service = github();
+        service.fetchUserStats(OWNER).block(TIMEOUT);
+        assertThat(statusOf("github")).isEqualTo("failing");
+
+        commitSearchStatus = null;
+        ReflectionTestUtils.setField(service, "cacheManager", new ConcurrentMapCacheManager());
+        service.fetchUserStats(OWNER).block(TIMEOUT);
+        assertThat(statusOf("github")).isEqualTo("ok");
+    }
+
+    @Test
+    void languagesResponseWithoutDataIsAFailureAndKeepsTheCache() {
+        body = "{\"data\":null}";
+        GithubService service = github();
+        service.refreshTopLanguages(OWNER).block(TIMEOUT);
+
+        assertThat(statusOf("github")).isEqualTo("failing");
+        var cacheManager = (ConcurrentMapCacheManager) ReflectionTestUtils.getField(service, "cacheManager");
+        assertThat(cacheManager.getCache(com.n33miaz.stats.config.CacheConfig.GITHUB_LANGS).get(OWNER)).isNull();
+    }
+
+    @Test
+    void lastFmErrorBodyWithSuccessStatusIsAFailure() {
+        body = "{\"error\":6,\"message\":\"User not found\"}";
+        LastFmService service = lastFm();
+        ((Mono<?>) ReflectionTestUtils.invokeMethod(service, "getRecentTrackWithFallback", OWNER)).block(TIMEOUT);
+
+        assertThat(statusOf("lastfm")).isEqualTo("failing");
+    }
+
+    @Test
+    void lastFmSuccessForOnePeriodDoesNotClearAnotherPeriodFailure() {
+        LastFmService service = lastFm();
+        status = HttpStatus.BAD_GATEWAY;
+        service.refreshDashboardData(OWNER, "7day").block(TIMEOUT);
+        assertThat(statusOf("lastfm")).isEqualTo("failing");
+
+        status = HttpStatus.OK;
+        body = LASTFM_BODY;
+        service.refreshDashboardData(OWNER, "overall").block(TIMEOUT);
+        assertThat(statusOf("lastfm")).isEqualTo("failing");
+
+        service.refreshDashboardData(OWNER, "7day").block(TIMEOUT);
+        assertThat(statusOf("lastfm")).isEqualTo("ok");
+    }
+
+    @Test
+    void wakaTimeSuccessForOneWindowDoesNotClearAnotherWindowFailure() {
+        WakaTimeService service = wakaTime();
+        status = HttpStatus.BAD_GATEWAY;
+        service.refreshDailySummaries(OWNER, 7).block(TIMEOUT);
+        assertThat(statusOf("wakatime")).isEqualTo("failing");
+
+        status = HttpStatus.OK;
+        body = "{\"data\":[{\"grand_total\":{\"text\":\"1 hr\",\"total_seconds\":1},"
+                + "\"range\":{\"date\":\"2026-12-06\"}}]}";
+        service.refreshDailySummaries(OWNER, 0).block(TIMEOUT);
+        assertThat(statusOf("wakatime")).isEqualTo("failing");
     }
 }
