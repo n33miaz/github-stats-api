@@ -8,7 +8,7 @@ import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WeeklyFocus;
 import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.WakaTimeService.Timed;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.theme.Themes;
 
@@ -73,7 +73,7 @@ public class StatsController {
     private WakaTimeService wakaTimeService;
 
     @Autowired
-    private LastFmService lastFmService;
+    private MusicService musicService;
 
     @Autowired
     private BadgeService badgeService;
@@ -730,11 +730,11 @@ public class StatsController {
         return 7;
     }
 
-    @Operation(summary = "Dashboard de Música (LastFM)", description = "Mostra a música tocando agora e top artistas.")
+    @Operation(summary = "Dashboard de Música (ListenBrainz ou Last.fm)", description = "Mostra a música tocando agora e top artistas. A fonte vem de music.source.")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = "image/svg+xml"))
     @GetMapping("/music")
     public Mono<ResponseEntity<String>> getMusicCard(
-            @Parameter(description = "Usuário LastFM") @RequestParam String user,
+            @Parameter(description = "Usuário da fonte de música") @RequestParam String user,
             @Parameter(description = "Período") @RequestParam(required = false, defaultValue = "7day") String period,
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
             @Parameter(description = "Cor dos ícones") @RequestParam(required = false) String icon_color,
@@ -755,9 +755,9 @@ public class StatsController {
             default -> "7 Days";
         };
 
-        String linkUrl = "https://www.last.fm/user/" + user;
+        String linkUrl = musicService.profileUrl(user);
 
-        return lastFmService.getDashboardData(user, period)
+        return musicService.getDashboardData(user, period)
                 .map(data -> {
                     String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText, linkUrl);
                     return createSvgResponse(svg, CardCacheProperties.MUSIC);

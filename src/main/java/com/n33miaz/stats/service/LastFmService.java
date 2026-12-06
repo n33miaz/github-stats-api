@@ -10,29 +10,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
-import javax.imageio.ImageIO;
-import javax.imageio.stream.MemoryCacheImageInputStream;
-import javax.imageio.stream.MemoryCacheImageOutputStream;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 
 @Service
-public class LastFmService {
-
-    private static final int MAX_COVER_SIZE = 64;
-    private static final int MAX_SOURCE_SIDE = 4096;
-    private static final long MAX_SOURCE_PIXELS = 16_000_000L;
+public class LastFmService implements MusicSource {
 
     @Value("${lastfm.api-key}")
     private String apiKey;
@@ -54,41 +39,27 @@ public class LastFmService {
      */
     private static final String PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
 
-    /**
-     * Placeholder embutido — usado SOMENTE como último recurso (cadeia toda de fallbacks falhou).
-     * Renderiza um disco de vinil estilizado com a inicial da faixa/artista.
-     */
-    private static final String FALLBACK_IMAGE_SVG = """
-            <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-              <defs>
-                <radialGradient id="vinyl" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#2a2a2a"/>
-                  <stop offset="60%" stop-color="#0d0d0d"/>
-                  <stop offset="100%" stop-color="#000"/>
-                </radialGradient>
-              </defs>
-              <rect width="160" height="160" rx="6" fill="#161b22"/>
-              <circle cx="80" cy="80" r="64" fill="url(#vinyl)"/>
-              <circle cx="80" cy="80" r="48" fill="none" stroke="#222" stroke-width="0.6"/>
-              <circle cx="80" cy="80" r="36" fill="none" stroke="#222" stroke-width="0.6"/>
-              <circle cx="80" cy="80" r="24" fill="none" stroke="#222" stroke-width="0.6"/>
-              <circle cx="80" cy="80" r="14" fill="#762075"/>
-              <circle cx="80" cy="80" r="3" fill="#0d1117"/>
-            </svg>
-            """;
+    private static final String FALLBACK_BASE64 = CoverImageLoader.FALLBACK_BASE64;
 
-    private static final String FALLBACK_BASE64 = "data:image/svg+xml;base64," +
-            java.util.Base64.getEncoder().encodeToString(FALLBACK_IMAGE_SVG.getBytes());
+    private final CoverImageLoader covers;
 
     public LastFmService(WebClient.Builder webClientBuilder) {
         this.webClient = webClientBuilder.clone()
                 .baseUrl("http://ws.audioscrobbler.com/2.0/")
                 .build();
+        this.covers = new CoverImageLoader(webClient,
+                () -> cacheManager == null ? null : cacheManager.getCache(CacheConfig.IMAGES), Set.of(), 0);
+    }
+
+    @Override
+    public String profileUrl(String username) {
+        return "https://www.last.fm/user/" + username;
     }
 
     // =========================================================
     // MÉTODO PRINCIPAL — Dashboard
     // =========================================================
+    @Override
     public Mono<MusicDashboardData> getDashboardData(String username, String period) {
         Mono<StaticDashboardData> staticDataMono = getCachedStaticData(username, period);
 
@@ -171,7 +142,7 @@ public class LastFmService {
                 .bodyToMono(LastFmResponse.class)
                 .flatMap(response -> {
                     if (response.recenttracks() == null || response.recenttracks().track() == null)
-                        return Mono.error(new IllegalStateException("Last.fm returned no recent tracks"));
+                        return Mono.error(new IllegalStateException(describeMissing(response)));
                     if (response.recenttracks().track().isEmpty())
                         return Mono.just(new TrackInfo("No Track", "Unknown", "", FALLBACK_BASE64,
                                 false, "Never", 0));
@@ -404,73 +375,7 @@ public class LastFmService {
         if (isInvalidImage(url)) {
             return Mono.just(FALLBACK_BASE64);
         }
-
-        Cache cache = cacheManager.getCache(CacheConfig.IMAGES);
-        if (cache != null) {
-            String cachedImage = cache.get(url, String.class);
-            if (cachedImage != null) {
-                return Mono.just(cachedImage);
-            }
-        }
-
-        return webClient.get().uri(url).retrieve().bodyToMono(byte[].class)
-                .timeout(Duration.ofSeconds(6))
-                .flatMap(bytes -> Mono.fromCallable(() -> encodeCover(bytes))
-                        .subscribeOn(Schedulers.boundedElastic()))
-                .doOnNext(base64 -> {
-                    if (cache != null) cache.put(url, base64);
-                })
-                .defaultIfEmpty(FALLBACK_BASE64)
-                .onErrorResume(e -> {
-                    System.err.println("[Image Fallback] Falha em " + url + " → vinil placeholder");
-                    return Mono.just(FALLBACK_BASE64);
-                });
-    }
-
-    private static String encodeCover(byte[] bytes) throws IOException {
-        BufferedImage original;
-        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                throw new IOException("Unsupported cover image");
-            }
-            var reader = readers.next();
-            try {
-                reader.setInput(input, true, true);
-                int sourceWidth = reader.getWidth(0);
-                int sourceHeight = reader.getHeight(0);
-                if (sourceWidth > MAX_SOURCE_SIDE || sourceHeight > MAX_SOURCE_SIDE
-                        || (long) sourceWidth * sourceHeight > MAX_SOURCE_PIXELS) {
-                    throw new IOException("Cover image dimensions exceed the limit");
-                }
-                original = reader.read(0);
-            } finally {
-                reader.dispose();
-            }
-        }
-
-        double scale = Math.min(1.0, (double) MAX_COVER_SIZE / Math.max(original.getWidth(), original.getHeight()));
-        int width = Math.max(1, (int) Math.round(original.getWidth() * scale));
-        int height = Math.max(1, (int) Math.round(original.getHeight() * scale));
-        boolean transparent = original.getColorModel().hasAlpha();
-        int imageType = transparent ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
-        BufferedImage cover = new BufferedImage(width, height, imageType);
-        Graphics2D graphics = cover.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            graphics.drawImage(original, 0, 0, width, height, null);
-        } finally {
-            graphics.dispose();
-        }
-
-        String format = transparent ? "png" : "jpeg";
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        try (var output = new MemoryCacheImageOutputStream(buffer)) {
-            if (!ImageIO.write(cover, format, output)) {
-                throw new IOException("Unsupported cover output format");
-            }
-        }
-        return "data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(buffer.toByteArray());
+        return covers.load(url);
     }
 
     // =========================================================
@@ -490,6 +395,13 @@ public class LastFmService {
                 .orElseGet(() -> images.stream()
                         .filter(img -> img.url() != null && !img.url().isBlank())
                         .findFirst().map(LastFmResponse.Image::url).orElse(""));
+    }
+
+    static String describeMissing(LastFmResponse response) {
+        if (response.error() == null) return "Last.fm returned no recent tracks";
+        String hint = response.error() == LastFmResponse.ERROR_PRO_REQUIRED
+                ? " (the API key owner needs an active Last.fm Pro subscription)" : "";
+        return "Last.fm error " + response.error() + hint;
     }
 
     private String calculateTimeAgo(LastFmResponse.Date date) {
@@ -522,6 +434,7 @@ public class LastFmService {
     }
 
     // --- REFRESH ---
+    @Override
     public Mono<Void> refreshDashboardData(String username, String period) {
         return fetchStaticDataFromApi(username, period)
                 .doOnError(e -> recordStaticFailure(username, period, e))

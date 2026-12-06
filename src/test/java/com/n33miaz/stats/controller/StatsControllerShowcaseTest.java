@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.n33miaz.stats.dto.GithubResponse;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.ShowcaseCatalog.RepoRef;
 import com.n33miaz.stats.service.ShowcaseCatalog.Showcase;
@@ -50,7 +50,7 @@ class StatsControllerShowcaseTest {
     @MockitoBean
     private WakaTimeService waka;
     @MockitoBean
-    private LastFmService lastFm;
+    private MusicService musicService;
     @MockitoBean
     private BadgeService badges;
     @MockitoBean
