@@ -70,7 +70,7 @@ Colours are hex values without `#` (3, 4, 6 or 8 digits). An invalid value is ig
 
 | Parameter | Routes | Paints |
 |---|---|---|
-| `title_color` | all card routes | Titles |
+| `title_color` | card routes with titles | Titles |
 | `text_color` | all card routes | Text |
 | `icon_color` | card routes with icons | Icons |
 | `bg_color` | all card routes except `banner` | Card background |

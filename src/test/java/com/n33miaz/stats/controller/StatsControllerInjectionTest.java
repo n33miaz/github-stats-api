@@ -111,11 +111,11 @@ class StatsControllerInjectionTest {
                 .param("username", "n33miaz").param("user", "n33miaz")
                 .param("repo", "demo").param("repo1", "a").param("repo2", "b").param("repo3", "c")
                 .param("icon", "java").param("icons", "java");
-        for (String name : List.of("title_color", "icon_color", "text_color", "bg_color", "border_color", "ring",
-                "fire", "currStreakNum", "sideNums", "sideLabels", "dates", "badge_color", "lang_color",
-                "lang_colors", "focus_colors", "arrow_color")) {
+        for (String name : List.of("title_color", "icon_color", "text_color", "bg_color", "border_color")) {
             request.param(name, PAYLOAD);
         }
+        // ring, fire and the other streak names are part of the registry
+        com.n33miaz.stats.theme.ElementColors.all().forEach(element -> request.param(element.name(), PAYLOAD));
 
         String out = body(request);
 
