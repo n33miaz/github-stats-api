@@ -1120,6 +1120,18 @@ public class SvgService {
             boolean hideBorder,
             String username,
             int days) {
+        return generateContributionGraph(githubData, wakaData, colors, hideBorder, username, days, true);
+    }
+
+    /** With {@code showHours} off the coding hours line, points, axis and legend are left out. */
+    public String generateContributionGraph(
+            com.n33miaz.stats.dto.GithubContributionResponse githubData,
+            com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String username,
+            int days,
+            boolean showHours) {
 
         // Cores e Estilos Comuns
         String commonCss = getCommonStyles(colors);
@@ -1127,7 +1139,7 @@ public class SvgService {
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String wakaColor = "39d353";
+        String wakaColor = colors.getOrDefault("hours_color", "39d353");
 
         // Dados
         List<DailyStat> stats = mergeData(githubData, wakaData, days);
@@ -1157,9 +1169,11 @@ public class SvgService {
             labelsSvg.append(String.format(java.util.Locale.US,
                     "<text x='%d' y='%d' text-anchor='end' class='axis-text'>%d</text>", padLeft - 10, y + 4,
                     (int) (maxCommits * ratio)));
-            labelsSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10, y + 4,
-                    formatDurationShort((long) (maxSeconds * ratio))));
+            if (showHours) {
+                labelsSvg.append(String.format(java.util.Locale.US,
+                        "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10,
+                        y + 4, formatDurationShort((long) (maxSeconds * ratio))));
+            }
         }
 
         // Pontos e Tooltips
@@ -1204,7 +1218,7 @@ public class SvgService {
             String timeTooltip = formatDurationFull((long) stat.seconds);
             String tooltipAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
             boolean overlap = Math.abs(yCommits - yWaka) < 12;
-            boolean hasWaka = stat.seconds > 0;
+            boolean hasWaka = showHours && stat.seconds > 0;
 
             if (overlap && hasWaka) {
                 pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
@@ -1221,7 +1235,21 @@ public class SvgService {
 
         String commitsLinePath = buildSmoothPath(commitPoints, false, 0, 0, 0);
         String commitsAreaPath = buildSmoothPath(commitPoints, true, height - padBottom, padLeft, width - padRight);
-        String wakaLinePath = buildSmoothPath(wakaPoints, false, 0, 0, 0);
+        // The commits legend moves right when it is the only one
+        int legendX = showHours ? width - padRight - 170 : width - padRight - 75;
+        String hoursLegend = "";
+        String hoursLine = "";
+        if (showHours) {
+            // Leading line breaks and indentation continue the surrounding template
+            hoursLegend = String.format(java.util.Locale.US,
+                    "\n            <rect x=\"80\" y=\"-8\" width=\"10\" height=\"10\" rx=\"2\" fill=\"#%s\" />"
+                            + "\n            <text x=\"95\" y=\"1\" class=\"legend\" fill=\"#%s\">Coding Time</text>",
+                    wakaColor, textColor);
+            hoursLine = String.format(java.util.Locale.US,
+                    "\n    <path d=\"%s\" fill=\"none\" stroke=\"#%s\" stroke-width=\"2\" stroke-linecap=\"round\" "
+                            + "stroke-linejoin=\"round\" class=\"line-path\"/>",
+                    buildSmoothPath(wakaPoints, false, 0, 0, 0), wakaColor);
+        }
 
         return String.format(java.util.Locale.US,
                 """
@@ -1262,9 +1290,7 @@ public class SvgService {
                             <g transform="translate(%d, 40)">
                                 <g class="fade-in d-1">
                                     <rect x="-55" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>
-                                    <rect x="80" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                    <text x="95" y="1" class="legend" fill="#%s">Coding Time</text>
+                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>%s
                                 </g>
                             </g>
 
@@ -1279,8 +1305,7 @@ public class SvgService {
                                 </linearGradient>
                             </defs>
 
-                            <path d="%s" fill="url(#gradCommits)" class="area-path" />
-                            <path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
+                            <path d="%s" fill="url(#gradCommits)" class="area-path" />%s
                             <path d="%s" fill="none" stroke="#%s" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
 
                             %s
@@ -1290,11 +1315,11 @@ public class SvgService {
                 commonCss, textColor, titleColor,
                 totalAnimationDuration,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                padLeft, graphTitle, width - padRight - 170,
-                titleColor, textColor, wakaColor, textColor,
+                padLeft, graphTitle, legendX,
+                titleColor, textColor, hoursLegend,
                 gridSvg, labelsSvg, xAxisSvg,
                 titleColor, titleColor,
-                commitsAreaPath, wakaLinePath, wakaColor, commitsLinePath, titleColor,
+                commitsAreaPath, hoursLine, commitsLinePath, titleColor,
                 pointsAndTooltipsSvg);
     }
 
