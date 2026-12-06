@@ -111,6 +111,8 @@ When these environment variables are set, WakaTime data is read with a personal 
 
 WakaTime may rotate the refresh token. The newest one is kept only in memory, so update `WAKATIME_OAUTH_REFRESH_TOKEN` if OAuth stops working after a restart.
 
+Requests for the WakaTime account that owns the API key (`WAKATIME_KEY_OWNER`, default `n33miaz`) go to `/users/current`, so they do not depend on what the public profile shows. Other names keep `/users/<name>` and only get public data.
+
 ## 🚧 Desafios e Soluções
 
 Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:

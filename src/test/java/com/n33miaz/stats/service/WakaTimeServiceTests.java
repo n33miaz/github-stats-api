@@ -549,6 +549,123 @@ class WakaTimeServiceTests {
         assertThat(service.dataAgeNotice(served)).isEqualTo("data from 2026-06-01");
     }
 
+    // Mirrors wakatime.com: the key reads its owner through /users/current, while /users/<name>
+    // only serves what that profile publishes (recorded: 400 for last_7_days, 401 for all time).
+    private Mono<ClientResponse> wakaTimeLikeApi(ClientRequest request) {
+        String path = request.url().getPath();
+        if (!path.startsWith("/api/v1/users/current/")) {
+            return Mono.just(path.endsWith("/stats/last_7_days")
+                    ? json(HttpStatus.BAD_REQUEST, "{\"error\":\"Time range not matching user's public stats range.\"}")
+                    : json(HttpStatus.UNAUTHORIZED, "{\"error\":\"Unauthorized\"}"));
+        }
+        String auth = request.headers().getFirst(HttpHeaders.AUTHORIZATION);
+        if (!BASIC.equals(auth) && !"Bearer access-1".equals(auth)) {
+            return Mono.just(json(HttpStatus.UNAUTHORIZED, "{}"));
+        }
+        if (path.endsWith("/stats/last_7_days")) {
+            return Mono.just(json(HttpStatus.OK,
+                    "{\"data\":{\"languages\":[{\"name\":\"Java\",\"percent\":100.0,\"total_seconds\":3600}]}}"));
+        }
+        if (path.endsWith("/all_time_since_today")) return Mono.just(json(HttpStatus.OK, ALL_TIME_JSON));
+        return Mono.just(json(HttpStatus.OK, SUMMARY_JSON));
+    }
+
+    private List<String> apiPaths() {
+        return requests.stream()
+                .filter(r -> !r.url().toString().equals(TOKEN_URL))
+                .map(r -> r.url().getPath())
+                .toList();
+    }
+
+    private static void assertOwnerDataServed(WakaTimeService service, String user) {
+        var weekly = service.getWeeklyStats(user).block();
+        var allTime = service.getAllTimeStats(user).block();
+        var today = service.getDailySummaries(user, 0).block();
+
+        assertThat(weekly).isNotNull();
+        assertThat(weekly.data().data().languages()).isNotEmpty();
+        assertThat(allTime).isNotNull();
+        assertThat(allTime.data().data().text()).isEqualTo("12 hrs 34 mins");
+        assertThat(today).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"n33miaz", "N33miaz"})
+    void keyOwnerIsReadThroughCurrentUser(String user) {
+        WakaTimeService service = newService();
+        apiExchange = this::wakaTimeLikeApi;
+
+        assertOwnerDataServed(service, user);
+
+        assertThat(apiPaths()).containsExactly(
+                "/api/v1/users/current/stats/last_7_days",
+                "/api/v1/users/current/all_time_since_today",
+                "/api/v1/users/current/summaries");
+    }
+
+    @Test
+    void keyOwnerIsReadThroughCurrentUserOverOAuth() {
+        tokenResponses.add(token("access-1", "refresh-2", 3600));
+        WakaTimeService service = newServiceWithOAuth(configuredOAuth());
+        apiExchange = this::wakaTimeLikeApi;
+
+        assertOwnerDataServed(service, "n33miaz");
+
+        assertThat(apiAuthorizations()).containsOnly("Bearer access-1");
+        assertThat(apiPaths()).allMatch(path -> path.startsWith("/api/v1/users/current/"));
+    }
+
+    @Test
+    void keyOwnerCacheKeepsTheUsername() {
+        WakaTimeService service = newService();
+        ConcurrentMapCacheManager caches = new ConcurrentMapCacheManager();
+        ReflectionTestUtils.setField(service, "cacheManager", caches);
+        apiExchange = this::wakaTimeLikeApi;
+
+        service.refreshWeeklyStats("n33miaz").block();
+        service.getWeeklyStats("n33miaz").block();
+
+        assertThat(caches.getCache(CacheConfig.WAKATIME_STATS).get("n33miaz")).isNotNull();
+        assertThat(caches.getCache(CacheConfig.WAKATIME_STATS).get("current")).isNull();
+        assertThat(apiPaths()).hasSize(1);
+    }
+
+    @Test
+    void otherUsersKeepTheirOwnPath() {
+        WakaTimeService service = newService();
+        ReflectionTestUtils.setField(service, "keyOwner", "n33miaz");
+        apiExchange = this::wakaTimeLikeApi;
+
+        assertThat(service.getWeeklyStats("someone-else").block()).isNull();
+
+        assertThat(apiPaths()).containsExactly("/api/v1/users/someone-else/stats/last_7_days");
+    }
+
+    @Test
+    void configuredKeyOwnerIsReadThroughCurrentUser() {
+        WakaTimeService service = newService();
+        ReflectionTestUtils.setField(service, "keyOwner", "other-owner");
+        apiExchange = this::wakaTimeLikeApi;
+
+        assertOwnerDataServed(service, "other-owner");
+        assertThat(service.getWeeklyStats("n33miaz").block()).isNull();
+
+        assertThat(apiPaths()).last().isEqualTo("/api/v1/users/n33miaz/stats/last_7_days");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "\n", "\r\n", "\t"})
+    void apiKeyIgnoresSurroundingWhitespace(String padding) {
+        WakaTimeService service = newService();
+        ReflectionTestUtils.setField(service, "apiKey", padding + FAKE_KEY + padding);
+        apiResponder = auth -> BASIC.equals(auth)
+                ? json(HttpStatus.OK, ALL_TIME_JSON) : json(HttpStatus.UNAUTHORIZED, "{}");
+
+        assertThat(service.getAllTimeStats("someuser").block()).isNotNull();
+
+        assertThat(apiAuthorizations()).containsExactly(BASIC);
+    }
+
     static final class MutableClock extends Clock {
         private volatile Instant now;
 

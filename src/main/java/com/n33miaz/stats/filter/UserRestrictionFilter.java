@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 @Component
 public class UserRestrictionFilter implements Filter {
 
-    static final String DEFAULT_ALLOWED_USER = "n33miaz";
+    public static final String DEFAULT_ALLOWED_USER = "n33miaz";
 
     private static final List<String> USER_PARAMS = List.of("username", "user", "login", "waka_user");
 
