@@ -35,7 +35,11 @@ public class ShowcaseCatalog {
     }
 
     /** A resolved preset; {@code banner} is null for the built-in generic banner. */
-    public record Showcase(String name, RepoRef banner, List<RepoRef> pins) {
+    public record Showcase(String name, RepoRef banner, List<RepoRef> pins, String icon) {
+
+        public Showcase(String name, RepoRef banner, List<RepoRef> pins) {
+            this(name, banner, pins, null);
+        }
     }
 
     @Autowired
@@ -52,7 +56,7 @@ public class ShowcaseCatalog {
         String wanted = name == null || name.isBlank() ? properties.defaultPreset() : name.trim();
         return all().stream().filter(s -> s.name().equalsIgnoreCase(wanted)).findFirst()
                 .map(s -> new Showcase(s.name(), s.banner(),
-                        s.pins().stream().limit(Math.max(maxPins, 0)).toList()));
+                        s.pins().stream().limit(Math.max(maxPins, 0)).toList(), s.icon()));
     }
 
     public List<Showcase> all() {
@@ -67,7 +71,8 @@ public class ShowcaseCatalog {
         for (ShowcaseProperties.Preset p : configured) {
             RepoRef banner = p.bannerRepository() == null || p.bannerRepository().isBlank() ? null
                     : RepoRef.parse(p.bannerRepository());
-            result.add(new Showcase(p.name().trim(), banner, refs(p.pinRepositories())));
+            result.add(new Showcase(p.name().trim(), banner, refs(p.pinRepositories()),
+                    p.icon() == null || p.icon().isBlank() ? null : p.icon().trim()));
         }
         return result;
     }

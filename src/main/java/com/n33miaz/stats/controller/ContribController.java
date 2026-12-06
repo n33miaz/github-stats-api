@@ -7,6 +7,7 @@ import com.n33miaz.stats.service.ContribService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.WakaTimeService;
+import com.n33miaz.stats.service.WakaTimeService.Timed;
 import com.n33miaz.stats.theme.Themes;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -117,22 +119,37 @@ public class ContribController {
                 hide_border, hide_caption, clamp(snake_length, DEFAULT_SNAKE_LENGTH, 1, 20), timeDays);
 
         String wakaUser = waka_user != null ? waka_user : username;
-        WakaTimeSummaryResponse noTime = new WakaTimeSummaryResponse(List.of());
         Mono<Optional<GithubContributionResponse>> calendar = m.needsCalendar()
                 ? githubService.fetchContributions(username).map(Optional::of)
                 : Mono.just(Optional.empty());
-        Mono<WakaTimeSummaryResponse> time = m.needsTime()
-                ? wakaTimeService.getDailySummaries(wakaUser, timeDays).defaultIfEmpty(noTime)
-                : Mono.just(noTime);
+        Mono<Optional<Timed<WakaTimeSummaryResponse>>> time = m.needsTime()
+                ? wakaTimeService.getDailySummaries(wakaUser, timeDays).singleOptional()
+                : Mono.just(Optional.empty());
 
         return Mono.zip(calendar, time)
-                .map(t -> svgResponse(contribService.render(t.getT1().orElse(null), t.getT2(),
-                        LocalDate.now(clock), options), cardCache.maxAgeFor(CardCacheProperties.STATS)))
+                .map(t -> renderResponse(t.getT1().orElse(null), t.getT2().orElse(null), options))
                 .switchIfEmpty(Mono.fromSupplier(() -> loading(options)))
                 .onErrorResume(e -> {
                     System.err.println("Contribution grid failed: " + e.getMessage());
                     return Mono.just(loading(options));
                 });
+    }
+
+    private ResponseEntity<String> renderResponse(GithubContributionResponse calendar,
+            Timed<WakaTimeSummaryResponse> time, ContribService.Options options) {
+        String note = time == null ? null : wakaTimeService.dataAgeNotice(time);
+        String svg = contribService.render(calendar, time == null ? null : time.data(), LocalDate.now(clock),
+                options, note != null);
+        int maxAge = cardCache.maxAgeFor(CardCacheProperties.STATS);
+        if (note != null) {
+            svg = svgService.withFootnote(svg, note, Map.of("text_color", options.text()));
+        } else if (time != null) {
+            Duration remaining = wakaTimeService.timeUntilStale(time);
+            if (remaining != null) {
+                maxAge = (int) Math.min(maxAge, Math.max(0, remaining.toSeconds()));
+            }
+        }
+        return svgResponse(svg, maxAge);
     }
 
     private ResponseEntity<String> loading(ContribService.Options o) {

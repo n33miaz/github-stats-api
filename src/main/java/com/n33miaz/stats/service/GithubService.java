@@ -39,7 +39,7 @@ public class GithubService {
       @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
       Clock clock) {
     this.clock = clock;
-    this.restWebClient = webClientBuilder
+    this.restWebClient = webClientBuilder.clone()
         .baseUrl("https://api.github.com")
         .defaultHeader("Authorization", "Bearer " + token)
         .defaultHeader("Accept", "application/vnd.github.cloak-preview")
@@ -163,6 +163,7 @@ public class GithubService {
         .retrieve()
         .bodyToMono(GithubContributionResponse.class)
         .filter(GithubService::hasContributionCalendar)
+        .switchIfEmpty(Mono.error(() -> new IllegalStateException("GitHub contribution calendar unavailable")))
         .doOnNext(response -> storeBoth(
             CacheConfig.GITHUB_CONTRIB,
             CacheConfig.GITHUB_CONTRIB_FALLBACK,

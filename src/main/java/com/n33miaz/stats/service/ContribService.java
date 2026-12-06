@@ -89,6 +89,11 @@ public class ContribService {
      */
     public String render(GithubContributionResponse calendar, WakaTimeSummaryResponse waka, LocalDate today,
             Options o) {
+        return render(calendar, waka, today, o, false);
+    }
+
+    public String render(GithubContributionResponse calendar, WakaTimeSummaryResponse waka, LocalDate today,
+            Options o, boolean reserveFootnote) {
         Map<LocalDate, Double> contributions = contributionsByDay(calendar);
         Map<LocalDate, Double> coded = secondsByDay(waka);
         LocalDate timeStart = today.minusDays(o.timeDays());
@@ -106,6 +111,10 @@ public class ContribService {
         boolean wrapCaption = !o.hideCaption() && o.metric() == Metric.BOTH && gridWidth < COMBINED_CAPTION_MIN_WIDTH;
         int height = gridHeight + 2 * PAD + (o.hideCaption() ? 0 : CAPTION_HEIGHT);
         if (wrapCaption) {
+            height += CAPTION_LINE_HEIGHT;
+        }
+        int captionY = height - 9;
+        if (reserveFootnote) {
             height += CAPTION_LINE_HEIGHT;
         }
         double cycle = o.seconds();
@@ -155,7 +164,7 @@ public class ContribService {
         }
         sb.append("</g>");
         if (!o.hideCaption()) {
-            appendCaption(sb, o, cells, coded, height - 9, gridWidth, wrapCaption);
+            appendCaption(sb, o, cells, coded, captionY, gridWidth, wrapCaption);
         }
         return sb.append("</svg>").toString();
     }

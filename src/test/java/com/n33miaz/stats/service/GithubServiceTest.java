@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.cache.Cache;
@@ -74,5 +75,31 @@ class GithubServiceTest {
                 .header("Content-Type", "application/json")
                 .body(body)
                 .build());
+    }
+
+    @Test
+    void missingCalendarUsesLastGoodCalendarWithoutRefreshingIt() {
+        String user = "demo-user";
+        var caches = new ConcurrentMapCacheManager(CacheConfig.GITHUB_CONTRIB, CacheConfig.GITHUB_CONTRIB_FALLBACK);
+        var requests = new AtomicInteger();
+        var client = WebClient.builder().exchangeFunction(request -> requests.getAndIncrement() == 0
+                ? jsonResponse("""
+                        {"data":{"user":{"contributionsCollection":{"contributionCalendar":{
+                          "weeks":[{"contributionDays":[{"date":"2026-11-28","contributionCount":3}]}]}}}}}
+                        """)
+                : jsonResponse("""
+                        {"data":null,"errors":[{"message":"Calendar temporarily unavailable"}]}
+                        """)).build();
+        var service = new GithubService(WebClient.builder(), "test-token", Clock.systemUTC());
+        ReflectionTestUtils.setField(service, "webClient", client);
+        ReflectionTestUtils.setField(service, "cacheManager", caches);
+
+        var previous = service.fetchContributions(user).block(Duration.ofSeconds(2));
+        assertEquals(3, previous.calendarWeeks().getFirst().contributionDays().getFirst().contributionCount());
+        caches.getCache(CacheConfig.GITHUB_CONTRIB).evict(user);
+
+        assertEquals(previous, service.fetchContributions(user).block(Duration.ofSeconds(2)));
+        assertNull(caches.getCache(CacheConfig.GITHUB_CONTRIB).get(user));
+        assertEquals(previous, caches.getCache(CacheConfig.GITHUB_CONTRIB_FALLBACK).get(user).get());
     }
 }

@@ -61,7 +61,7 @@ class StatsControllerCacheTest {
 
     @BeforeEach
     void stubServices() {
-        when(svgService.generateProjectBanner(anyString(), anyString(), anyString(), any(), anyString()))
+        when(svgService.generateProjectBanner(anyString(), anyString(), anyString(), any(), anyString(), anyString()))
                 .thenReturn(SVG);
         when(svgService.generateStandaloneBadge(anyString(), anyString(), any(), any())).thenReturn(SVG);
         when(badgeService.getIconBase64(anyString())).thenReturn(Mono.just("aWNvbg=="));

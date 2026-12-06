@@ -2,6 +2,7 @@ package com.n33miaz.stats.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -13,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -67,10 +69,11 @@ class ContribControllerTest {
                         new GithubContributionResponse.ContributionCalendar(
                                 List.of(new GithubContributionResponse.Week(List.of(day))))))));
         when(githubService.fetchContributions(anyString())).thenReturn(Mono.just(calendar));
-        when(wakaTimeService.getDailySummaries(anyString(), anyInt()))
-                .thenReturn(Mono.just(new WakaTimeSummaryResponse(List.of(new WakaTimeSummaryResponse.Summary(
-                        new WakaTimeSummaryResponse.GrandTotal(5400, "1 hr 30 mins"),
-                        new WakaTimeSummaryResponse.Range("2026-11-28"))))));
+        var summary = new WakaTimeSummaryResponse(List.of(new WakaTimeSummaryResponse.Summary(
+                new WakaTimeSummaryResponse.GrandTotal(5400.0, "1 hr 30 mins"),
+                new WakaTimeSummaryResponse.Range("2026-11-28"))));
+        var timed = new WakaTimeService.Timed<>(summary, clock.instant());
+        when(wakaTimeService.getDailySummaries(anyString(), anyInt())).thenReturn(Mono.just(timed));
         when(svgService.generateLoadingCard(anyString(), anyInt(), anyInt(), anyMap(), anyBoolean()))
                 .thenReturn("<svg>loading</svg>");
     }
@@ -103,6 +106,26 @@ class ContribControllerTest {
         assertTrue(body.contains(">1h 30m coded in the last 7 days<"), body);
         verify(wakaTimeService).getDailySummaries("demo-user", 7);
         verify(githubService, never()).fetchContributions(anyString());
+    }
+
+    @Test
+    void staleSummaryShowsItsDateBelowTheGridCaption() throws Exception {
+        when(wakaTimeService.dataAgeNotice(any())).thenReturn("data from 2026-11-26");
+        when(svgService.withFootnote(anyString(), anyString(), anyMap())).thenCallRealMethod();
+        String svg = perform(get("/api/contrib").param("username", "demo-user").param("metric", "both"))
+                .getResponse().getContentAsString();
+
+        assertTrue(svg.contains("data from 2026-11-26"));
+        assertTrue(svg.contains("1h 30m coded in the last 7 days"));
+        assertTrue(svg.contains("viewBox=\"0 0 759 153\""), "reserve a line below the caption");
+    }
+
+    @Test
+    void timeMetricCacheExpiresWhenTheSummaryBecomesStale() throws Exception {
+        when(wakaTimeService.timeUntilStale(any())).thenReturn(Duration.ofSeconds(45));
+        MvcResult result = perform(get("/api/contrib").param("username", "demo-user").param("metric", "time"));
+
+        assertEquals("public, max-age=45", result.getResponse().getHeader("Cache-Control"));
     }
 
     @Test

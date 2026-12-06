@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -40,7 +41,8 @@ import com.n33miaz.stats.service.WakaTimeService;
 import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
-@WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=injection-test")
+@WebMvcTest(controllers = StatsController.class, properties = { "spring.config.name=injection-test",
+        "stats.allowed-users=n33miaz,x\"><script>alert(1)</script>" })
 @org.springframework.context.annotation.Import(com.n33miaz.stats.config.HttpCacheConfig.class)
 class StatsControllerInjectionTest {
 
@@ -86,7 +88,8 @@ class StatsControllerInjectionTest {
         when(waka.getAllTimeStats(anyString())).thenReturn(Mono.empty());
         when(waka.getDailySummaries(anyString(), anyInt())).thenReturn(Mono.empty());
         when(waka.getWeeklyStats(anyString())).thenReturn(Mono.just(
-                new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null))));
+                new WakaTimeService.Timed<>(new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null)),
+                        java.time.Instant.now())));
         when(lastFm.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
         when(badges.getIconBase64(anyString())).thenReturn(Mono.just(""));
     }
@@ -112,7 +115,7 @@ class StatsControllerInjectionTest {
                 .param("repo", "demo").param("repo1", "a").param("repo2", "b").param("repo3", "c")
                 .param("icon", "java").param("icons", "java");
         for (String name : List.of("title_color", "icon_color", "text_color", "bg_color", "border_color", "ring",
-                "fire", "currStreakNum", "sideNums", "sideLabels", "dates")) {
+                "fire", "currStreakNum", "sideNums", "sideLabels", "dates", "hours_color")) {
             request.param(name, PAYLOAD);
         }
 
@@ -183,6 +186,19 @@ class StatsControllerInjectionTest {
         String out = body(get("/api/langs").param("username", "n33miaz").param("waka_user", BREAKOUT));
 
         assertFalse(out.contains("<script>"), out);
+        assertTrue(out.contains("wakatime.com/@x&quot;"), out);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/stats", "/api/streak", "/api/layout/stats", "/api/langs", "/api/graph" })
+    void disallowedWakaUserNeverReachesWakaTime(String route) throws Exception {
+        for (String wakaUser : List.of("current", "someone-else")) {
+            String out = body(get(route).param("username", "n33miaz").param("waka_user", wakaUser));
+
+            assertTrue(out.contains("Access Restricted"), out);
+        }
+
+        verifyNoInteractions(waka);
     }
 
     @Test
