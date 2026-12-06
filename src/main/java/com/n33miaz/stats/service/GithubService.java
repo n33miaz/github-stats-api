@@ -2,6 +2,8 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.*;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -36,22 +38,29 @@ public class GithubService {
 
   static final String DEFAULT_REST_URL = "https://api.github.com";
 
+  private final UsageGuard guard;
+
   public GithubService(WebClient.Builder webClientBuilder, String token, Clock clock) {
-    this(webClientBuilder, token, DEFAULT_REST_URL, clock);
+    this(webClientBuilder, token, DEFAULT_REST_URL, clock, null, null);
   }
 
   @Autowired
   public GithubService(WebClient.Builder webClientBuilder,
       @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
       @org.springframework.beans.factory.annotation.Value("${github.rest-url:" + DEFAULT_REST_URL + "}") String restUrl,
-      Clock clock) {
+      Clock clock, UpstreamBudget budget, UsageGuard guard) {
     this.clock = clock;
-    this.restWebClient = webClientBuilder.clone()
+    this.guard = guard;
+    WebClient.Builder builder = webClientBuilder.clone()
         .baseUrl(restUrl)
         .defaultHeader("Authorization", "Bearer " + token)
-        .defaultHeader("Accept", "application/vnd.github.cloak-preview")
-        .build();
+        .defaultHeader("Accept", "application/vnd.github.cloak-preview");
+    if (budget != null) {
+      builder.filter(budget.meter(UpstreamBudget.Provider.GITHUB, restUrl));
+    }
+    this.restWebClient = builder.build();
   }
+
 
   // =========================================================
   // Read-through helper: fresh hit → fetch → shadow fallback
@@ -63,7 +72,7 @@ public class GithubService {
       T cached = fresh.get(key, type);
       if (cached != null) return Mono.just(cached);
     }
-    return fetcher
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetcher)
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
           System.err.println("GitHub fetch failed (" + freshName + "/" + key + "): "
@@ -416,7 +425,7 @@ public class GithubService {
         return Mono.just((List<LanguageStat>) wrapper.get());
       }
     }
-    return fetchTopLanguagesFromApi(username)
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchTopLanguagesFromApi(username))
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
           System.err.println("GitHub langs fetch failed: " + err.getMessage() + " — tentando shadow cache");

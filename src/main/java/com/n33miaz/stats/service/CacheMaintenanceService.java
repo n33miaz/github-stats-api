@@ -1,5 +1,6 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -24,7 +25,8 @@ public class CacheMaintenanceService {
         @Autowired
         private LastFmService lastFmService;
 
-        private static final String MY_USER = "n33miaz";
+        @Autowired
+        private AllowedUsers allowedUsers;
 
         @Autowired
         private ShowcaseCatalog showcaseCatalog;
@@ -63,24 +65,26 @@ public class CacheMaintenanceService {
                                 .then();
         }
 
+        /** Refreshes the owner's cards; runs outside any request, so no usage limit applies. */
         Mono<Void> executeRefreshChain() {
+                String owner = allowedUsers.owner();
                 return Mono.empty()
                                 // ==========================================
                                 // GITHUB
                                 // ==========================================
-                                .then(githubService.refreshUserStats(MY_USER)
+                                .then(githubService.refreshUserStats(owner)
                                                 .doOnSuccess(v -> System.out.println("✓ Stats Github atualizados")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(githubService.refreshStreakStats(MY_USER)
+                                .then(githubService.refreshStreakStats(owner)
                                                 .doOnSuccess(v -> System.out.println("✓ Streak Github atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(githubService.refreshTopLanguages(MY_USER)
+                                .then(githubService.refreshTopLanguages(owner)
                                                 .doOnSuccess(v -> System.out.println("✓ Top Langs Github atualizadas")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(githubService.refreshContributions(MY_USER)
+                                .then(githubService.refreshContributions(owner)
                                                 .doOnSuccess(v -> System.out
                                                                 .println("✓ Contributions Graph atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
@@ -91,28 +95,28 @@ public class CacheMaintenanceService {
                                 // ==========================================
                                 // WAKATIME
                                 // ==========================================
-                                .then(wakaTimeService.refreshAllTimeStats(MY_USER)
+                                .then(wakaTimeService.refreshAllTimeStats(owner)
                                                 .doOnSuccess(v -> System.out.println("✓ Stats WakaTime atualizados")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshDailySummaries(MY_USER, 0)
+                                .then(wakaTimeService.refreshDailySummaries(owner, 0)
                                                 .doOnSuccess(v -> System.out
                                                                 .println("✓ WakaTime Daily (Streak) atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshDailySummaries(MY_USER, 7)
+                                .then(wakaTimeService.refreshDailySummaries(owner, 7)
                                                 .doOnSuccess(v -> System.out
                                                                 .println("✓ WakaTime 7 Days (Graph) atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshWeeklyStats(MY_USER)
+                                .then(wakaTimeService.refreshWeeklyStats(owner)
                                                 .doOnSuccess(v -> System.out.println("✓ Weekly WakaTime atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(2)))
 
                                 // ==========================================
                                 // LAST.FM
                                 // ==========================================
-                                .then(lastFmService.refreshDashboardData(MY_USER, "7day")
+                                .then(lastFmService.refreshDashboardData(owner, "7day")
                                                 .doOnSuccess(v -> System.out.println("✓ LastFM Dashboard atualizado")))
 
                                 // ==========================================

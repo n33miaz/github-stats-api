@@ -1,0 +1,207 @@
+package com.n33miaz.stats.limit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class UsageGuardTest {
+
+    private static final UpstreamBudget.Provider GITHUB = UpstreamBudget.Provider.GITHUB;
+
+    private final MutableClock clock = new MutableClock();
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    @Test
+    void requestsAboveThePerUserLimitGet429WithRetryAfter() {
+        UsageLimitProperties properties = limits(2, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
+        assertThat(admit(guard, "guest-demo", "10.0.0.2")).isTrue();
+        clock.advance(Duration.ofSeconds(20));
+
+        assertThatThrownBy(() -> admit(guard, "Guest-Demo", "10.0.0.3"))
+                .isInstanceOfSatisfying(UsageLimitExceededException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(40));
+
+        clock.advance(Duration.ofSeconds(40));
+        assertThat(admit(guard, "guest-demo", "10.0.0.4")).isTrue();
+    }
+
+    @Test
+    void severalMissesOfOneRequestCountOnce() {
+        UsageLimitProperties properties = limits(1, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        bind("guest-demo", "10.0.0.1");
+        assertThat(guard.admit(GITHUB)).isTrue();
+        assertThat(guard.admit(UpstreamBudget.Provider.WAKATIME)).isTrue();
+        assertThat(guard.admit(UpstreamBudget.Provider.LASTFM)).isTrue();
+    }
+
+    @Test
+    void ownerIsNotLimitedByOtherUsersTraffic() {
+        UsageLimitProperties properties = limits(3, 3, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-a,guest-b", properties, budget);
+
+        for (String user : new String[] { "guest-a", "guest-a", "guest-b" }) {
+            assertThat(admit(guard, user, "198.51.100.7")).isTrue();
+        }
+        assertThatThrownBy(() -> admit(guard, "guest-b", "198.51.100.7"))
+                .isInstanceOf(UsageLimitExceededException.class);
+        exhaust(budget, properties);
+        assertThat(admit(guard, "guest-b", "203.0.113.9")).isFalse();
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(admit(guard, "owner-demo", "198.51.100.7")).isTrue();
+        }
+    }
+
+    @Test
+    void otherUsersSkipUpstreamOnceOnlyTheOwnerReserveIsLeft() {
+        UsageLimitProperties properties = limits(30, 60, Map.of(GITHUB, 100));
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+
+        for (int i = 0; i < 49; i++) {
+            budget.record(GITHUB);
+        }
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
+
+        budget.record(GITHUB);
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isFalse();
+        assertThat(admit(guard, "owner-demo", "10.0.0.1")).isTrue();
+
+        clock.advance(Duration.ofHours(1));
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
+    }
+
+    @Test
+    void defaultsKeepServingTheOwnerAlone() {
+        UsageLimitProperties properties = UsageLimitProperties.defaults();
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = new UsageGuard(new AllowedUsers(AllowedUsers.DEFAULT_USER, "", AllowedUsers.DEFAULT_MAX_USERS),
+                budget, properties, clock);
+
+        exhaust(budget, properties);
+        for (int i = 1; i < properties.userRequestsPerMinute(); i++) {
+            assertThat(admit(guard, AllowedUsers.DEFAULT_USER, "198.51.100.7")).isTrue();
+        }
+        bind(null, "198.51.100.7");
+        assertThat(guard.admit(GITHUB)).as("request without a user parameter counts as the owner").isTrue();
+    }
+
+    @Test
+    void workOutsideARequestIsAlwaysAdmitted() {
+        UsageLimitProperties properties = limits(1, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+        exhaust(budget, properties);
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(guard.admit(GITHUB)).isTrue();
+        }
+    }
+
+    @Test
+    void clientAddressIsTheLastForwardedHop() {
+        UsageLimitProperties properties = limits(0, 1, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "guest-demo", "192.0.2.1, 10.0.0.1")).isTrue();
+        assertThat(admit(guard, "guest-demo", "192.0.2.2, 10.0.0.2")).isTrue();
+        assertThatThrownBy(() -> admit(guard, "guest-demo", "192.0.2.3, 10.0.0.2"))
+                .isInstanceOf(UsageLimitExceededException.class);
+    }
+
+    @Test
+    void meterCountsOnlyRequestsToTheProviderBaseUrl() {
+        UpstreamBudget budget = budget(UsageLimitProperties.defaults());
+        var client = org.springframework.web.reactive.function.client.WebClient.builder()
+                .exchangeFunction(request -> reactor.core.publisher.Mono.just(
+                        org.springframework.web.reactive.function.client.ClientResponse
+                                .create(org.springframework.http.HttpStatus.OK).build()))
+                .filter(budget.meter(UpstreamBudget.Provider.LASTFM, "http://api.example.test/2.0/"))
+                .build();
+
+        client.get().uri("http://api.example.test/2.0/?method=user.getrecenttracks").retrieve().toBodilessEntity()
+                .block();
+        client.get().uri("http://images.example.test/cover.jpg").retrieve().toBodilessEntity().block();
+
+        assertThat(budget.used(UpstreamBudget.Provider.LASTFM)).isEqualTo(1);
+    }
+
+    static UsageLimitProperties limits(int perUser, int perIp, Map<UpstreamBudget.Provider, Integer> perHour) {
+        return new UsageLimitProperties(perUser, perIp, 0.5, perHour, "X-Forwarded-For", 100);
+    }
+
+    private UsageGuard guard(String allowed, UsageLimitProperties properties, UpstreamBudget budget) {
+        return new UsageGuard(new AllowedUsers(allowed, "", 10), budget, properties, clock);
+    }
+
+    private UpstreamBudget budget(UsageLimitProperties properties) {
+        return new UpstreamBudget(properties, clock);
+    }
+
+    private static void exhaust(UpstreamBudget budget, UsageLimitProperties properties) {
+        for (UpstreamBudget.Provider provider : UpstreamBudget.Provider.values()) {
+            for (int i = 0; i < properties.upstreamPerHour().get(provider); i++) {
+                budget.record(provider);
+            }
+        }
+    }
+
+    /** One request for {@code user} from {@code forwardedFor}, asking for one GitHub call. */
+    private static boolean admit(UsageGuard guard, String user, String forwardedFor) {
+        bind(user, forwardedFor);
+        return guard.admit(GITHUB);
+    }
+
+    private static void bind(String user, String forwardedFor) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/stats");
+        if (user != null) {
+            request.addParameter("username", user);
+        }
+        request.addHeader("X-Forwarded-For", forwardedFor);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    static final class MutableClock extends Clock {
+        private Instant now = Instant.parse("2026-12-01T10:00:00Z");
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneId.of("UTC");
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+}

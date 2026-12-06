@@ -4,6 +4,8 @@ import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
@@ -34,17 +36,23 @@ public class WakaTimeService {
 
     static final String DEFAULT_BASE_URL = "https://wakatime.com/api/v1";
 
+    private final UsageGuard guard;
+
     public WakaTimeService(WebClient.Builder webClientBuilder, Clock clock) {
-        this(webClientBuilder, DEFAULT_BASE_URL, clock);
+        this(webClientBuilder, DEFAULT_BASE_URL, clock, null, null);
     }
 
     @Autowired
     public WakaTimeService(WebClient.Builder webClientBuilder,
-            @Value("${wakatime.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl, Clock clock) {
+            @Value("${wakatime.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl, Clock clock,
+            UpstreamBudget budget, UsageGuard guard) {
         this.clock = clock;
-        this.webClient = webClientBuilder.clone()
-                .baseUrl(baseUrl)
-                .build();
+        this.guard = guard;
+        WebClient.Builder builder = webClientBuilder.clone().baseUrl(baseUrl);
+        if (budget != null) {
+            builder.filter(budget.meter(UpstreamBudget.Provider.WAKATIME, baseUrl));
+        }
+        this.webClient = builder.build();
     }
 
     // ==================================================    // GET — real-first com fallback para cache stale (shadow)
@@ -90,7 +98,7 @@ public class WakaTimeService {
             if (cached != null) return Mono.just(cached);
         }
 
-        return fetcher
+        return UsageGuard.gate(guard, UpstreamBudget.Provider.WAKATIME, fetcher)
                 .timeout(Duration.ofSeconds(8))
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "

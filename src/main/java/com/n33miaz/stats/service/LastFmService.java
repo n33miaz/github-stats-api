@@ -2,6 +2,8 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.LastFmResponse;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
@@ -75,16 +77,22 @@ public class LastFmService {
 
     static final String DEFAULT_BASE_URL = "http://ws.audioscrobbler.com/2.0/";
 
+    private final UsageGuard guard;
+
     public LastFmService(WebClient.Builder webClientBuilder) {
-        this(webClientBuilder, DEFAULT_BASE_URL);
+        this(webClientBuilder, DEFAULT_BASE_URL, null, null);
     }
 
     @Autowired
     public LastFmService(WebClient.Builder webClientBuilder,
-            @Value("${lastfm.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl) {
-        this.webClient = webClientBuilder.clone()
-                .baseUrl(baseUrl)
-                .build();
+            @Value("${lastfm.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl,
+            UpstreamBudget budget, UsageGuard guard) {
+        this.guard = guard;
+        WebClient.Builder builder = webClientBuilder.clone().baseUrl(baseUrl);
+        if (budget != null) {
+            builder.filter(budget.meter(UpstreamBudget.Provider.LASTFM, baseUrl));
+        }
+        this.webClient = builder.build();
     }
 
     // =========================================================
@@ -111,9 +119,9 @@ public class LastFmService {
             if (cached != null) return Mono.just(cached);
         }
 
-        return getRecentTrack(username)
+        return UsageGuard.gate(guard, UpstreamBudget.Provider.LASTFM, getRecentTrack(username)
                 .flatMap(track -> getTrackPlayCount(username, track))
-                .doOnNext(track -> storeRecent(username, track))
+                .doOnNext(track -> storeRecent(username, track)))
                 .timeout(Duration.ofSeconds(6))
                 .onErrorResume(err -> {
                     System.err.println("LastFM recent track failed: " + err.getMessage()
@@ -261,7 +269,7 @@ public class LastFmService {
             if (cached != null) return Mono.just(cached);
         }
 
-        return fetchStaticDataFromApi(username, period)
+        return UsageGuard.gate(guard, UpstreamBudget.Provider.LASTFM, fetchStaticDataFromApi(username, period))
                 .timeout(Duration.ofSeconds(10))
                 .onErrorResume(err -> {
                     System.err.println("LastFM static fetch failed: " + err.getMessage()

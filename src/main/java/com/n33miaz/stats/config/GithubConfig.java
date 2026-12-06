@@ -1,5 +1,6 @@
 package com.n33miaz.stats.config;
 
+import com.n33miaz.stats.limit.UpstreamBudget;
 import io.netty.channel.ChannelOption;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import io.netty.handler.timeout.WriteTimeoutHandler;
@@ -24,7 +25,7 @@ public class GithubConfig {
     private String graphqlUrl;
 
     @Bean
-    public WebClient githubWebClient() {
+    public WebClient githubWebClient(UpstreamBudget budget) {
         ConnectionProvider provider = ConnectionProvider.builder("custom")
                 .maxConnections(50)
                 .maxIdleTime(Duration.ofSeconds(20))
@@ -44,6 +45,7 @@ public class GithubConfig {
                 .defaultHeader("Authorization", "Bearer " + githubToken)
                 .defaultHeader("Content-Type", "application/json")
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .filter(budget.meter(UpstreamBudget.Provider.GITHUB, graphqlUrl))
                 .build();
     }
 

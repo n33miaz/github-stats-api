@@ -25,6 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = MaintenanceController.class, properties = "spring.config.name=admin-test")
+@org.springframework.context.annotation.Import(com.n33miaz.stats.limit.AllowedUsers.class)
 class MaintenanceControllerTest {
 
     private static final String HEADER = "X-Admin-Secret";
