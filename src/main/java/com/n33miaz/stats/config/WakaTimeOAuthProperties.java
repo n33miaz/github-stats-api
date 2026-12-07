@@ -10,7 +10,8 @@ import java.time.Duration;
 /**
  * Optional OAuth source for WakaTime. Credentials are empty by default, so a
  * deploy without the WAKATIME_OAUTH_* environment variables keeps using the
- * API key path.
+ * API key path. A personal access token is used as is; otherwise the refresh
+ * token of an OAuth app is exchanged for one.
  */
 @Component
 @ConfigurationProperties(prefix = "wakatime.oauth")
@@ -18,6 +19,7 @@ public class WakaTimeOAuthProperties {
 
     private static final URI DEFAULT_TOKEN_URI = URI.create("https://wakatime.com/oauth/token");
 
+    private String accessToken = "";
     private String clientId = "";
     private String clientSecret = "";
     private String refreshToken = "";
@@ -31,6 +33,14 @@ public class WakaTimeOAuthProperties {
     private Duration defaultTokenTtl = Duration.ofHours(1);
 
     public boolean isConfigured() {
+        return hasAccessToken() || isRefreshConfigured();
+    }
+
+    public boolean hasAccessToken() {
+        return StringUtils.hasText(accessToken);
+    }
+
+    private boolean isRefreshConfigured() {
         return StringUtils.hasText(clientId) && StringUtils.hasText(clientSecret)
                 && StringUtils.hasText(refreshToken) && isTokenEndpointConfigured();
     }
@@ -47,6 +57,8 @@ public class WakaTimeOAuthProperties {
         }
     }
 
+    public String getAccessToken() { return accessToken; }
+    public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
     public String getClientId() { return clientId; }
     public void setClientId(String clientId) { this.clientId = clientId; }
     public String getClientSecret() { return clientSecret; }

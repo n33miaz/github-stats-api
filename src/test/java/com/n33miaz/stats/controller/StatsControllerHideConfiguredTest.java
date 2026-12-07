@@ -30,7 +30,7 @@ import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
@@ -52,7 +52,7 @@ class StatsControllerHideConfiguredTest {
     @MockitoBean
     WakaTimeService wakaTimeService;
     @MockitoBean
-    LastFmService lastFmService;
+    MusicService musicService;
     @MockitoBean
     BadgeService badgeService;
     @MockitoBean

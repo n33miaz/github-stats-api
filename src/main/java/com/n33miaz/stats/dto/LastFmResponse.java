@@ -9,7 +9,12 @@ public record LastFmResponse(
         RecentTracks recenttracks,
         TopArtists topartists,
         TopAlbums topalbums,
-        TrackDetails track) {
+        TrackDetails track,
+        Integer error,
+        String message) {
+
+    /** Error code Last.fm sends for every non-scrobbling method when the key owner has no Pro subscription. */
+    public static final int ERROR_PRO_REQUIRED = 33;
 
     // --- Tracks ---
     public record RecentTracks(List<Track> track) {
