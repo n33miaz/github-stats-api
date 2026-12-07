@@ -99,10 +99,16 @@ Use `tz` with an IANA time zone ID, for example `/api/graph?username=example-use
 
 ### WakaTime OAuth (optional)
 
-When these environment variables are set, WakaTime data is read with a personal OAuth token (scopes `read_stats` and `read_summaries`). The refresh token is exchanged for an access token, kept in memory and renewed before it expires. Without them, or when OAuth fails, the API key request is used as before.
+WakaTime API keys are write-only: reads made with them answer `HTTP 403, API Keys are only for plugins, use your personal oauth token`. Cards with WakaTime data therefore need an OAuth token with the scopes `read_stats` and `read_summaries`, given in one of two ways:
+
+- `WAKATIME_OAUTH_ACCESS_TOKEN`: an access token, used as is. Nothing is exchanged or rotated, so it survives restarts. When WakaTime rejects it, the API key path is used until `wakatime.oauth.retry-after-failure` (default 5 minutes) has passed.
+- `WAKATIME_OAUTH_CLIENT_ID`, `WAKATIME_OAUTH_CLIENT_SECRET`, `WAKATIME_OAUTH_REFRESH_TOKEN` and `WAKATIME_OAUTH_REDIRECT_URI`: the refresh token is exchanged for an access token, kept in memory and renewed before it expires.
+
+The access token wins when both are set. Without either, or when OAuth fails, the API key request is used.
 
 | Variable | Purpose |
 | --- | --- |
+| `WAKATIME_OAUTH_ACCESS_TOKEN` | OAuth access token with `read_stats` and `read_summaries` |
 | `WAKATIME_OAUTH_CLIENT_ID` | OAuth app client id |
 | `WAKATIME_OAUTH_CLIENT_SECRET` | OAuth app client secret |
 | `WAKATIME_OAUTH_REFRESH_TOKEN` | Refresh token from the authorization step |

@@ -23,7 +23,10 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 
 /**
- * Exchanges the configured refresh token for an access token and keeps both in
+ * Supplies the WakaTime OAuth access token. A configured personal access token
+ * is returned as is; after WakaTime rejects it, it is left aside for the failure
+ * back-off. Otherwise the configured refresh token is exchanged for an access
+ * token and both are kept in
  * memory. The access token is reused until shortly before it expires; the
  * newest refresh token returned by WakaTime replaces the configured one. Any
  * failed renewal reuses a still-valid access token when available.
@@ -69,6 +72,9 @@ public class WakaTimeTokenProvider {
     public synchronized Mono<String> accessToken() {
         if (!isConfigured()) return Mono.empty();
         Instant now = clock.instant();
+        if (properties.hasAccessToken()) {
+            return now.isBefore(retryAfter) ? Mono.empty() : Mono.just(properties.getAccessToken().strip());
+        }
         if (current != null && now.isBefore(current.expiresAt().minus(properties.getRenewBefore()))) {
             return Mono.just(current.value());
         }
@@ -100,8 +106,15 @@ public class WakaTimeTokenProvider {
      * waits for the failure back-off instead of exchanging again at once.
      */
     public synchronized void invalidate(String token) {
-        if (current == null || !current.value().equals(token)) return;
         Instant now = clock.instant();
+        if (properties.hasAccessToken()) {
+            if (properties.getAccessToken().strip().equals(token)) {
+                retryAfter = now.plus(properties.getRetryAfterFailure());
+                log.warn("WakaTime rejected the configured OAuth access token; using the API key path");
+            }
+            return;
+        }
+        if (current == null || !current.value().equals(token)) return;
         if (now.isBefore(current.issuedAt().plus(minExchangeInterval()))) {
             retryAfter = now.plus(properties.getRetryAfterFailure());
             log.warn("WakaTime rejected a freshly issued OAuth token; using the API key path");
