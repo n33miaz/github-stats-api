@@ -29,6 +29,7 @@ import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WakaTimeService;
@@ -52,7 +53,7 @@ class StatsControllerCacheTest {
     @MockitoBean
     WakaTimeService wakaTimeService;
     @MockitoBean
-    LastFmService lastFmService;
+    MusicService musicService;
     @MockitoBean
     BadgeService badgeService;
     @MockitoBean
@@ -69,7 +70,8 @@ class StatsControllerCacheTest {
         when(githubService.fetchUserStats(anyString())).thenReturn(Mono.just(mock(GithubService.StatsData.class)));
         when(wakaTimeService.getAllTimeStats(anyString())).thenReturn(Mono.empty());
         when(svgService.generateStatsCard(any(), any(), anyBoolean(), any())).thenReturn(SVG);
-        when(lastFmService.getDashboardData(anyString(), anyString()))
+        when(musicService.profileUrl(anyString())).thenReturn("https://music.example.test/demo/");
+        when(musicService.getDashboardData(anyString(), anyString()))
                 .thenReturn(Mono.just(mock(LastFmService.MusicDashboardData.class)));
         when(svgService.generateMusicDashboard(any(), any(), anyBoolean(), anyString(), anyString()))
                 .thenReturn(SVG);
