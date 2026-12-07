@@ -1801,6 +1801,10 @@ public class SvgService {
 
     private String renderList(List<SimpleItem> items, int x, int yStart, boolean isCircle, String titleColor,
             String subColor, boolean showExtra) {
+        if (items.isEmpty()) {
+            return String.format("<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" class=\"stat-sub\">No Data</text>",
+                    x + 90, yStart + 60);
+        }
         StringBuilder sb = new StringBuilder();
         int y = yStart;
 
