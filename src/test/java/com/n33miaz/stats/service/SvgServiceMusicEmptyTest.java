@@ -40,12 +40,13 @@ class SvgServiceMusicEmptyTest {
 
     @Test
     void filledTopListsDoNotShowNoData() {
-        SimpleItem artist = new SimpleItem("Artist", "10 plays", "", "");
-        SimpleItem album = new SimpleItem("Album", "Artist", "", "10 plays");
+        SimpleItem artist = new SimpleItem("Some Artist", "10 plays", "", "");
+        SimpleItem album = new SimpleItem("Some Album", "Album Artist", "", "10 plays");
 
         String svg = card(List.of(artist), List.of(album));
 
         assertFalse(svg.contains(">No Data<"));
-        assertTrue(svg.contains(">Artist<"));
+        assertTrue(svg.contains(">Some Artist<"), "artist title rendered");
+        assertTrue(svg.contains(">Some Album<"), "album title rendered");
     }
 }
