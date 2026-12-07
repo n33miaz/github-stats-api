@@ -115,7 +115,7 @@ Requests for the WakaTime account that owns the API key and the OAuth token (`WA
 
 ## Secret scanning
 
-CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the full history on every pull request and push to `main`; the `secrets-scan` job is part of `ci-ok`. To run the same check before each commit, install [pre-commit](https://pre-commit.com) and run `pre-commit install` once. Known false positives go in `.gitleaks.toml`; historical findings that were already revoked go in `.gitleaksignore`.
+CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the full history on every pull request and push to `main`; the `secrets-scan` job is part of `ci-ok`. To scan staged changes before each commit, install [pre-commit](https://pre-commit.com) and run `pre-commit install` once. Known false positives go in `.gitleaks.toml`; historical findings that were already revoked go in `.gitleaksignore`.
 
 ## 🚧 Desafios e Soluções
 
