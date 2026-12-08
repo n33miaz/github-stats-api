@@ -63,14 +63,15 @@ class LastFmServiceTests {
         var images = EMBEDDED_IMAGE.matcher(svg).results().map(match -> match.group(1)).toList();
 
         assertThat(images).hasSize(10);
-        var widths = images.stream().map(image -> {
+        var sizes = images.stream().map(image -> {
             try {
-                return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(image))).getWidth();
+                var decoded = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(image)));
+                return decoded.getWidth() + "x" + decoded.getHeight();
             } catch (IOException e) {
                 throw new java.io.UncheckedIOException(e);
             }
         }).toList();
-        assertThat(widths).containsOnlyOnce(220).filteredOn(width -> width != 220).containsOnly(64);
+        assertThat(sizes).containsOnlyOnce("220x165").filteredOn(size -> !size.equals("220x165")).containsOnly("64x48");
         assertThat(svg.getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(100_000);
         assertThat(svg).contains(
                 "<svg width=\"800\" height=\"215\" viewBox=\"0 0 800 215\"",
