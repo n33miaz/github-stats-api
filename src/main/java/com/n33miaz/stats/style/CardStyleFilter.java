@@ -42,7 +42,7 @@ public class CardStyleFilter extends OncePerRequestFilter implements Ordered {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getServletPath().startsWith("/api/");
+        return !request.getRequestURI().substring(request.getContextPath().length()).startsWith("/api/");
     }
 
     @Override
