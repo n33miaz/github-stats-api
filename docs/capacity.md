@@ -1,14 +1,15 @@
 # Capacity
 
 How many profiles one instance can serve when `stats.allowed-users` lists more than the
-owner. Every user spends the same GitHub, WakaTime and Last.fm quotas and the same small
+owner. Every user spends the same GitHub, WakaTime and music source quotas and the same small
 instance (free tier: 512 MB RAM, shared CPU).
 
 ## Method
 
-- `src/test/java/com/n33miaz/stats/capacity/CapacityHarness.java` starts a stub of the three
-  APIs on localhost, starts the application in the same JVM pointed at it
-  (`github.graphql-url`, `github.rest-url`, `wakatime.base-url`, `lastfm.base-url`), and
+- `src/test/java/com/n33miaz/stats/capacity/CapacityHarness.java` starts a stub of the
+  upstream APIs on localhost, starts the application in the same JVM pointed at it
+  (`github.graphql-url`, `github.rest-url`, `wakatime.base-url`, `listenbrainz.base-url`,
+  `listenbrainz.cover-base-url`, `lastfm.base-url`), and
   loads a typical README for N made-up users. No real API is called and no real data is
   used; the application's own property files are not loaded (`spring.config.name=capacity`)
   and the keys are fake.
@@ -19,12 +20,15 @@ instance (free tier: 512 MB RAM, shared CPU).
   | GraphQL stats / contributions / languages / repository | 500 / 450 / 900 / 300 ms | 3 / 22 / 38 / 0.3 KB |
   | REST commit search | 400 ms | small |
   | WakaTime summaries / stats / all time | 450 / 500 / 300 ms | 5 KB per day / 9 KB / small |
+  | ListenBrainz playing-now / listens (300 in the window) | 250 ms | under 1 KB / about 70 KB |
   | Last.fm methods | 250 ms | 1 to 3 KB |
-  | Cover image (300x300 JPEG, distinct per user and artist) | 120 ms | one fixed image |
+  | Cover image (300x300 JPEG) | 120 ms | one fixed image |
 
-- Card set per user: `/api/stats`, `/api/streak`, `/api/langs`, `/api/graph`, `/api/music`,
-  `/api/layout/pins` with three repositories (6 requests). Badges and the typing card call
-  none of the three APIs and are left out.
+- Card set per user: `/api/stats`, `/api/streak`, `/api/langs`, `/api/graph`, `/api/contrib`,
+  `/api/music`, `/api/layout/pins` with three repositories (7 requests). Badges and the typing
+  card call none of these APIs and are left out.
+- Music source: ListenBrainz (the default) shows one configured listener on every card; Last.fm
+  (`-Dmusic.source=lastfm`) shows each user's own account.
 - Order: start, wait 25 s for the startup warm-up (it refreshes the owner, a separate
   made-up user), one cold pass over all users (32 requests in flight), then three warm
   passes. Heap is read after `System.gc()`; cache entries come from Caffeine's
@@ -42,34 +46,40 @@ java -Xmx400m -XX:ActiveProcessorCount=1 \
   com.n33miaz.stats.capacity.CapacityHarness 20
 ```
 
-(On Windows use `;` as the class path separator.)
+(On Windows use `;` as the class path separator. Add `-Dmusic.source=lastfm` for Last.fm.)
 
 ## Results
 
-| Users | Requests per pass | Heap after GC, idle -> loaded | Non-heap | Cache entries | p95 cold | p95 warm | Upstream calls, cold pass | Upstream calls, 3 warm passes | Owner entries evicted |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | 6 | 27.8 -> 30.8 MB | 86 MB | 60 | 1813 ms | 14 ms | 26 | 0 | none |
-| 5 | 30 | 28.5 -> 37.1 MB | 93 MB | 192 | 2441 ms | 73 ms | 130 | 0 | none |
-| 20 | 120 | 27.6 -> 39.5 MB | 103 MB | 687 | 1634 ms | 81 ms | 520 | 0 | none |
-| 50 | 300 | 27.6 -> 41.9 MB | 110 MB | 1671 | 1569 ms | 69 ms | 1300 | 0 | `wakatime_summary`, `lastfm_recent` and both fallbacks |
+| Users | Source | Requests per pass | Heap after GC, idle -> loaded | Non-heap | Cache entries | p95 cold | p95 warm | Upstream calls, cold pass | Upstream calls, 3 warm passes | Owner entries evicted |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | ListenBrainz | 7 | 28.7 -> 32.0 MB | 90 MB | 49 | 1261 ms | 39 ms | 13 | 0 | none |
+| 5 | ListenBrainz | 35 | 29.6 -> 37.4 MB | 92 MB | 137 | 1599 ms | 123 ms | 65 | 0 | none |
+| 20 | ListenBrainz | 140 | 28.9 -> 39.3 MB | 102 MB | 467 | 1057 ms | 84 ms | 260 | 0 | none |
+| 50 | ListenBrainz | 350 | 29.6 -> 41.8 MB | 110 MB | 1123 | 1051 ms | 80 ms | 650 | 0 | `wakatime_summary` and its fallback |
+| 1 | Last.fm | 7 | 28.8 -> 32.3 MB | 89 MB | 60 | 1872 ms | 32 ms | 27 | 0 | none |
+| 20 | Last.fm | 140 | 29.7 -> 40.6 MB | 102 MB | 687 | 1714 ms | 101 ms | 540 | 0 | none |
+| 50 | Last.fm | 350 | 30.0 -> 43.7 MB | 110 MB | 1671 | 1739 ms | 81 ms | 1364 | 0 | `wakatime_summary` and its fallback |
 
-- Memory is not the limit: about 0.3 MB of heap per user, 42 MB at 50 users. Note that the
-  container runs `java -jar` without `-Xmx`, so the JVM takes 25% of 512 MB (128 MB) as
-  maximum heap; that still leaves three times the measured need.
-- CPU per request: 37 to 180 ms on a cold cache (the higher values include JIT warm-up),
-  4 to 14 ms on a warm one. A cold README (6 cards) costs well under 1 s of CPU.
-- Cold p95 is dominated by the upstream latency (two or three sequential calls per card);
-  warm p95 stays under 100 ms up to 50 users.
-- Cache size caps are the first hard limit. `lastfm_recent` holds 50 entries and
-  `wakatime_summary` 100 (two keys per user, four if the 30 and 90 day graph windows are
-  used). At 50 users the owner's entries, including the fallback copies served when an API
-  fails, were evicted by other users' entries.
+The 50 user Last.fm run includes 14 calls of the startup warm-up that had not finished when the
+cold pass began.
+
+- Memory is not the limit: about 0.3 MB of heap per user, 44 MB at 50 users. The process working
+  set was 315 to 380 MB of the 512 MB, measured on Windows with `-Xmx400m`. The container runs
+  `java -jar` without `-Xmx`, so the JVM takes 25% of 512 MB (128 MB) as maximum heap; that still
+  leaves about three times the measured need.
+- CPU per request: 26 to 143 ms on a cold cache (the higher values include JIT warm-up), 6 to
+  24 ms on a warm one.
+- Cold p95 is dominated by the upstream latency; warm p95 stays under 125 ms up to 50 users.
+- Cache size caps are the first hard limit. `wakatime_summary` holds 100 entries (two keys per
+  user, four if the 30 and 90 day windows are used). At 50 users the owner's entries, including
+  the fallback copies served when an API fails, were evicted by other users' entries. With
+  Last.fm, `lastfm_recent` (50 entries) is also full at 50 users.
 
 ## Upstream calls per user
 
-Measured calls per cache miss (identical for every user and every user count): GitHub 7
-GraphQL queries + 1 search, WakaTime 4, Last.fm 7 API calls + 7 image downloads (images are
-cached for 7 days and do not count against the Last.fm API).
+Cold calls per user: GitHub 8 GraphQL queries + 1 search (7 queries when the graph and
+contribution cards do not miss at the same time), WakaTime 4, and with Last.fm 7 API calls + 7
+image downloads. With ListenBrainz the music calls do not grow with the number of users.
 
 Calls per hour follow from the cache lifetimes. Upper bound: every card requested again as
 soon as its cache entry expires. README traffic: cards fetched through GitHub's image proxy,
@@ -77,12 +87,14 @@ which keeps them for their `Cache-Control` max-age (1 h for stats cards, 5 min f
 
 | Provider | Cache lifetime per call | Upper bound per user | README traffic per user |
 |---|---|---|---|
-| GitHub GraphQL | stats 1 h, streak and graph 30 min, languages and pins 6 h | 5.7 points/h | 3.7 points/h |
+| GitHub GraphQL | stats 1 h, streak and contributions 30 min, languages and pins 6 h | 5.7 points/h | 3.7 points/h |
 | GitHub search | stats 1 h | 1/h | 1/h |
 | WakaTime | summaries and stats 30 min, all time 2 h | 6.5/h | 3.5/h |
 | Last.fm | recent track 45 s (2 calls), top lists 30 min (5 calls) | 170/h | 34/h |
+| ListenBrainz (whole instance) | recent track 45 s (1 to 3 calls), 7 day lists 30 min (1 to 5 pages) | 250/h | 46/h |
 
-The owner's warm-up adds 23 calls every 4 hours.
+The owner's warm-up runs every 4 hours: 18 calls with ListenBrainz (11 API calls and 7 image
+downloads), 23 with Last.fm (16 and 7).
 
 ## Upstream limits
 
@@ -91,10 +103,11 @@ The owner's warm-up adds 23 calls every 4 hours.
 | GitHub GraphQL | 5,000 points per hour per token | 1 point each: the heaviest query asks for 100 repositories with 10 languages each, 1 + 100 = 101 requests, /100 = 1.01, rounded to 1; the others have one or no connection (minimum 1) |
 | GitHub search | 30 requests per minute | 1 per call |
 | WakaTime | fewer than 10 requests per second on average over any 5 minutes (36,000/h) | 1 per call |
+| ListenBrainz | no fixed number; the current limit comes in `X-RateLimit-*` response headers; assumed ceiling of 1 call/s (3,600/h) | 1 per call |
 | Last.fm | no published number; the API introduction warns against "several calls per second" sustained | assumed ceiling of 1 call/s (3,600/h) |
 
 Safety margin: this instance plans for half of each limit (GitHub 2,500/h, WakaTime
-18,000/h, Last.fm 1,800/h), because the same tokens may be used elsewhere, and keeps half of
+18,000/h, ListenBrainz 1,800/h, Last.fm 1,800/h), because the same tokens may be used elsewhere, and keeps half of
 that for the owner.
 
 ## Supported users
@@ -103,15 +116,16 @@ that for the owner.
 |---|---|---|
 | GitHub GraphQL, 1,250 points/h | 220 | 330 |
 | WakaTime, 9,000 calls/h | 1,380 | 2,500 |
-| Last.fm, 900 calls/h | 5 | 26 |
+| Last.fm, 900 calls/h (only with `music.source=lastfm`) | 5 | 26 |
+| ListenBrainz, 900 calls/h | not per user | not per user |
 | Cache caps without evicting the owner | 24 (all graph windows) to 49 | 24 to 49 |
-| Memory, CPU | well above 50 | well above 50 |
+| Memory, CPU | at least 50 | at least 50 |
 
 Conclusion: the current setup supports about **25 users** (owner included) with a 2x margin
-on every documented limit at README traffic, bounded by the Last.fm budget and the
-`wakatime_summary` cache cap. If every card of every user were requested non-stop, Last.fm
-would allow only 5 users besides the owner; above that the owner's reserve has to keep
-the owner whole while other users get cached cards.
+on the planned budgets at README traffic, bounded by the `wakatime_summary` cache cap and, with
+Last.fm, by its budget. With Last.fm and every card of every user requested non-stop, only 5
+users besides the owner fit; above that the owner's reserve has to keep the owner whole while
+other users get cached cards.
 
 ## Limits
 
@@ -124,10 +138,29 @@ Defaults come from the numbers above; each is a property. 0 disables a per-minut
 | `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants) |
 | `stats.limits.ip-requests-per-minute` | 60 | the same per client address (last `X-Forwarded-For` entry); never the owner, as GitHub's image proxy uses few addresses |
 | `stats.limits.owner-reserve` | 0.5 | share of each hourly budget only the owner may spend |
-| `stats.limits.upstream-per-hour.{github,wakatime,lastfm}` | 2500 / 18000 / 1800 | half of each limit above |
+| `stats.limits.upstream-per-hour.{github,wakatime,lastfm,listenbrainz}` | 2500 / 18000 / 1800 / 1800 | half of each limit above |
+| `stats.limits.client-ip-header` | `X-Forwarded-For` | header the proxy in front sets; blank uses the peer address |
+| `stats.limits.tracked-clients` | 10000 | users and addresses counted at once |
+| `stats.limits.reject-owner-over-limit` | `false` | anyone can name the owner in a URL, so over the limit the owner gets cached cards instead of `429` |
 
 Above a per-minute limit the answer is `429` with `Retry-After`; cached responses are never
 counted. When only the owner's reserve is left, other users get their cached card (or the
-loading placeholder) and only the owner reaches the APIs. The warm-up is never limited.
+loading placeholder) and only the owner reaches the APIs. The warm-up is never limited. A skipped
+call is not reported as a failure by `/api/status`.
 
-Open risk: `waka_user`, the `/music` `period` and pin repository names are free values, and each new value is a new cache key; within the per-user limit they can still fill a cache and evict the owner's entries.
+A request is the owner's when every user it names (`username`, `user`, `login`, `waka_user`) is
+the owner; `waka_user` may also be `wakatime.key-owner`. A request that names no user counts as
+the owner.
+
+After deploying, check that `STATS_OWNER` is set, or that the owner is the first entry of
+`STATS_ALLOWED_USERS`.
+
+## Open risks
+
+- The owner is identified by the URL only. Someone requesting uncached cards in the owner's name
+  can use up the owner's per-minute allowance and reserve; the owner then gets cached cards.
+- The `/music` `period` (Last.fm) and pin repository names are free values, and each new value is
+  a new cache key; within the per-user limit they can still fill a cache and evict the owner's
+  entries.
+- The per-address limit trusts the last `X-Forwarded-For` entry. If the host puts more than one
+  proxy in front, clients share an address and its limit.
