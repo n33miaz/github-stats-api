@@ -133,17 +133,17 @@ The card looks the same with both sources. For `7day` the top lists count the li
 
 ## Card options
 
-Query parameters accepted by every card endpoint (`/api/stats`, `/api/streak`, `/api/langs`, `/api/graph`, `/api/music`, `/api/pin`, `/api/layout/*`, `/api/badge`, `/api/banner`, `/api/contrib`). Each one falls back to an application property, so a deploy can change the default without touching the README links.
+`border`, `border_color`, `style` and `badge_font` are accepted by the card endpoints (`/api/stats`, `/api/streak`, `/api/langs`, `/api/graph`, `/api/music`, `/api/pin`, `/api/layout/*`, `/api/badge`, `/api/banner`, `/api/contrib`); `focus_top` only by `/api/langs`. Where a property is listed, a deploy can change the default without touching the README links.
 
 | Parameter | Values | Default (property) | Effect |
 | --- | --- | --- | --- |
-| `border` | `true`, `false` | `false` (`stats.border.default`) | Draws the card outline. `hide_border=true` still hides it; a `border_color` alone turns it on |
-| `border_color` | hex without `#` | theme border | Outline colour when the border is on |
+| `border` | `true`, `false` | `false` (`stats.border.default`) | Draws the card outline; a `border_color` alone turns it on. Where the older `hide_border` is also accepted (not on `/api/badge`, `/api/layout/badges` or `/api/banner`), `border` takes precedence over it |
+| `border_color` | hex without `#` | the theme or built-in border colour | Outline colour when the border is on |
 | `style` | `soft`, `glass`, `crisp`, `classic` | `soft` (`stats.style.default`) | Corner radius, background texture and icon rendering. `classic` keeps the previous look |
 | `badge_font` | `sans`, `rounded`, `mono` | the style's font (`stats.style.badge-font`) | Font of the green total and daily time badges |
-| `focus_top` | `1` to `5` | `5` (`stats.weekly-focus.top`) | Languages listed in Weekly Focus; the rest is grouped as `Other` |
+| `focus_top` | `1` to `5` | `5` (`stats.weekly-focus.top`) | Languages listed in Weekly Focus in `real` mode; the rest is grouped as `Other` |
 
-Weekly Focus shows the real WakaTime distribution by default (`stats.weekly-focus.default-mode=real`). The previous modes stay available through the same property.
+Weekly Focus shows the real WakaTime distribution by default (`stats.weekly-focus.default-mode=real`); data and config entries (`stats.weekly-focus.ignored`) and hidden languages are counted in the `Other` row. The previous modes stay available through the same property.
 
 ## Secret scanning
 
