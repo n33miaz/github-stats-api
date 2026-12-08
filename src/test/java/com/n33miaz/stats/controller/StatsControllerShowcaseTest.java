@@ -37,7 +37,8 @@ import reactor.core.publisher.Mono;
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=showcase-test")
 @org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
-        com.n33miaz.stats.config.ClockConfig.class })
+        com.n33miaz.stats.config.ClockConfig.class,
+        com.n33miaz.stats.limit.AllowedUsers.class })
 class StatsControllerShowcaseTest {
 
     @Autowired
@@ -100,6 +101,23 @@ class StatsControllerShowcaseTest {
         assertTrue(banner >= 0 && banner < pin1 && pin1 < pin2, "banner, pin-one, pin-two in order");
         assertTrue(out.contains("pin-one") && out.contains("pin-two"));
         assertEquals(3, out.split("target=\"_blank\"><svg x=", -1).length - 1, "banner and two pins");
+    }
+
+    @Test
+    void everyPinIsAdmittedOnTheRequestThread() throws Exception {
+        var threads = new java.util.concurrent.ConcurrentHashMap<String, Thread>();
+        when(github.fetchRepository(anyString(), anyString())).thenAnswer(i -> {
+            String name = i.getArgument(1);
+            threads.put(name, Thread.currentThread());
+            Mono<GithubResponse.Repository> found = Mono.just(repo(name));
+            return "pin-one".equals(name) ? found.delayElement(java.time.Duration.ofMillis(50)) : found;
+        });
+
+        MvcResult started = mockMvc.perform(get("/api/layout/showcase?project=demo")).andReturn();
+        started.getAsyncResult();
+
+        assertEquals(Thread.currentThread(), threads.get("pin-one"));
+        assertEquals(Thread.currentThread(), threads.get("pin-two"));
     }
 
     @Test

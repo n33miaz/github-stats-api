@@ -1,5 +1,6 @@
 package com.n33miaz.stats.config;
 
+import com.n33miaz.stats.limit.UpstreamBudget;
 import io.netty.channel.ChannelOption;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import io.netty.handler.timeout.WriteTimeoutHandler;
@@ -24,11 +25,13 @@ public class GithubConfig {
     @Value("${github.token}")
     private String githubToken;
 
+    @Value("${github.graphql-url:https://api.github.com/graphql}")
+    private String graphqlUrl;
     @Value("${http.client.max-in-memory-size:" + DEFAULT_MAX_IN_MEMORY_SIZE + "}")
     private DataSize maxInMemorySize = DataSize.parse(DEFAULT_MAX_IN_MEMORY_SIZE);
 
     @Bean
-    public WebClient githubWebClient() {
+    public WebClient githubWebClient(UpstreamBudget budget) {
         ConnectionProvider provider = ConnectionProvider.builder("custom")
                 .maxConnections(50)
                 .maxIdleTime(Duration.ofSeconds(20))
@@ -44,10 +47,11 @@ public class GithubConfig {
                         .addHandlerLast(new WriteTimeoutHandler(10, TimeUnit.SECONDS)));
 
         return WebClient.builder()
-                .baseUrl("https://api.github.com/graphql")
+                .baseUrl(graphqlUrl)
                 .defaultHeader("Authorization", "Bearer " + githubToken)
                 .defaultHeader("Content-Type", "application/json")
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .filter(budget.meter(UpstreamBudget.Provider.GITHUB, graphqlUrl))
                 .build();
     }
 

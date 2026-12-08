@@ -246,9 +246,11 @@ public class StatsController {
                 .map(item -> noBorder ? item
                         : new SvgService.SvgMergeItem(svgService.withFrame(item.svgContent(), frameColor, 12),
                                 item.linkUrl()));
-        Mono<List<SvgService.SvgMergeItem>> pins = Flux.fromIterable(preset.pins())
-                .concatMap(repo -> showcasePin(repo, colors, noBorder, degraded))
-                .collectList();
+        // Built here so that every pin is admitted on the request thread, then fetched one at a time.
+        List<Mono<SvgService.SvgMergeItem>> pinFetches = preset.pins().stream()
+                .map(repo -> showcasePin(repo, colors, noBorder, degraded))
+                .toList();
+        Mono<List<SvgService.SvgMergeItem>> pins = Flux.concat(pinFetches).collectList();
 
         return Mono.zip(banner, pins).map(tuple -> {
             List<SvgService.SvgMergeItem> items = new ArrayList<>();
@@ -572,6 +574,11 @@ public class StatsController {
                             new SvgService.SvgMergeItem(streak, null)), 5);
                     return createStatsResponse(merged, allTimeNotice, todayNotice);
                 })
+                .switchIfEmpty(Mono.defer(() -> {
+                    String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 905, 220, colors,
+                            noBorder);
+                    return Mono.just(createSvgResponse(loadingSvg, 5));
+                }))
                 .onErrorResume(e -> {
                     e.printStackTrace();
                     return Mono.just(new ResponseEntity<>(svgService.generateTestSvg("Error: " + e.getMessage()),

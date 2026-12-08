@@ -1,5 +1,6 @@
 package com.n33miaz.stats.filter;
 
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UserRestrictionFilterTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(UserRestrictionFilter.class);
+            .withUserConfiguration(UserRestrictionFilter.class, AllowedUsers.class);
 
     @Test
     void defaultAcceptsOnlyTheDefaultUser() {
@@ -110,6 +111,26 @@ class UserRestrictionFilterTest {
                     assertAccepted(filter, "username", "bob");
                     assertRejected(filter, "username", "carol");
                 });
+    }
+
+    @Test
+    void usersBeyondTheMaximumAreRejectedAndTheOwnerIsKept() {
+        runner.withPropertyValues("stats.allowed-users=alice,bob,carol", "stats.owner=dave",
+                "stats.limits.max-users=2").run(context -> {
+                    UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+                    assertThat(context.getBean(AllowedUsers.class).owner()).isEqualTo("dave");
+                    assertAccepted(filter, "username", "dave");
+                    assertAccepted(filter, "username", "alice");
+                    assertRejected(filter, "username", "bob");
+                    assertRejected(filter, "username", "carol");
+                });
+    }
+
+    @Test
+    void ownerDefaultsToTheFirstAllowedUser() {
+        runner.withPropertyValues("stats.allowed-users=Carol,alice").run(context ->
+                assertThat(context.getBean(AllowedUsers.class).owner()).isEqualTo("carol"));
     }
 
     private static void assertAccepted(UserRestrictionFilter filter, String param, String value) throws Exception {

@@ -44,7 +44,8 @@ import reactor.core.publisher.Mono;
 @WebMvcTest(controllers = StatsController.class, properties = { "spring.config.name=injection-test",
         "stats.allowed-users=n33miaz,x\"><script>alert(1)</script>" })
 @org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
-        com.n33miaz.stats.config.ClockConfig.class })
+        com.n33miaz.stats.config.ClockConfig.class,
+        com.n33miaz.stats.limit.AllowedUsers.class })
 class StatsControllerInjectionTest {
 
     private static final String PAYLOAD = "fff\" onmouseover=\"alert(1)";
