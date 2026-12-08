@@ -2,6 +2,7 @@ package com.n33miaz.stats.limit;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
+import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 
@@ -16,6 +17,9 @@ public class UpstreamBudget {
         GITHUB, WAKATIME, LASTFM, LISTENBRAINZ
     }
 
+    /** Reactor context key of the calls made for a request that is not the owner's. */
+    static final String GUEST_CALL = UpstreamBudget.class.getName() + ".guest";
+
     private static final long HOUR_MILLIS = 3_600_000L;
 
     private final UsageLimitProperties properties;
@@ -28,13 +32,23 @@ public class UpstreamBudget {
         this.clock = clock;
     }
 
-    /** Counts every request of the client whose URL starts with {@code baseUrl}. */
+    /**
+     * Counts every request of the client whose URL starts with {@code baseUrl}, and skips those
+     * of a guest once only the owner's reserve is left.
+     */
     public ExchangeFilterFunction meter(Provider provider, String baseUrl) {
         return (request, next) -> {
-            if (request.url().toString().startsWith(baseUrl)) {
-                record(provider);
+            if (!request.url().toString().startsWith(baseUrl)) {
+                return next.exchange(request);
             }
-            return next.exchange(request);
+            return Mono.deferContextual(context -> {
+                if (!context.hasKey(GUEST_CALL)) {
+                    record(provider);
+                } else if (!recordForGuest(provider)) {
+                    return Mono.error(UsageGuard.skippedCall());
+                }
+                return next.exchange(request);
+            });
         };
     }
 
@@ -43,6 +57,18 @@ public class UpstreamBudget {
         synchronized (window) {
             roll(window);
             window[1]++;
+        }
+    }
+
+    /** Checks the reserve and counts the call in one step, so concurrent guests cannot pass it. */
+    private boolean recordForGuest(Provider provider) {
+        long[] window = windows[provider.ordinal()];
+        synchronized (window) {
+            if (reservedForOwner(provider)) {
+                return false;
+            }
+            record(provider);
+            return true;
         }
     }
 

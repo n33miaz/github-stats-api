@@ -200,6 +200,46 @@ class UsageGuardTest {
     }
 
     @Test
+    void forwardedHeaderWithoutAUsableHopFallsBackToThePeerAddress() {
+        UsageLimitProperties properties = limits(0, 1, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "guest-demo", ",")).isTrue();
+        assertThatThrownBy(() -> admit(guard, "guest-demo", "192.0.2.1, "))
+                .isInstanceOf(UsageLimitExceededException.class);
+    }
+
+    @Test
+    void guestCallsAdmittedTogetherCannotSpendTheOwnerReserve() {
+        UsageLimitProperties properties = limits(30, 60, Map.of(GITHUB, 10));
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+        var client = org.springframework.web.reactive.function.client.WebClient.builder()
+                .exchangeFunction(request -> reactor.core.publisher.Mono.just(
+                        org.springframework.web.reactive.function.client.ClientResponse
+                                .create(org.springframework.http.HttpStatus.OK).build()))
+                .filter(budget.meter(GITHUB, "http://api.example.test/"))
+                .build();
+        var call = client.get().uri("http://api.example.test/x").retrieve().toBodilessEntity();
+        for (int i = 0; i < 4; i++) {
+            budget.record(GITHUB);
+        }
+
+        bind("guest-demo", "10.0.0.1");
+        var first = UsageGuard.gate(guard, GITHUB, call);
+        bind("guest-demo", "10.0.0.2");
+        var second = UsageGuard.gate(guard, GITHUB, call);
+
+        first.block();
+        assertThatThrownBy(second::block).matches(UsageGuard::skipped);
+        assertThat(budget.used(GITHUB)).isEqualTo(5);
+
+        bind("owner-demo", "10.0.0.3");
+        UsageGuard.gate(guard, GITHUB, call).block();
+        assertThat(budget.used(GITHUB)).isEqualTo(6);
+    }
+
+    @Test
     void meterCountsOnlyRequestsToTheProviderBaseUrl() {
         UpstreamBudget budget = budget(UsageLimitProperties.defaults());
         var client = org.springframework.web.reactive.function.client.WebClient.builder()

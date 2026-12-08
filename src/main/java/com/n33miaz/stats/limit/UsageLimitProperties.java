@@ -44,6 +44,9 @@ public record UsageLimitProperties(
             merged.putAll(upstreamPerHour);
         }
         upstreamPerHour = Map.copyOf(merged);
+        if (!Double.isFinite(ownerReserve)) {
+            throw new IllegalArgumentException("stats.limits.owner-reserve must be a finite number");
+        }
         ownerReserve = Math.min(1.0, Math.max(0.0, ownerReserve));
     }
 

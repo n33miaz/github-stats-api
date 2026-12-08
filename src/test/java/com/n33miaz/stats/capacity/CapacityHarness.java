@@ -13,6 +13,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.net.InetSocketAddress;
@@ -32,8 +33,11 @@ import java.util.Random;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -51,7 +55,7 @@ public final class CapacityHarness {
     private static final String OWNER = "owner-demo";
     private static final int CLIENT_CONCURRENCY = 32;
     private static final int WARM_ROUNDS = 3;
-    private static final Duration STARTUP_SETTLE = Duration.ofSeconds(25);
+    private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(3);
 
     private final Map<String, AtomicLong> calls = new ConcurrentHashMap<>();
     private final Random random = new Random(42);
@@ -60,17 +64,36 @@ public final class CapacityHarness {
     public static void main(String[] args) throws Exception {
         int users = args.length > 0 ? Integer.parseInt(args[0]) : 1;
         System.setProperty("spring.devtools.restart.enabled", "false");
-        new CapacityHarness().run(users);
-        System.exit(0);
+        int status = 1;
+        try {
+            new CapacityHarness().run(users);
+            status = 0;
+        } catch (Throwable e) {
+            e.printStackTrace();
+        } finally {
+            System.exit(status);
+        }
     }
 
     private void run(int userCount) throws Exception {
         cover = coverJpeg();
         HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 1024);
         stub.createContext("/", this::serve);
-        stub.setExecutor(Executors.newFixedThreadPool(64));
+        ExecutorService stubThreads = Executors.newFixedThreadPool(64);
+        ExecutorService clientThreads = Executors.newFixedThreadPool(CLIENT_CONCURRENCY);
+        stub.setExecutor(stubThreads);
         stub.start();
-        String base = "http://127.0.0.1:" + stub.getAddress().getPort();
+        try {
+            measure(userCount, "http://127.0.0.1:" + stub.getAddress().getPort(), clientThreads);
+        } finally {
+            stub.stop(0);
+            stubThreads.shutdownNow();
+            clientThreads.shutdownNow();
+        }
+    }
+
+    private void measure(int userCount, String base, ExecutorService clientThreads) throws Exception {
+        CountDownLatch warmedUp = watchStartupRefresh();
 
         List<String> users = new ArrayList<>();
         for (int i = 1; i <= userCount; i++) {
@@ -80,7 +103,7 @@ public final class CapacityHarness {
         try (ServerSocket socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
         }
-        ConfigurableApplicationContext app = SpringApplication.run(GithubStatsApiApplication.class,
+        try (ConfigurableApplicationContext app = SpringApplication.run(GithubStatsApiApplication.class,
                 "--spring.config.name=capacity",
                 "--spring.devtools.restart.enabled=false",
                 "--server.port=" + port,
@@ -88,6 +111,10 @@ public final class CapacityHarness {
                 "--github.graphql-url=" + base + "/graphql",
                 "--github.rest-url=" + base,
                 "--wakatime.base-url=" + base + "/waka",
+                // empty values override credentials inherited from the shell
+                "--wakatime.oauth.access-token=", "--wakatime.oauth.client-id=",
+                "--wakatime.oauth.client-secret=", "--wakatime.oauth.refresh-token=",
+                "--wakatime.oauth.redirect-uri=",
                 "--lastfm.base-url=" + base + "/lastfm/",
                 "--music.source=" + System.getProperty("music.source", "listenbrainz"),
                 "--listenbrainz.base-url=" + base + "/lb",
@@ -99,9 +126,32 @@ public final class CapacityHarness {
                 "--stats.limits.max-users=" + (userCount + 1),
                 "--stats.limits.user-requests-per-minute=" + System.getProperty("limit.user", "0"),
                 "--stats.limits.ip-requests-per-minute=" + System.getProperty("limit.ip", "0"),
-                "--stats.limits.owner-reserve=" + System.getProperty("limit.reserve", "0"));
+                "--stats.limits.owner-reserve=" + System.getProperty("limit.reserve", "0"))) {
+            if (!warmedUp.await(STARTUP_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the startup warm-up did not finish");
+            }
+            report(app, users, port, clientThreads);
+        }
+    }
 
-        Thread.sleep(STARTUP_SETTLE.toMillis());
+    /** Opens when the application prints the last line of its refresh chain. */
+    private static CountDownLatch watchStartupRefresh() {
+        CountDownLatch finished = new CountDownLatch(1);
+        System.setOut(new PrintStream(System.out, true) {
+            @Override
+            public void println(String line) {
+                super.println(line);
+                if (line != null && line.startsWith("--- [Maintenance] Ciclo")) {
+                    finished.countDown();
+                }
+            }
+        });
+        return finished;
+    }
+
+    private void report(ConfigurableApplicationContext app, List<String> users, int port,
+            ExecutorService clientThreads) throws Exception {
+        int userCount = users.size();
         long warmupCalls = total();
         Map<String, Long> warmupByEndpoint = snapshot();
         reset();
@@ -115,7 +165,7 @@ public final class CapacityHarness {
         }
 
         HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .executor(Executors.newFixedThreadPool(CLIENT_CONCURRENCY)).build();
+                .executor(clientThreads).build();
         List<URI> requests = new ArrayList<>();
         for (String user : users) {
             for (String path : cardSet(user)) {
@@ -173,8 +223,6 @@ public final class CapacityHarness {
         System.out.println("upstream calls startup warm-up=" + warmupCalls + " " + warmupByEndpoint);
         System.out.println("upstream calls cold pass=" + coldCalls + " " + coldByEndpoint);
         System.out.println("upstream calls warm passes=" + warmCalls);
-        app.close();
-        stub.stop(0);
     }
 
     /** A typical profile README: stats, streak, languages, graph, contributions, music and three pins. */

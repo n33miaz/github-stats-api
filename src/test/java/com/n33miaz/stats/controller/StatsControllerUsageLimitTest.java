@@ -1,7 +1,11 @@
 package com.n33miaz.stats.controller;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -26,6 +30,8 @@ import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
 import com.n33miaz.stats.service.WakaTimeService;
+
+import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=limit-test", excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = UserRestrictionFilter.class))
@@ -68,5 +74,21 @@ class StatsControllerUsageLimitTest {
         mockMvc.perform(get("/api/music").param("user", "guest-demo"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "5"));
+    }
+
+    @Test
+    void combinedStatsWithoutDataAnswersTheLoadingCard() throws Exception {
+        when(githubService.fetchUserStats(anyString())).thenReturn(Mono.empty());
+        when(githubService.fetchStreakStats(anyString(), any())).thenReturn(Mono.empty());
+        when(wakaTimeService.getAllTimeStats(anyString())).thenReturn(Mono.empty());
+        when(wakaTimeService.getDailySummaries(anyString(), anyInt(), any())).thenReturn(Mono.empty());
+        when(svgService.generateLoadingCard(anyString(), anyInt(), anyInt(), any(), anyBoolean()))
+                .thenReturn("<svg>loading</svg>");
+
+        var started = mockMvc.perform(get("/api/layout/stats").param("username", "guest-demo")).andReturn();
+
+        mockMvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andExpect(content().string("<svg>loading</svg>"));
     }
 }

@@ -80,7 +80,23 @@ public class UsageGuard {
 
     /** The fetch when {@code guard} admits it, else an error that leads to the cached fallback. */
     public static <T> Mono<T> gate(UsageGuard guard, UpstreamBudget.Provider provider, Mono<T> fetch) {
-        return guard == null || guard.admit(provider) ? fetch : Mono.error(new Skipped());
+        if (guard == null) {
+            return fetch;
+        }
+        if (!guard.admit(provider)) {
+            return Mono.error(skippedCall());
+        }
+        return guard.guestRequest() ? fetch.contextWrite(context -> context.put(UpstreamBudget.GUEST_CALL, true))
+                : fetch;
+    }
+
+    static RuntimeException skippedCall() {
+        return new Skipped();
+    }
+
+    private boolean guestRequest() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && guest(attributes.getRequest()) != null;
     }
 
     /** True for the error of a call that was never made, which says nothing about the source. */
@@ -132,9 +148,12 @@ public class UsageGuard {
     private String clientAddress(HttpServletRequest request) {
         String header = properties.clientIpHeader();
         String forwarded = header == null || header.isBlank() ? null : request.getHeader(header);
-        if (forwarded != null && !forwarded.isBlank()) {
+        if (forwarded != null) {
             String[] hops = forwarded.split(",");
-            return hops[hops.length - 1].strip();
+            String last = hops.length == 0 ? "" : hops[hops.length - 1].strip();
+            if (!last.isEmpty()) {
+                return last;
+            }
         }
         return request.getRemoteAddr();
     }

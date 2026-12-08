@@ -104,6 +104,23 @@ class StatsControllerShowcaseTest {
     }
 
     @Test
+    void everyPinIsAdmittedOnTheRequestThread() throws Exception {
+        var threads = new java.util.concurrent.ConcurrentHashMap<String, Thread>();
+        when(github.fetchRepository(anyString(), anyString())).thenAnswer(i -> {
+            String name = i.getArgument(1);
+            threads.put(name, Thread.currentThread());
+            Mono<GithubResponse.Repository> found = Mono.just(repo(name));
+            return "pin-one".equals(name) ? found.delayElement(java.time.Duration.ofMillis(50)) : found;
+        });
+
+        MvcResult started = mockMvc.perform(get("/api/layout/showcase?project=demo")).andReturn();
+        started.getAsyncResult();
+
+        assertEquals(Thread.currentThread(), threads.get("pin-one"));
+        assertEquals(Thread.currentThread(), threads.get("pin-two"));
+    }
+
+    @Test
     void themeColoursTheShowcaseAndResponseIsCacheable() throws Exception {
         var response = dispatch("/api/layout/showcase?project=demo&theme=dracula")
                 .andExpect(status().isOk()).andReturn().getResponse();

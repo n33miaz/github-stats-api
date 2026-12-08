@@ -6,6 +6,7 @@ import com.n33miaz.stats.config.StatusProperties;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import com.n33miaz.stats.service.ListenBrainzService;
 import com.n33miaz.stats.service.SourceHealthTracker;
+import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.WakaTimeService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
@@ -63,6 +65,38 @@ class UpstreamReserveFallbackTest {
     @AfterEach
     void clearRequest() {
         RequestContextHolder.resetRequestAttributes();
+    }
+
+    @Test
+    void commitCallDeniedMidFetchDoesNotCacheZeroCommits() {
+        UsageLimitProperties github = UsageGuardTest.limits(30, 60, Map.of(UpstreamBudget.Provider.GITHUB, 2));
+        UpstreamBudget githubBudget = new UpstreamBudget(github, Clock.systemUTC());
+        UsageGuard githubGuard = new UsageGuard(new AllowedUsers("owner-demo,guest-demo", "", 10), githubBudget,
+                github, Clock.systemUTC());
+        ExchangeFunction stub = request -> {
+            upstreamCalls.incrementAndGet();
+            return Mono.just(ClientResponse.create(HttpStatus.OK)
+                    .header("Content-Type", "application/json")
+                    .body("""
+                            {"data":{"user":{"contributionsCollection":{"contributionCalendar":{"totalContributions":1}},
+                            "repositories":{"nodes":[]},"pullRequests":{"totalCount":0},"issues":{"totalCount":0},
+                            "followers":{"totalCount":0},"repositoriesContributedTo":{"totalCount":0}}}}""")
+                    .build());
+        };
+        GithubService githubService = new GithubService(WebClient.builder().exchangeFunction(stub), "t",
+                "http://github.example.test", Clock.systemUTC(), githubBudget, githubGuard);
+        ReflectionTestUtils.setField(githubService, "webClient", WebClient.builder().exchangeFunction(stub)
+                .baseUrl("http://github.example.test/graphql")
+                .filter(githubBudget.meter(UpstreamBudget.Provider.GITHUB, "http://github.example.test"))
+                .build());
+        ReflectionTestUtils.setField(githubService, "cacheManager", caches);
+
+        as("guest-demo");
+        var served = githubService.fetchUserStats("guest-demo").blockOptional();
+
+        assertThat(served).isEmpty();
+        assertThat(upstreamCalls).hasValue(1);
+        assertThat(caches.getCache(CacheConfig.GITHUB_STATS).get("guest-demo")).isNull();
     }
 
     @Test

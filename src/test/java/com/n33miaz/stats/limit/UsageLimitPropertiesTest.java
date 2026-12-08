@@ -35,4 +35,12 @@ class UsageLimitPropertiesTest {
                     assertThat(properties.userRequestsPerMinute()).isZero();
                 });
     }
+
+    @Test
+    void ownerReserveMustBeAFiniteNumber() {
+        for (String value : new String[] { "NaN", "Infinity" }) {
+            runner.withPropertyValues("stats.limits.owner-reserve=" + value)
+                    .run(context -> assertThat(context).hasFailed());
+        }
+    }
 }

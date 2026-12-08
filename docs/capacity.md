@@ -29,7 +29,7 @@ instance (free tier: 512 MB RAM, shared CPU).
   card call none of these APIs and are left out.
 - Music source: ListenBrainz (the default) shows one configured listener on every card; Last.fm
   (`-Dmusic.source=lastfm`) shows each user's own account.
-- Order: start, wait 25 s for the startup warm-up (it refreshes the owner, a separate
+- Order: start, wait for the startup warm-up to finish (it refreshes the owner, a separate
   made-up user), one cold pass over all users (32 requests in flight), then three warm
   passes. Heap is read after `System.gc()`; cache entries come from Caffeine's
   `estimatedSize()`.
@@ -60,8 +60,8 @@ java -Xmx400m -XX:ActiveProcessorCount=1 \
 | 20 | Last.fm | 140 | 29.7 -> 40.6 MB | 102 MB | 687 | 1714 ms | 101 ms | 540 | 0 | none |
 | 50 | Last.fm | 350 | 30.0 -> 43.7 MB | 110 MB | 1671 | 1739 ms | 81 ms | 1364 | 0 | `wakatime_summary` and its fallback |
 
-The 50 user Last.fm run includes 14 calls of the startup warm-up that had not finished when the
-cold pass began.
+The results below were taken with a fixed 25 s wait instead: the 50 user Last.fm run includes 14
+calls of the startup warm-up that had not finished when the cold pass began.
 
 - Memory is not the limit: about 0.3 MB of heap per user, 44 MB at 50 users. The process working
   set was 315 to 380 MB of the 512 MB, measured on Windows with `-Xmx400m`. The container runs
@@ -164,5 +164,7 @@ After deploying, check that `STATS_OWNER` is set, or that the owner is the first
 - The `/music` `period` (Last.fm) and pin repository names are free values, and each new value is
   a new cache key; within the per-user limit they can still fill a cache and evict the owner's
   entries.
-- The per-address limit trusts the last `X-Forwarded-For` entry. If the host puts more than one
-  proxy in front, clients share an address and its limit.
+- The per-address limit trusts the last `X-Forwarded-For` entry, so the app must be reachable
+  only through the proxy that sets it; a client with direct access can choose its own address.
+  Where the app is exposed directly, set `stats.limits.client-ip-header` to blank. If the host
+  puts more than one proxy in front, clients share an address and its limit.
