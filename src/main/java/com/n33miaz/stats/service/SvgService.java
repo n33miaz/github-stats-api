@@ -1732,9 +1732,9 @@ public class SvgService {
         if (totalSeconds == 0)
             return "0m";
         long hours = totalSeconds / 3600;
-        if (hours > 0)
-            return hours + "h";
         long minutes = (totalSeconds % 3600) / 60;
+        if (hours > 0)
+            return minutes == 0 ? hours + "h" : hours + "h " + minutes + "m";
         return minutes + "m";
     }
 

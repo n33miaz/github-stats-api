@@ -19,6 +19,10 @@ import org.junit.jupiter.api.Test;
 class SvgServiceGraphAxisTest {
 
     private static String renderWeek(int[] counts) {
+        return renderWeek(counts, new WakaTimeSummaryResponse(List.of()));
+    }
+
+    private static String renderWeek(int[] counts, WakaTimeSummaryResponse waka) {
         LocalDate end = LocalDate.of(2026, 12, 7);
         List<GithubContributionResponse.ContributionDay> days = new ArrayList<>();
         for (int i = 0; i < counts.length; i++) {
@@ -30,7 +34,7 @@ class SvgServiceGraphAxisTest {
                         new GithubContributionResponse.ContributionCalendar(
                                 List.of(new GithubContributionResponse.Week(days)))))));
         SvgService svg = new SvgService(Clock.fixed(Instant.parse("2026-12-07T23:00:00Z"), ZoneId.of("America/Sao_Paulo")));
-        return svg.generateContributionGraph(gh, new WakaTimeSummaryResponse(List.of()), new HashMap<>(), true,
+        return svg.generateContributionGraph(gh, waka, new HashMap<>(), true,
                 "demo", 7, end, true);
     }
 
@@ -47,6 +51,19 @@ class SvgServiceGraphAxisTest {
         assertEquals(8 * 3600.0, SvgService.niceHoursAxis(6 * 3600 + 54 * 60, 4));
         assertEquals(3600.0, SvgService.niceHoursAxis(0, 4));
         assertEquals(2 * 3600.0, SvgService.niceHoursAxis(5000, 4));
+    }
+
+    @Test
+    void hourTicksKeepTheirMinutes() {
+        LocalDate end = LocalDate.of(2026, 12, 7);
+        var waka = new WakaTimeSummaryResponse(List.of(new WakaTimeSummaryResponse.Summary(
+                new WakaTimeSummaryResponse.GrandTotal(3601.0, "1 hr"),
+                new WakaTimeSummaryResponse.Range(end.toString()))));
+        String svg = renderWeek(new int[] { 1, 2, 3, 4, 5, 6, 7 }, waka);
+        Matcher m = Pattern.compile("text-anchor='start' class='axis-text'>([^</]+)<").matcher(svg);
+        List<String> ticks = new ArrayList<>();
+        while (m.find()) ticks.add(m.group(1));
+        assertEquals(List.of("0m", "30m", "1h", "1h 30m", "2h"), ticks);
     }
 
     @Test
