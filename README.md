@@ -151,7 +151,7 @@ CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the full history o
 
 ## Colour parameters
 
-Colours are hex values without `#` (3, 4, 6 or 8 digits). An invalid value is ignored. Explicit parameters override the `theme` preset (`n33miaz`, `light`, `tokyonight`, `dracula`, `nord`), and a preset may set any name below. Routes are relative to `/api/`. Artwork (covers and their stand-ins, brand icons), the `style` highlights and shadows, and the diagnostic and access restricted images keep fixed colours.
+Colours are hex values without `#` (3, 4, 6 or 8 digits; `typing` accepts only 3 or 6). An invalid value is ignored. Explicit parameters override the `theme` preset (`n33miaz`, `light`, `tokyonight`, `dracula`, `nord`), and a preset may set any name below. Routes are relative to `/api/`. Artwork (covers and their stand-ins, brand icons), the `style` highlights and shadows, and the diagnostic and access restricted images keep fixed colours.
 
 | Parameter | Routes | Paints |
 |---|---|---|
