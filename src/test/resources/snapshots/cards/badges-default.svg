@@ -1,0 +1,18 @@
+<svg width="800" height="41" viewBox="0 0 800 41" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+        .badge-text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
+        .fade-in { opacity: 0; animation: fadeIn 0.5s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+    <g class="fade-in" style="animation-delay: 0ms">
+    <rect x="332" y="1" width="54" height="35" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1" stroke-opacity="0.6" />
+    
+    <text x="344" y="19" dominant-baseline="middle" class="badge-text">Java</text>
+</g>
+<g class="fade-in" style="animation-delay: 100ms">
+    <rect x="396" y="1" width="71" height="35" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1" stroke-opacity="0.6" />
+    <image x="408" y="8" width="20" height="20" href="data:image/png;base64,AAAA" />
+    <text x="436" y="19" dominant-baseline="middle" class="badge-text">Go</text>
+</g>
+
+</svg>

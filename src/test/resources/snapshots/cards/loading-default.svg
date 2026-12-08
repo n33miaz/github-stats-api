@@ -1,0 +1,16 @@
+<svg width="450" height="220" viewBox="0 0 450 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+        .text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #2f80ed; }
+        .pulse { animation: pulse 1.5s infinite ease-in-out; }
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+    </style>
+    <rect x="0.5" y="0.5" rx="10" height="99%" width="449" fill="#fffefe" stroke="#e4e2e2" stroke-opacity="1" />
+    <g class="pulse">
+        <text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" class="text">
+            ⌛ Loading...
+        </text>
+        <text x="50%" y="65%" text-anchor="middle" font-size="10" fill="#434d58" opacity="0.7">
+            Processing... Refresh later.
+        </text>
+    </g>
+</svg>
