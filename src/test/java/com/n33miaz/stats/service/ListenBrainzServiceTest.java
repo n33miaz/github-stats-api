@@ -159,7 +159,7 @@ class ListenBrainzServiceTest {
                         org.assertj.core.groups.Tuple.tuple("Album Two", "Artist Two", "38 plays"),
                         org.assertj.core.groups.Tuple.tuple("Album One", "Artist One", "30 plays"),
                         org.assertj.core.groups.Tuple.tuple("Album Three", "Artist Three", "9 plays"));
-        assertThat(data.topAlbums().get(2).imageBase64()).isEqualTo(CoverImageLoader.albumPlaceholder("Album Three"));
+        assertThat(data.topAlbums().get(2).imageBase64()).isEqualTo(CoverImageLoader.albumPlaceholder("Album Three", "Artist Three"));
         assertThat(requests).filteredOn(url -> url.getPath().startsWith("/1/stats/"))
                 .allSatisfy(url -> assertThat(url.getQuery()).contains("range=month"));
     }
