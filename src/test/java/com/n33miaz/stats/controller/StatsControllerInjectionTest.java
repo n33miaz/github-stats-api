@@ -119,6 +119,7 @@ class StatsControllerInjectionTest {
                 "fire", "currStreakNum", "sideNums", "sideLabels", "dates", "hours_color")) {
             request.param(name, PAYLOAD);
         }
+        com.n33miaz.stats.theme.ElementColors.all().forEach(element -> request.param(element.name(), PAYLOAD));
 
         String out = body(request);
 

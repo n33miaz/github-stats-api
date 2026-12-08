@@ -11,6 +11,10 @@ import java.util.Map;
  * <p>
  * The {@code n33miaz} preset is intentionally empty: every card keeps its
  * built-in defaults, so it is identical to passing no theme at all.
+ *
+ * <p>
+ * Besides the five base colours, a preset may set any parameter listed in
+ * {@link ElementColors}; explicit request parameters override it.
  */
 public final class Themes {
 

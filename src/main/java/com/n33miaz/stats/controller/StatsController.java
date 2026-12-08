@@ -10,6 +10,7 @@ import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.WakaTimeService.Timed;
 import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
+import com.n33miaz.stats.theme.ElementColors;
 import com.n33miaz.stats.theme.Themes;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -55,7 +56,6 @@ public class StatsController {
     static final String DEFAULT_BANNER_TAG = "Project";
     static final String DEFAULT_BANNER_LINK = "https://github.com/TCC-DS-2025";
 
-    private static final Pattern HEX_COLOR = Pattern.compile("^(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
     private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)", Pattern.CASE_INSENSITIVE);
     private static final Set<String> TIME_ZONES = ZoneId.getAvailableZoneIds();
     static final String BORDER_DESCRIPTION = "Draw the border: true or false (default: a given border_color turns it on, else stats.border.default, false)";
@@ -130,10 +130,11 @@ public class StatsController {
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Mostrar descrição") @RequestParam(defaultValue = "true") boolean show_description,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         return githubService.fetchRepository(username, repo)
                 .map(repository -> {
@@ -172,10 +173,11 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         var fetchRepo = new java.util.function.BiFunction<String, String, Mono<com.n33miaz.stats.service.SvgService.SvgMergeItem>>() {
             @Override
@@ -221,7 +223,8 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
         if (!"row".equalsIgnoreCase(layout)) {
@@ -232,7 +235,7 @@ public class StatsController {
             return Mono.just(ResponseEntity.notFound().build());
         }
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         int maxWidth = Math.max(200, Math.min(width, 4000));
         var preset = showcase.get();
@@ -347,11 +350,12 @@ public class StatsController {
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
             @Parameter(description = "Icon: none, book (default), monogram or a badge icon name; an unknown name draws none") @RequestParam(required = false) String icon,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Border colour (hex)") @RequestParam(required = false) String border_color) {
+            @Parameter(description = "Border colour (hex)") @RequestParam(required = false) String border_color,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, null, border_color);
-        String frameColor = requestColors(theme, null, null, null, null, border_color).getOrDefault("border_color", "30363d");
+        String frameColor = requestColors(query, theme, null, null, null, null, border_color).getOrDefault("border_color", "30363d");
 
-        Map<String, String> colors = requestColors(theme, title_color, null, text_color, null, null);
+        Map<String, String> colors = requestColors(query, theme, title_color, null, text_color, null, null);
 
         String linkUrl = DEFAULT_BANNER_LINK;
 
@@ -414,10 +418,11 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
@@ -467,10 +472,11 @@ public class StatsController {
             @Parameter(description = "Tempo codado (override manual)") @RequestParam(required = false) String timeCoded,
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, null, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, null, text_color, bg_color, border_color);
         putColor(colors, "ring", ring, title_color);
         putColor(colors, "fire", fire, title_color);
         putColor(colors, "currStreakNum", currStreakNum, text_color);
@@ -525,15 +531,17 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         putColor(colors, "ring", title_color);
         putColor(colors, "fire", title_color);
         putColor(colors, "currStreakNum", text_color);
         putColor(colors, "sideNums", text_color);
+        ElementColors.apply(colors, query);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
 
@@ -582,10 +590,11 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Link ao clicar (opcional)") @RequestParam(required = false) String link,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, null, border_color);
 
-        Map<String, String> colors = requestColors(theme, null, null, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, null, null, text_color, bg_color, border_color);
 
         String finalLabel = (label != null) ? label : icon.substring(0, 1).toUpperCase() + icon.substring(1);
 
@@ -609,10 +618,11 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, null, border_color);
 
-        Map<String, String> colors = requestColors(theme, null, null, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, null, null, text_color, bg_color, border_color);
 
         String[] iconList = icons.split(",");
         String[] labelList = (labels != null) ? labels.split(",") : iconList;
@@ -662,10 +672,11 @@ public class StatsController {
             @Parameter(description = "Weekly focus mode: real (WakaTime's own shares, the rest in an Other row), time, code, grouped or hybrid (default: stats.weekly-focus.default-mode, real)") @RequestParam(required = false) String focus,
             @Parameter(description = "Comma-separated languages hidden from the weekly focus; in real mode they join the Other row, in the other modes their time goes to the remaining languages; empty hides none (default: stats.weekly-focus.hide, none)") @RequestParam(required = false) String hide,
             @Parameter(description = "Languages listed before the Other row in real mode, 1-5 (default: stats.weekly-focus.top, 5)") @RequestParam(required = false) Integer focus_top,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus, WeeklyFocus.Mode.parse(defaultFocusMode));
         Set<String> handedOver = new HashSet<>(WeeklyFocus.parseNames(ignoredLanguages));
@@ -720,9 +731,10 @@ public class StatsController {
             @Parameter(description = "Janela em dias: 7, 30 ou 90 (outro valor usa 7)") @RequestParam(required = false) String days,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
             @Parameter(description = "Draw the coding hours line; false also skips WakaTime") @RequestParam(defaultValue = "true") boolean show_hours,
-            @Parameter(description = "Hex colour of the coding hours line (default 39d353)") @RequestParam(required = false) String hours_color) {
+            @Parameter(description = "Hex colour of the coding hours line (default 39d353)") @RequestParam(required = false) String hours_color,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
         putColor(colors, "hours_color", hours_color);
 
         String finalWakaUser = waka_user != null ? waka_user : username;
@@ -783,10 +795,11 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
-            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+            @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
+            @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, hide_border, border_color);
 
-        Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
+        Map<String, String> colors = requestColors(query, theme, title_color, icon_color, text_color, bg_color, border_color);
 
         String periodText = switch (period) {
             case "overall" -> "All Time";
@@ -853,7 +866,7 @@ public class StatsController {
     }
 
     /** Theme colours overridden by the valid colour parameters of the request. */
-    private static Map<String, String> requestColors(String theme, String title, String icon, String text, String bg,
+    private static Map<String, String> requestColors(Map<String, String> query, String theme, String title, String icon, String text, String bg,
             String border) {
         Map<String, String> colors = new HashMap<>(Themes.colors(theme));
         putColor(colors, "title_color", title);
@@ -861,13 +874,14 @@ public class StatsController {
         putColor(colors, "text_color", text);
         putColor(colors, "bg_color", bg);
         putColor(colors, "border_color", border);
+        ElementColors.apply(colors, query);
         return colors;
     }
 
     /** Only way a request value becomes a colour (written into the SVG as is): first hex wins. */
     private static void putColor(Map<String, String> colors, String key, String... candidates) {
         for (String value : candidates) {
-            if (value != null && HEX_COLOR.matcher(value).matches()) {
+            if (ElementColors.isHex(value)) {
                 colors.put(key, value);
                 return;
             }

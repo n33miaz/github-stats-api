@@ -147,7 +147,9 @@ public class SvgService {
                         from { opacity: 0; transform: translateY(20px); }
                         to { opacity: 1; transform: translateY(0); }
                     }
-                """.formatted(titleColor, textColor, textColor, textColor, colors.getOrDefault("icon_color", "586069"));
+                """.formatted(titleColor, colors.getOrDefault("label_color", textColor),
+                        colors.getOrDefault("value_color", textColor), colors.getOrDefault("desc_color", textColor),
+                        colors.getOrDefault("icon_color", "586069"));
     }
 
     // --- JUNTAR CARDS ---
@@ -440,7 +442,8 @@ public class SvgService {
         // Cores
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String langColor = repo.primaryLanguage() != null ? repo.primaryLanguage().color() : "#ccc";
+        String langColor = colors.containsKey("lang_color") ? "#" + colors.get("lang_color")
+                : repo.primaryLanguage() != null ? repo.primaryLanguage().color() : "#ccc";
 
         // Dados
         String langName = repo.primaryLanguage() != null ? repo.primaryLanguage().name() : "N/A";
@@ -561,7 +564,7 @@ public class SvgService {
     }
 
     // --- PROJECT BANNER ---
-    private String bannerIconMarkup(String icon, String title, String titleColor, double x, double y,
+    private String bannerIconMarkup(String icon, String title, String logoColor, double x, double y,
             double size, double scale, String bookPaths) {
         String kind = icon == null || icon.isBlank() ? BANNER_ICON_BOOK : icon.trim();
         if (kind.equalsIgnoreCase(BANNER_ICON_BOOK)) {
@@ -578,8 +581,8 @@ public class SvgService {
                                         <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="24" fill="#%s" fill-opacity="0.15" stroke="#%s" stroke-opacity="0.5" stroke-width="2" />
                                         <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="central" style="font: 700 44px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s;">%s</text>
                                     </g>""",
-                    x, y, size, size, titleColor, titleColor,
-                    x + size / 2, y + size / 2, titleColor, escapeHtml(initials));
+                    x, y, size, size, logoColor, logoColor,
+                    x + size / 2, y + size / 2, logoColor, escapeHtml(initials));
         }
         if (kind.startsWith(SVG_DATA_URI_PREFIX)) {
             return String.format(java.util.Locale.US,
@@ -638,8 +641,11 @@ public class SvgService {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
-        String iconColor = titleColor;
-        String arrowColor = "39d353";
+        String logoColor = colors.getOrDefault("logo_color", titleColor);
+        String arrowColor = colors.getOrDefault("arrow_color", "39d353");
+        String tagColor = colors.getOrDefault("tag_color", titleColor);
+        String tagBgColor = colors.getOrDefault("tag_bg_color", titleColor);
+        String tagBorderColor = colors.getOrDefault("tag_border_color", titleColor);
 
         int width = 800;
         int height = 280;
@@ -656,9 +662,9 @@ public class SvgService {
                         <path d="M4.4 53.2c-1.2.5-2.7 2.1-3.3 3.4C.3 58.4 0 77.9 0 121.9c0 62 0 62.9 2.1 65.5 2.5 3.2 4.4 3.3 19.7.4 9.8-1.9 15.3-2.2 33.7-2.3 14.9 0 23.9.4 27.8 1.3 3.2.8 6.1 1.2 6.3.9.3-.3-2.9-2.7-7.1-5.5-12-7.9-30.8-13.2-47.3-13.2-10-.1-18.8-6.2-21.1-14.7-.7-2.4-1.1-21.8-1.1-53.1V52l-3.2.1c-1.8 0-4.3.5-5.4 1.1m198.6 48c0 31.3-.4 50.7-1.1 53.1-2.3 8.5-11.1 14.6-21.1 14.7-16.5 0-35.3 5.3-47.3 13.2-4.2 2.8-7.4 5.2-7.1 5.5.2.3 3.1-.1 6.3-.9 3.9-.9 12.9-1.3 27.8-1.3 18.4.1 23.9.4 33.7 2.3 15.3 2.9 17.2 2.8 19.7-.4 2.1-2.6 2.1-3.5 2.1-65.5 0-43.9-.3-63.5-1.1-65.2-1.3-2.9-4.8-4.7-8.9-4.7h-3z"/>
                     </g>
                 """
-                .formatted(iconColor);
+                .formatted(logoColor);
 
-        String iconMarkup = bannerIconMarkup(icon, title, titleColor, iconX, iconY, iconSize, scale, iconPaths);
+        String iconMarkup = bannerIconMarkup(icon, title, logoColor, iconX, iconY, iconSize, scale, iconPaths);
         boolean hasIcon = !iconMarkup.isEmpty();
 
         int titleY = hasIcon ? (int) (iconY + iconSize + 40) : 109;
@@ -704,7 +710,7 @@ public class SvgService {
                 iconMarkup,
                 titleY, escapeHtml(title),
                 subY, escapeHtml(subtitle),
-                tagX, tagY, tagWidth, titleColor, titleColor,
+                tagX, tagY, tagWidth, tagBgColor, tagBorderColor,
                 tagY + 14, escapeHtml(tag),
                 leftArrowX, arrowsY, arrowGroup,
                 rightArrowX, arrowsY, arrowGroup);
@@ -741,7 +747,7 @@ public class SvgService {
                         </svg>
                         """,
                 width, height, width, height,
-                titleColor, textColor, titleColor, arrowColor,
+                titleColor, textColor, tagColor, arrowColor,
                 wrapWithLink(content, linkUrl));
     }
 
@@ -829,7 +835,9 @@ public class SvgService {
         double circumference = Math.PI * (radius * 2);
         double rankPercent = stats.rank().percentile();
         double strokeOffset = ((100 - rankPercent) / 100) * circumference;
-        String ringColor = titleColor;
+        String ringColor = colors.getOrDefault("ring", titleColor);
+        String rankColor = colors.getOrDefault("rank_color", textColor);
+        String badgeColor = colors.getOrDefault("badge_color", "39d353");
 
         // Badge de tempo
         String timeBadgeSvg = "";
@@ -837,11 +845,11 @@ public class SvgService {
             timeBadgeSvg = String.format(
                     """
                             <g transform="translate(%d, %d)">
-                                <rect x="-60" y="0" width="120" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
-                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
+                                <rect x="-60" y="0" width="120" height="22" rx="11" fill="#%s" fill-opacity="0.15"/>
+                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#%s">%s</text>
                             </g>
                             """,
-                    width / 2, badgeY, escapeHtml(timeText));
+                    width / 2, badgeY, badgeColor, badgeColor, escapeHtml(timeText));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -880,7 +888,7 @@ public class SvgService {
                 </svg>
                 """,
                 width, height, width, height,
-                commonCss, textColor, circumference, circumference, strokeOffset,
+                commonCss, rankColor, circumference, circumference, strokeOffset,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                 paddingX,
                 rowsSvg.toString(),
@@ -943,6 +951,10 @@ public class SvgService {
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
+        String badgeColor = colors.getOrDefault("badge_color", "39d353");
+        String dividerColor = colors.getOrDefault("divider_color", textColor);
+        String fireBgColor = colors.getOrDefault("fire_bg_color", bgColor);
+
         int width = 450;
         int col1X = 75, col2X = 225, col3X = 375;
         int centerY = 75, radius = 38;
@@ -960,11 +972,11 @@ public class SvgService {
             timeBadgeSvg = String.format(
                     """
                             <g transform="translate(%d, %d)">
-                                <rect x="-50" y="0" width="100" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
-                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
+                                <rect x="-50" y="0" width="100" height="22" rx="11" fill="#%s" fill-opacity="0.15"/>
+                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#%s">%s</text>
                             </g>
                             """,
-                    col2X, height - 35, escapeHtml(timeCoded));
+                    col2X, height - 35, badgeColor, badgeColor, escapeHtml(timeCoded));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -1033,14 +1045,14 @@ public class SvgService {
                 col1X, sideNumsColor, kFormatter(stats.currentYearCommits()),
                 col1X, sideLabelsColor,
                 col1X, datesColor,
-                textColor,
+                dividerColor,
                 col2X, centerY, radius, ringColor,
                 col2X, centerY, radius, ringColor,
                 col2X, centerY + 10, currStreakNumColor, stats.currentStreak(),
-                col2X, centerY - radius, bgColor, fireIcon, fireColor,
+                col2X, centerY - radius, fireBgColor, fireIcon, fireColor,
                 col2X, centerY + 68, sideLabelsColor,
                 col2X, centerY + 88, datesColor, stats.currentStreakRange(),
-                textColor,
+                dividerColor,
                 col3X, sideNumsColor, stats.longestStreak(),
                 col3X, sideLabelsColor,
                 col3X, datesColor, stats.longestStreakRange(),
@@ -1075,6 +1087,12 @@ public class SvgService {
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
+        String centerColor = colors.getOrDefault("value_color", titleColor);
+        String centerLabelColor = colors.getOrDefault("label_color", textColor);
+        String dividerColor = colors.getOrDefault("divider_color", textColor);
+        String[] ghOverrides = colors.getOrDefault("lang_colors", "").split(",", -1);
+        String[] focusOverrides = colors.getOrDefault("focus_colors", "").split(",", -1);
+
         int width = 800;
         int height = 215;
         double radius = 50;
@@ -1106,14 +1124,16 @@ public class SvgService {
         int delayGh = 0;
         int legendY_Gh = (int) (centerY - ((filteredGh.size() * 22) / 2)) + 5;
 
-        for (var lang : filteredGh) {
+        for (int i = 0; i < filteredGh.size(); i++) {
+            var lang = filteredGh.get(i);
+            String color = colorAt(ghOverrides, i, lang.color());
             double percent = (lang.size() * 100.0) / totalSizeGh;
             double segmentAngle = (percent / 100.0) * 360.0;
             if (segmentAngle > 0) {
                 String path = describeArc(leftDonutX, centerY, radius, startAngleGh, startAngleGh + segmentAngle);
                 ghDonutSvg.append(String.format(java.util.Locale.US,
                         "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
-                        path, escapeHtml(lang.color()), strokeWidth, delayGh));
+                        path, escapeHtml(color), strokeWidth, delayGh));
                 startAngleGh += segmentAngle;
                 delayGh += 450;
             }
@@ -1123,7 +1143,7 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="130" y="9" class="desc" text-anchor="end" style="font-size: 11px">%.1f%%</text>
                         </g>
-                    """, leftLegendX, legendY_Gh, escapeHtml(lang.color()), escapeHtml(truncate(lang.name(), 12)), percent));
+                    """, leftLegendX, legendY_Gh, escapeHtml(color), escapeHtml(truncate(lang.name(), 12)), percent));
             legendY_Gh += 22;
         }
 
@@ -1139,10 +1159,11 @@ public class SvgService {
         int delayWaka = 0;
         int legendY_Waka = (int) (centerY - ((filteredWaka.size() * 22) / 2)) + 5;
 
-        for (var item : filteredWaka) {
+        for (int i = 0; i < filteredWaka.size(); i++) {
+            var item = filteredWaka.get(i);
             double normalizedPercent = (item.percent() / totalPercentWaka) * 100.0;
             double segmentAngle = (normalizedPercent / 100.0) * 360.0;
-            String color = "#" + getLangColor(item.name());
+            String color = colorAt(focusOverrides, i, "#" + getLangColor(item.name()));
             if (segmentAngle > 0) {
                 String path = describeArc(rightDonutX, centerY, radius, startAngleWaka, startAngleWaka + segmentAngle);
                 wakaDonutSvg.append(String.format(java.util.Locale.US,
@@ -1198,7 +1219,7 @@ public class SvgService {
                         """,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                 leftTitleX, rightTitleX,
-                halfWidth, halfWidth, height - 25, textColor,
+                halfWidth, halfWidth, height - 25, dividerColor,
                 ghDonutSvg.toString(),
                 leftDonutX, centerY - 5, filteredGh.size(),
                 leftDonutX, centerY + 12,
@@ -1222,7 +1243,7 @@ public class SvgService {
                         </svg>
                         """,
                 width, height, width, height,
-                commonCss, titleColor, textColor,
+                commonCss, centerColor, centerLabelColor,
                 wrapWithLink(content, linkUrl));
     }
 
@@ -1267,6 +1288,9 @@ public class SvgService {
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
         String wakaColor = colors.getOrDefault("hours_color", "39d353");
+        String commitsColor = colors.getOrDefault("commits_color", titleColor);
+        String gridColor = colors.getOrDefault("grid_color", titleColor);
+        String overlapColor = colors.getOrDefault("overlap_point_color", "ffffff");
 
         // Dados
         List<DailyStat> stats = mergeData(githubData, wakaData, days, end);
@@ -1348,14 +1372,14 @@ public class SvgService {
             boolean hasWaka = showHours && stat.seconds > 0;
 
             if (overlap && hasWaka) {
-                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
+                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, overlapColor, bgColor, titleColor,
                         wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay, hitRadius));
             } else {
                 if (hasWaka) {
                     pointsAndTooltipsSvg.append(generateInteractivePoint(x, yWaka, wakaColor, bgColor, null, wakaColor,
                             -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
                 }
-                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, titleColor, bgColor, titleColor, null,
+                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, commitsColor, bgColor, titleColor, null,
                         stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
             }
         }
@@ -1401,9 +1425,9 @@ public class SvgService {
                                 .tooltip-container { opacity: 0; transition: opacity 0.2s ease-in-out; pointer-events: none; }
                                 .point-group:hover .tooltip-container { opacity: 1; }
                                 .point-group:hover .visible-point { stroke-width: 4px; filter: drop-shadow(0 0 5px rgba(0,0,0,0.5)); }
-                                .tooltip-box { fill: #0d1117; stroke: #30363d; stroke-width: 1px; rx: 4; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
-                                .tooltip-header { font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
-                                .tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #8b949e; }
+                                .tooltip-box { fill: #%s; stroke: #%s; stroke-width: 1px; rx: 4; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
+                                .tooltip-header { font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
                             </style>
 
                             <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
@@ -1439,14 +1463,18 @@ public class SvgService {
                         </svg>
                         """,
                 width, height, width, height,
-                commonCss, textColor, titleColor,
+                commonCss, textColor, gridColor,
                 totalAnimationDuration,
+                colors.getOrDefault("tooltip_bg_color", "0d1117"),
+                colors.getOrDefault("tooltip_border_color", "30363d"),
+                colors.getOrDefault("tooltip_date_color", "c9d1d9"),
+                colors.getOrDefault("tooltip_text_color", "8b949e"),
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                 padLeft, graphTitle, legendX,
-                titleColor, textColor, hoursLegend,
+                commitsColor, textColor, hoursLegend,
                 gridSvg, labelsSvg, xAxisSvg,
-                titleColor, titleColor,
-                commitsAreaPath, hoursLine, commitsLinePath, titleColor,
+                commitsColor, commitsColor,
+                commitsAreaPath, hoursLine, commitsLinePath, commitsColor,
                 pointsAndTooltipsSvg);
     }
 
@@ -1481,7 +1509,8 @@ public class SvgService {
         String iconColor = colors.getOrDefault("icon_color", "1DB954");
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String badgeColor = "39d353";
+        String badgeColor = colors.getOrDefault("badge_color", "39d353");
+        String dividerColor = colors.getOrDefault("divider_color", textColor);
 
         int dividerX = 340;
         int col1X = dividerX + 30;
@@ -1571,7 +1600,7 @@ public class SvgService {
                 textX, escapeHtml(truncate(trackName, 16)),
                 textX, escapeHtml(truncate(data.currentTrack().artist(), 25)),
                 equalizer, playsBadge,
-                dividerX, dividerX, bottomY, textColor,
+                dividerX, dividerX, bottomY, dividerColor,
                 col1X + 90, artistsList,
                 col2X + 90, albumsList,
                 periodBadge);
@@ -1929,6 +1958,10 @@ public class SvgService {
     }
 
     // --- UTILS ---
+
+    private static String colorAt(String[] overrides, int index, String fallback) {
+        return index < overrides.length && !overrides[index].isEmpty() ? "#" + overrides[index] : fallback;
+    }
 
     private String wrapWithLink(String content, String url) {
         if (url == null || url.isEmpty()) {

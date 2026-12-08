@@ -68,7 +68,7 @@ public final class CardStyle {
                     + "|<rect x=\"\\.5\" y=\"\\.5\" width=\"(?<gridWidth>\\d+)\" height=\"(?<gridHeight>\\d+)\" rx=\"6\"");
     private static final Pattern BADGE_RECT = Pattern.compile("(<rect [^>]*?)rx=\"6\"([^>]*stroke-width=\"1\")");
     private static final Pattern TIME_TEXT = Pattern.compile(
-            "<text ([^>]*?)font-size=\"1[01]\" font-weight=\"(?:600|bold)\" fill=\"#39d353\">");
+            "<text ([^>]*?)font-size=\"1[01]\" font-weight=\"(?:600|bold)\" fill=\"(#[0-9a-fA-F]{3,8})\">");
     private static final Pattern THUMB_CLIP = Pattern.compile("(<clipPath id=\"clip-(?:main|square)\"><rect [^>]*?)rx=\"[46]\"");
 
     private CardStyle() {
@@ -90,7 +90,7 @@ public final class CardStyle {
             out = THUMB_CLIP.matcher(out).replaceAll("$1rx=\"" + Math.max(4, variant.badgeRadius) + "\"");
         }
         if (badgeFont != null) {
-            out = TIME_TEXT.matcher(out).replaceAll("<text $1class=\"cs-time\" fill=\"#39d353\">");
+            out = TIME_TEXT.matcher(out).replaceAll("<text $1class=\"cs-time\" fill=\"$2\">");
         }
         String css = css(variant, badgeFont);
         Matcher head = ROOT.matcher(out);
