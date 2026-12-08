@@ -23,7 +23,12 @@ public final class WeeklyFocus {
 
     /** How the weekly shares are computed. */
     public enum Mode {
-        /** WakaTime time per language. */
+        /**
+         * WakaTime's own split: each row is the language's share of the whole week, hidden entries
+         * and everything past the top rows fold into a final "Other" row instead of inflating the rest.
+         */
+        REAL,
+        /** WakaTime time per language, hidden and ignored time handed to the remaining languages. */
         TIME,
         /** Share of the week's commits/lines per language. */
         CODE,
@@ -32,7 +37,7 @@ public final class WeeklyFocus {
         /** Average of the time and code shares. */
         HYBRID;
 
-        public static final Mode DEFAULT = TIME;
+        public static final Mode DEFAULT = REAL;
 
         /** Parses a request value; null, blank or unknown values fall back to {@link #DEFAULT}. */
         public static Mode parse(String value) {
@@ -53,13 +58,20 @@ public final class WeeklyFocus {
     }
 
     /** Languages hidden unless the request or the configuration says otherwise. */
-    public static final String DEFAULT_HIDDEN = "PowerShell,Markdown";
+    public static final String DEFAULT_HIDDEN = "";
 
     /** Data, config and log entries that never get a row of their own. */
     public static final String DEFAULT_IGNORED = "JSON,Bash,YAML,XML,Text,Plain Text,Other,INI,Git Config,"
             + "TOML,Properties,Env File,Log,CSV,TSV,Diff,Git,GitHub Actions";
 
     static final int MAX_ITEMS = 6;
+
+    /** Rows shown before the "Other" row in {@link Mode#REAL}. */
+    public static final int DEFAULT_TOP = 5;
+    /** Largest top-N the card has room for, the "Other" row coming on top of it. */
+    public static final int MAX_TOP = 5;
+    /** Name of the row that pools hidden entries and everything past the top rows. */
+    public static final String OTHER = "Other";
 
     /** Sibling languages whose time counts towards the main one. */
     static final Map<String, String> LANG_ALIASES = Map.ofEntries(
@@ -157,14 +169,25 @@ public final class WeeklyFocus {
      *                   applied; their percent and time go to the remaining languages
      */
     public static List<Item> compute(Data wakaData, Set<String> handedOver, Mode mode) {
+        return compute(wakaData, handedOver, mode, DEFAULT_TOP);
+    }
+
+    /**
+     * @param top rows before the "Other" row in {@link Mode#REAL}, clamped to 1..{@link #MAX_TOP};
+     *            the other modes keep their own cut
+     */
+    public static List<Item> compute(Data wakaData, Set<String> handedOver, Mode mode, int top) {
         if (wakaData == null || wakaData.languages() == null) {
             return List.of();
         }
         Mode effective = mode == null ? Mode.DEFAULT : mode;
+        if (effective == Mode.REAL) {
+            return real(wakaData.languages(), handedOver, clampTop(top));
+        }
 
         Map<String, Accum> time = redistribute(wakaData.languages(), handedOver);
         Map<String, Accum> shares = switch (effective) {
-            case TIME -> time;
+            case REAL, TIME -> time;
             case GROUPED -> group(time);
             // The app only holds all-time GitHub language sizes, no per-language data for the
             // week, so the code share equals the time share and hybrid averages identical values.
@@ -172,6 +195,45 @@ public final class WeeklyFocus {
             case HYBRID -> average(time, codeShares(time));
         };
         return finish(shares);
+    }
+
+    public static int clampTop(int top) {
+        return Math.max(1, Math.min(MAX_TOP, top));
+    }
+
+    /**
+     * Real split: aliases merged, nothing redistributed. Hidden and ignored names, WakaTime's own "Other" and the
+     * non-language noise entries go to the "Other" row together with every language past {@code top}.
+     */
+    private static List<Item> real(List<Item> languages, Set<String> handedOver, int top) {
+        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
+        Map<String, Accum> bucket = new LinkedHashMap<>();
+        Accum other = new Accum(OTHER, 0, 0);
+        for (Item raw : languages) {
+            if (raw == null || raw.name() == null || raw.percent() <= 0) {
+                continue;
+            }
+            String name = aliasOf(raw.name());
+            Accum acc = new Accum(name, raw.percent(), parseDurationToSeconds(raw.text()));
+            if (handedOverKeys.contains(matchKey(name)) || REDISTRIBUTE_FULL.contains(name)
+                    || OTHER.equalsIgnoreCase(name)) {
+                other = other.plus(acc);
+            } else {
+                bucket.merge(name, acc, Accum::plus);
+            }
+        }
+        List<Accum> sorted = bucket.values().stream()
+                .sorted((a, b) -> Double.compare(b.percent, a.percent))
+                .toList();
+        Map<String, Accum> rows = new LinkedHashMap<>();
+        for (int i = 0; i < sorted.size(); i++) {
+            if (i < top) {
+                rows.put(sorted.get(i).name, sorted.get(i));
+            } else {
+                other = other.plus(sorted.get(i));
+            }
+        }
+        return normalise(new ArrayList<>(rows.values()), other);
     }
 
     private static Map<String, Accum> codeShares(Map<String, Accum> time) {
@@ -257,11 +319,18 @@ public final class WeeklyFocus {
 
     /** Sorts, cuts to the top items and normalises the shares to exactly 100.0. */
     private static List<Item> finish(Map<String, Accum> shares) {
-        List<Accum> top = new ArrayList<>(shares.values().stream()
+        return normalise(new ArrayList<>(shares.values().stream()
                 .filter(a -> a.percent > 0)
                 .sorted((a, b) -> Double.compare(b.percent, a.percent))
                 .limit(MAX_ITEMS)
-                .toList());
+                .toList()), null);
+    }
+
+    /** Largest-remainder shares of the rows plus an optional trailing "Other" row, adding up to 100.0. */
+    private static List<Item> normalise(List<Accum> top, Accum other) {
+        if (other != null && other.percent > 0) {
+            top.add(new Accum(OTHER, other.percent, other.seconds));
+        }
         double total = top.stream().mapToDouble(Accum::percent).sum();
         if (total <= 0) {
             return List.of();

@@ -39,7 +39,7 @@ import com.n33miaz.stats.service.WakaTimeService;
 import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
-@WebMvcTest(controllers = StatsController.class, properties = { "spring.config.name=focus-test",
+@WebMvcTest(controllers = StatsController.class, properties = { "spring.config.name=focus-test", "stats.weekly-focus.default-mode=time",
         "stats.weekly-focus.hide=Python,PowerShell,Markdown", "stats.weekly-focus.ignored=" }, excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = UserRestrictionFilter.class))
 @Import({ SvgService.class, ClockConfig.class, HttpCacheConfig.class })
 class StatsControllerHideConfiguredTest {

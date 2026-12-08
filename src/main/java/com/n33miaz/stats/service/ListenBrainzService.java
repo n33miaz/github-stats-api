@@ -86,7 +86,8 @@ public class ListenBrainzService implements MusicSource {
                 .collect(Collectors.toUnmodifiableSet());
         this.covers = new CoverImageLoader(webClient,
                 () -> cacheManager == null ? null : cacheManager.getCache(CacheConfig.IMAGES),
-                redirectHosts, properties.coverMaxRedirects());
+                redirectHosts, properties.coverMaxRedirects(), properties.jpegQuality(),
+                properties.coverMaxAttempts());
     }
 
     /**
@@ -203,13 +204,13 @@ public class ListenBrainzService implements MusicSource {
      * never is; recent listens of the same album or artist supply the cover meanwhile.
      */
     private Mono<String> recentCover(String listener, TrackMetadata metadata) {
-        String direct = coverUrl(metadata.mbidMapping());
-        if (direct != null) return covers.load(direct);
+        String direct = lastPlayedUrl(metadata.mbidMapping());
+        if (direct != null) return lastPlayedImage(direct);
         if (isBlank(metadata.artistName())) return Mono.just(CoverImageLoader.FALLBACK_BASE64);
 
         return listens(listener, null, properties.coverLookupListens())
                 .map(page -> matchingCover(listensOf(page), metadata))
-                .flatMap(url -> url.isEmpty() ? Mono.just(CoverImageLoader.FALLBACK_BASE64) : covers.load(url))
+                .flatMap(url -> url.isEmpty() ? Mono.just(CoverImageLoader.FALLBACK_BASE64) : lastPlayedImage(url))
                 .onErrorReturn(CoverImageLoader.FALLBACK_BASE64);
     }
 
@@ -218,7 +219,7 @@ public class ListenBrainzService implements MusicSource {
         for (Listen listen : recent) {
             TrackMetadata other = listen.trackMetadata();
             if (other == null || !wanted.artistName().equalsIgnoreCase(orDefault(other.artistName(), ""))) continue;
-            String url = coverUrl(other.mbidMapping());
+            String url = lastPlayedUrl(other.mbidMapping());
             if (url == null) continue;
             boolean sameAlbum = !isBlank(wanted.releaseName())
                     && wanted.releaseName().equalsIgnoreCase(orDefault(other.releaseName(), ""));
@@ -341,17 +342,12 @@ public class ListenBrainzService implements MusicSource {
             if (coverUrl != null) coverVotes.merge(coverUrl, 1, Integer::sum);
         }
 
-        /** Cover heard most often; the most recent one wins a tie. */
-        String cover() {
-            String best = null;
-            int votes = 0;
-            for (var entry : coverVotes.entrySet()) {
-                if (entry.getValue() > votes) {
-                    best = entry.getKey();
-                    votes = entry.getValue();
-                }
-            }
-            return best;
+        /** Covers heard for this entry, most often first; the earliest wins a tie. */
+        List<String> rankedCovers() {
+            return coverVotes.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                    .map(Map.Entry::getKey)
+                    .toList();
         }
     }
 
@@ -363,7 +359,7 @@ public class ListenBrainzService implements MusicSource {
             TrackMetadata metadata = listen.trackMetadata();
             if (metadata == null || isBlank(metadata.artistName())) continue;
             String artist = metadata.artistName();
-            String cover = coverUrl(metadata.mbidMapping());
+            String cover = listCoverUrl(metadata.mbidMapping());
             artists.computeIfAbsent(artist.toLowerCase(Locale.ROOT), k -> new Tally(artist, null)).add(cover);
             if (!isBlank(metadata.releaseName())) {
                 String key = metadata.releaseName().toLowerCase(Locale.ROOT) + '\u0000' + artist.toLowerCase(Locale.ROOT);
@@ -374,16 +370,16 @@ public class ListenBrainzService implements MusicSource {
             }
         }
 
-        Mono<List<SimpleItem>> topArtists = Flux.fromIterable(top(artists.values()))
-                .concatMap(tally -> image(tally.cover())
-                        .map(image -> new SimpleItem(tally.title, tally.count + " plays", image)))
-                .collectList();
-        Mono<List<SimpleItem>> topAlbums = Flux.fromIterable(top(albums.values()))
-                .concatMap(tally -> image(tally.cover())
-                        .map(image -> new SimpleItem(tally.title, tally.subtitle, image, tally.count + " plays")))
-                .collectList();
-        return topArtists.zipWith(topAlbums)
-                .map(tuple -> new Summary(tuple.getT1(), tuple.getT2(), Map.copyOf(trackPlays)));
+        List<CoverImageLoader.AlbumPick> albumPicks = top(albums.values()).stream()
+                .map(tally -> new CoverImageLoader.AlbumPick(tally.title, tally.subtitle, tally.count + " plays",
+                        tally.rankedCovers(), Mono.just(List.of())))
+                .toList();
+        List<CoverImageLoader.ArtistPick> artistPicks = top(artists.values()).stream()
+                .map(tally -> new CoverImageLoader.ArtistPick(tally.title, tally.count + " plays", tally.rankedCovers(),
+                        Mono.just(List.of())))
+                .toList();
+        return covers.resolveLists(albumPicks, artistPicks, properties.listCoverSize())
+                .map(lists -> new Summary(lists.artists(), lists.albums(), Map.copyOf(trackPlays)));
     }
 
     private static List<Tally> top(java.util.Collection<Tally> tallies) {
@@ -400,28 +396,60 @@ public class ListenBrainzService implements MusicSource {
             List<StatArtist> artists = orEmpty(tuple.getT1().payload().artists());
             List<StatReleaseGroup> groups = orEmpty(tuple.getT2().payload().releaseGroups());
 
-            Mono<List<SimpleItem>> topArtists = Flux.fromIterable(artists.subList(0, Math.min(TOP_ITEMS, artists.size())))
-                    .concatMap(artist -> image(artistCover(groups, artist.artistName()))
-                            .map(image -> new SimpleItem(artist.artistName(),
-                                    count(artist.listenCount()) + " plays", image)))
-                    .collectList();
-            Mono<List<SimpleItem>> topAlbums = Flux.fromIterable(groups.subList(0, Math.min(TOP_ITEMS, groups.size())))
-                    .concatMap(group -> image(coverUrl(group.caaReleaseMbid(), group.caaId()))
-                            .map(image -> new SimpleItem(group.releaseGroupName(), group.artistName(), image,
-                                    count(group.listenCount()) + " plays")))
-                    .collectList();
-            return topArtists.zipWith(topAlbums)
-                    .map(lists -> new Summary(lists.getT1(), lists.getT2(), Map.of()));
+            Mono<List<Listen>> recent = listens(listener, null, properties.coverLookupListens())
+                    .map(ListenBrainzService::listensOf)
+                    .onErrorReturn(List.of())
+                    .cache();
+            List<CoverImageLoader.AlbumPick> albumPicks = groups.subList(0, Math.min(TOP_ITEMS, groups.size())).stream()
+                    .map(group -> new CoverImageLoader.AlbumPick(group.releaseGroupName(), group.artistName(),
+                            count(group.listenCount()) + " plays",
+                            listOfNullable(coverUrl(group.caaReleaseMbid(), group.caaId())),
+                            recent.map(found -> albumCovers(found, group.releaseGroupName(), group.artistName()))))
+                    .toList();
+            List<CoverImageLoader.ArtistPick> artistPicks = artists.subList(0, Math.min(TOP_ITEMS, artists.size())).stream()
+                    .map(artist -> new CoverImageLoader.ArtistPick(artist.artistName(), count(artist.listenCount()) + " plays",
+                            artistCovers(groups, artist.artistName()),
+                            recent.map(found -> recentArtistCovers(found, artist.artistName()))))
+                    .toList();
+            return covers.resolveLists(albumPicks, artistPicks, properties.listCoverSize())
+                    .map(lists -> new Summary(lists.artists(), lists.albums(), Map.of()));
         });
     }
 
-    private String artistCover(List<StatReleaseGroup> groups, String artistName) {
-        if (artistName == null) return null;
-        for (StatReleaseGroup group : groups) {
-            String url = coverUrl(group.caaReleaseMbid(), group.caaId());
-            if (url != null && artistName.equalsIgnoreCase(orDefault(group.artistName(), ""))) return url;
+    private static List<String> listOfNullable(String value) {
+        return value == null ? List.of() : List.of(value);
+    }
+
+    /** Every cover the user's release groups of this artist have, best listened first. */
+    private List<String> artistCovers(List<StatReleaseGroup> groups, String artistName) {
+        if (artistName == null) return List.of();
+        return groups.stream()
+                .filter(group -> artistName.equalsIgnoreCase(orDefault(group.artistName(), "")))
+                .map(group -> coverUrl(group.caaReleaseMbid(), group.caaId()))
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    private List<String> recentArtistCovers(List<Listen> recent, String artistName) {
+        if (isBlank(artistName)) return List.of();
+        return rankedCovers(recent, metadata -> artistName.equalsIgnoreCase(orDefault(metadata.artistName(), "")));
+    }
+
+    /** Other releases of the same album heard in recent listens. */
+    private List<String> albumCovers(List<Listen> recent, String album, String artistName) {
+        if (isBlank(album)) return List.of();
+        return rankedCovers(recent, metadata -> album.equalsIgnoreCase(orDefault(metadata.releaseName(), ""))
+                && (isBlank(artistName) || artistName.equalsIgnoreCase(orDefault(metadata.artistName(), ""))));
+    }
+
+    private List<String> rankedCovers(List<Listen> recent, java.util.function.Predicate<TrackMetadata> matches) {
+        Tally votes = new Tally("", null);
+        for (Listen listen : recent) {
+            TrackMetadata metadata = listen.trackMetadata();
+            if (metadata != null && matches.test(metadata)) votes.add(listCoverUrl(metadata.mbidMapping()));
         }
-        return null;
+        return votes.rankedCovers();
     }
 
     // =========================================================
@@ -470,8 +498,8 @@ public class ListenBrainzService implements MusicSource {
         return Mono.just(response);
     }
 
-    private Mono<String> image(String url) {
-        return url == null ? Mono.just(CoverImageLoader.FALLBACK_BASE64) : covers.load(url);
+    private Mono<String> lastPlayedImage(String url) {
+        return covers.load(url, properties.lastPlayedCoverSize());
     }
 
     // =========================================================
@@ -492,14 +520,22 @@ public class ListenBrainzService implements MusicSource {
         return UUID_PATTERN.matcher(value).matches();
     }
 
-    private String coverUrl(MbidMapping mapping) {
+    private String lastPlayedUrl(MbidMapping mapping) {
+        return mapping == null ? null
+                : coverUrl(mapping.caaReleaseMbid(), mapping.caaId(), properties.lastPlayedCoverSource());
+    }
+
+    private String listCoverUrl(MbidMapping mapping) {
         return mapping == null ? null : coverUrl(mapping.caaReleaseMbid(), mapping.caaId());
     }
 
     private String coverUrl(String releaseMbid, Long caaId) {
+        return coverUrl(releaseMbid, caaId, properties.coverSize());
+    }
+
+    private String coverUrl(String releaseMbid, Long caaId, int size) {
         if (isBlank(releaseMbid) || caaId == null || !isUuid(releaseMbid)) return null;
-        return properties.coverBaseUrl() + "/release/" + releaseMbid + "/" + caaId + "-" + properties.coverSize()
-                + ".jpg";
+        return properties.coverBaseUrl() + "/release/" + releaseMbid + "/" + caaId + "-" + size + ".jpg";
     }
 
     static String trackKey(String artist, String track) {

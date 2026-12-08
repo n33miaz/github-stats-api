@@ -131,6 +131,20 @@ Requests for the WakaTime account that owns the API key and the OAuth token (`WA
 
 The card looks the same with both sources. For `7day` the top lists count the listens of the last seven days; longer periods use the ListenBrainz statistics (`1month` = `month`, `3month` = `quarter`, `6month` = `half_yearly`, `12month` = `year`, `overall` = `all_time`), which are updated once a day. With `7day` the play badge of the last track counts its plays in those seven days (Last.fm shows the lifetime count); with longer periods the badge is hidden. Covers come from the Cover Art Archive. `/api/status` keeps reporting the music source under `lastfm`.
 
+## Card options
+
+`border`, `border_color`, `style` and `badge_font` are accepted by the card endpoints (`/api/stats`, `/api/streak`, `/api/langs`, `/api/graph`, `/api/music`, `/api/pin`, `/api/layout/*`, `/api/badge`, `/api/banner`, `/api/contrib`); `focus_top` only by `/api/langs`. Where a property is listed, a deploy can change the default without touching the README links.
+
+| Parameter | Values | Default (property) | Effect |
+| --- | --- | --- | --- |
+| `border` | `true`, `false` | `false` (`stats.border.default`) | Draws the card outline; a `border_color` alone turns it on. Where the older `hide_border` is also accepted (not on `/api/badge`, `/api/layout/badges` or `/api/banner`), `border` takes precedence over it |
+| `border_color` | hex without `#` | the theme or built-in border colour | Outline colour when the border is on |
+| `style` | `soft`, `glass`, `crisp`, `classic` | `soft` (`stats.style.default`) | Corner radius, background texture and icon rendering. `classic` keeps the previous look |
+| `badge_font` | `sans`, `rounded`, `mono` | the style's font (`stats.style.badge-font`) | Font of the green total and daily time badges |
+| `focus_top` | `1` to `5` | `5` (`stats.weekly-focus.top`) | Languages listed in Weekly Focus in `real` mode; the rest is grouped as `Other` |
+
+Weekly Focus shows the real WakaTime distribution by default (`stats.weekly-focus.default-mode=real`); data and config entries (`stats.weekly-focus.ignored`) and hidden languages are counted in the `Other` row. The previous modes stay available through the same property.
+
 ## Secret scanning
 
 CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the full history on every pull request and push to `main`; the `secrets-scan` job is part of `ci-ok`. To scan staged changes before each commit, install [pre-commit](https://pre-commit.com) and run `pre-commit install` once. Known false positives go in `.gitleaks.toml`; historical findings that were already revoked go in `.gitleaksignore`.
