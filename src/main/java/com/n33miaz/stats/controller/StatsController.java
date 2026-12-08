@@ -238,7 +238,11 @@ public class StatsController {
         var preset = showcase.get();
         AtomicBoolean degraded = new AtomicBoolean();
 
-        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), preset.icon(), colors, degraded);
+        String frameColor = colors.getOrDefault("border_color", "30363d");
+        Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), preset.icon(), colors, degraded)
+                .map(item -> noBorder ? item
+                        : new SvgService.SvgMergeItem(svgService.withFrame(item.svgContent(), frameColor, 12),
+                                item.linkUrl()));
         Mono<List<SvgService.SvgMergeItem>> pins = Flux.fromIterable(preset.pins())
                 .concatMap(repo -> showcasePin(repo, colors, noBorder, degraded))
                 .collectList();
