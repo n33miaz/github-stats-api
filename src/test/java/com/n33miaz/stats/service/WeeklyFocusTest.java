@@ -229,7 +229,7 @@ class WeeklyFocusTest {
         assertTrue(WeeklyFocus.compute(data(), Set.of(), Mode.GROUPED).isEmpty());
     }
 
-    /** The week served on 07/12: TypeScript is the only entry outside the old hidden and ignored lists. */
+    /** The week served on 07/12: TypeScript and Python are the only entries outside the old hidden and ignored lists. */
     private static Data agentHeavyWeek() {
         return data(
                 new Item("Other", 45, "15 hrs"),

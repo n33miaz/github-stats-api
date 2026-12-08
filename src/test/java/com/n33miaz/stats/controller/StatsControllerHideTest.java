@@ -106,13 +106,13 @@ class StatsControllerHideTest {
 
     @Test
     void defaultShowsTheRealSplitWithoutHidingOrRedistributing() throws Exception {
-        assertEquals(List.of("Java=3 hrs", "Markdown=3 hrs", "PowerShell=2 hrs", "Python=1 hrs", "JSON=1 hrs"),
+        assertEquals(List.of("Java=3 hrs", "Markdown=3 hrs", "PowerShell=2 hrs", "Python=1 hrs", "Other=1 hrs"),
                 legend(card(null)));
     }
 
     @Test
     void hiddenLanguagesJoinTheOtherRowInRealMode() throws Exception {
-        assertEquals(List.of("Java=3 hrs", "Python=1 hrs", "JSON=1 hrs", "Other=5 hrs"),
+        assertEquals(List.of("Java=3 hrs", "Python=1 hrs", "Other=6 hrs"),
                 legend(card("PowerShell,Markdown")));
     }
 

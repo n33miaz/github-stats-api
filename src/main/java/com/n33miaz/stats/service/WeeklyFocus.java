@@ -202,11 +202,11 @@ public final class WeeklyFocus {
     }
 
     /**
-     * Real split: aliases merged, nothing redistributed. Hidden names, WakaTime's own "Other" and the
+     * Real split: aliases merged, nothing redistributed. Hidden and ignored names, WakaTime's own "Other" and the
      * non-language noise entries go to the "Other" row together with every language past {@code top}.
      */
-    private static List<Item> real(List<Item> languages, Set<String> hidden, int top) {
-        Set<String> hiddenKeys = hidden.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
+    private static List<Item> real(List<Item> languages, Set<String> handedOver, int top) {
+        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
         Map<String, Accum> bucket = new LinkedHashMap<>();
         Accum other = new Accum(OTHER, 0, 0);
         for (Item raw : languages) {
@@ -215,7 +215,7 @@ public final class WeeklyFocus {
             }
             String name = aliasOf(raw.name());
             Accum acc = new Accum(name, raw.percent(), parseDurationToSeconds(raw.text()));
-            if (hiddenKeys.contains(matchKey(name)) || REDISTRIBUTE_FULL.contains(name)
+            if (handedOverKeys.contains(matchKey(name)) || REDISTRIBUTE_FULL.contains(name)
                     || OTHER.equalsIgnoreCase(name)) {
                 other = other.plus(acc);
             } else {

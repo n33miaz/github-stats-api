@@ -668,8 +668,7 @@ public class StatsController {
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus, WeeklyFocus.Mode.parse(defaultFocusMode));
-        Set<String> handedOver = new HashSet<>(focusMode == WeeklyFocus.Mode.REAL
-                ? Set.of() : WeeklyFocus.parseNames(ignoredLanguages));
+        Set<String> handedOver = new HashSet<>(WeeklyFocus.parseNames(ignoredLanguages));
         handedOver.addAll(WeeklyFocus.parseNames(hide != null ? hide : defaultHiddenLanguages));
         int focusTop = WeeklyFocus.clampTop(focus_top != null ? focus_top : defaultFocusTop);
         String finalWakaUser = waka_user != null ? waka_user : username;
