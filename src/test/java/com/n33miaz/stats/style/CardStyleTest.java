@@ -1,0 +1,104 @@
+package com.n33miaz.stats.style;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.n33miaz.stats.controller.BorderPolicy;
+import com.n33miaz.stats.service.SvgService;
+import java.time.Clock;
+import java.util.HashMap;
+import org.junit.jupiter.api.Test;
+
+class CardStyleTest {
+
+    private static final String CARD = "<svg width=\"400\" height=\"200\" viewBox=\"0 0 400 200\" fill=\"none\">"
+            + "<rect x=\"0.5\" y=\"0.5\" rx=\"10\" height=\"199\" width=\"399\" fill=\"#0d1117\" stroke=\"#e4e2e2\" stroke-opacity=\"0\" />"
+            + "<text x=\"0\" y=\"15\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"600\" fill=\"#39d353\">2,159 hrs</text>"
+            + "</svg>";
+
+    @Test
+    void classicLeavesTheCardUntouched() {
+        assertEquals(CARD, CardStyle.apply(CARD, CardStyle.Variant.CLASSIC, null));
+    }
+
+    @Test
+    void timeBadgeGetsANamedSansFontInsteadOfTheSerifDefault() {
+        String out = CardStyle.apply(CARD, CardStyle.Variant.SOFT, null);
+        assertTrue(out.contains("class=\"cs-time\""));
+        assertFalse(out.contains("font-size=\"11\" font-weight=\"600\" fill=\"#39d353\""));
+        assertTrue(out.contains(".cs-time{font:600 11.5px 'Segoe UI Variable Text'"));
+        assertTrue(out.contains("sans-serif"));
+    }
+
+    @Test
+    void badgeFontParameterOverridesTheVariantFont() {
+        String out = CardStyle.apply(CARD, CardStyle.Variant.SOFT, CardStyle.BadgeFont.MONO);
+        assertTrue(out.contains("ui-monospace"));
+    }
+
+    @Test
+    void softRoundsCornersAndAddsTextureOverlay() {
+        String out = CardStyle.apply(CARD, CardStyle.Variant.SOFT, null);
+        assertTrue(out.contains("rx=\"14\" height=\"199\" width=\"399\" fill=\"#0d1117\""));
+        assertTrue(out.contains("fill=\"url(#cs-tex)\""));
+        assertTrue(out.contains("<linearGradient id=\"cs-tex\""));
+        assertTrue(out.contains("text-rendering=\"geometricPrecision\""));
+    }
+
+    @Test
+    void svgWithoutACardSurfaceOrTimeBadgeIsReturnedUnchanged() {
+        String plain = "<svg>card</svg>";
+        assertEquals(plain, CardStyle.apply(plain, CardStyle.Variant.SOFT, null));
+        String loading = "<svg width=\"400\" height=\"60\"><text>Loading</text></svg>";
+        assertEquals(loading, CardStyle.apply(loading, CardStyle.Variant.GLASS, CardStyle.BadgeFont.MONO));
+    }
+
+    @Test
+    void styledRootKeepsItsOriginalLeadingAttributes() {
+        String out = CardStyle.apply(CARD, CardStyle.Variant.SOFT, null);
+        assertTrue(out.startsWith("<svg width=\"400\""));
+        assertTrue(out.contains("fill=\"none\" text-rendering=\"geometricPrecision\"><style>"));
+    }
+
+    @Test
+    void eachVariantHasItsOwnRadius() {
+        assertTrue(CardStyle.apply(CARD, CardStyle.Variant.GLASS, null).contains("rx=\"16\" height=\"199\""));
+        assertTrue(CardStyle.apply(CARD, CardStyle.Variant.CRISP, null).contains("rx=\"8\" height=\"199\""));
+    }
+
+    @Test
+    void unknownNamesFallBack() {
+        assertEquals(CardStyle.Variant.SOFT, CardStyle.Variant.parse("nope", CardStyle.Variant.SOFT));
+        assertEquals(CardStyle.Variant.GLASS, CardStyle.Variant.parse(" Glass ", CardStyle.Variant.SOFT));
+        assertEquals(null, CardStyle.BadgeFont.parse("", null));
+    }
+
+    @Test
+    void borderIsOffByDefaultAndFollowsTheParameters() {
+        BorderPolicy policy = new BorderPolicy(false);
+        assertTrue(policy.hide(null, null, null));
+        assertFalse(policy.hide(true, null, null));
+        assertFalse(policy.hide(null, null, "ff0000"));
+        assertTrue(policy.hide(false, null, "ff0000"));
+        assertTrue(policy.hide(null, true, "ff0000"));
+        assertFalse(policy.hide(true, true, null));
+        assertFalse(new BorderPolicy(true).hide(null, null, null));
+    }
+
+    @Test
+    void bannerFrameUsesTheChosenColour() {
+        SvgService svg = new SvgService(Clock.systemUTC());
+        String banner = svg.generateProjectBanner("T", "S", "G", new HashMap<>(), null);
+        String framed = svg.withFrame(banner, "ff00aa", 12);
+        assertTrue(framed.contains("stroke=\"#ff00aa\""));
+        assertTrue(framed.contains("width=\"799\" height=\"279\""));
+    }
+
+    @Test
+    void badgeOutlineDisappearsWhenTheBorderIsOff() {
+        SvgService svg = new SvgService(Clock.systemUTC());
+        assertTrue(svg.generateStandaloneBadge("Java", "", new HashMap<>(), null, true).contains("stroke-opacity=\"0\""));
+        assertTrue(svg.generateStandaloneBadge("Java", "", new HashMap<>(), null, false).contains("stroke-opacity=\"0.6\""));
+    }
+}
