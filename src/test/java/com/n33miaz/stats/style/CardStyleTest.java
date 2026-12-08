@@ -53,6 +53,19 @@ class CardStyleTest {
     }
 
     @Test
+    void contributionGridSurfaceIsStyledAndItsCellsAreNot() {
+        String grid = "<svg width=\"800\" height=\"140\"><rect x=\".5\" y=\".5\" width=\"799\" height=\"139\" rx=\"6\" "
+                + "fill=\"#0d1117\" stroke=\"#30363d\" stroke-opacity=\"0\"/><rect x=\"0\" y=\"0\" width=\"11\" "
+                + "height=\"11\" rx=\"2\" fill=\"#39d353\"/></svg>";
+
+        String out = CardStyle.apply(grid, CardStyle.Variant.GLASS, null);
+
+        assertTrue(out.contains("width=\"799\" height=\"139\" rx=\"16\" fill=\"#0d1117\""));
+        assertTrue(out.contains("<rect x=\"1\" y=\"1\" rx=\"15.5\" height=\"138\" width=\"798\" fill=\"url(#cs-tex)\""));
+        assertTrue(out.contains("height=\"11\" rx=\"2\" fill=\"#39d353\""));
+    }
+
+    @Test
     void svgWithoutACardSurfaceOrTimeBadgeIsReturnedUnchanged() {
         String plain = "<svg>card</svg>";
         assertEquals(plain, CardStyle.apply(plain, CardStyle.Variant.SOFT, null));

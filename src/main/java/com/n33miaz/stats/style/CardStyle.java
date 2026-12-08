@@ -62,8 +62,10 @@ public final class CardStyle {
     }
 
     private static final Pattern ROOT = Pattern.compile("<svg\\b[^>]*>");
+    /** Surface of a card, or of the contribution grid, which writes the same rect in another order. */
     private static final Pattern CARD_BG = Pattern.compile(
-            "<rect x=\"0\\.5\" y=\"0\\.5\" rx=\"10\" height=\"(\\d+)\" width=\"(\\d+)\"");
+            "<rect x=\"0\\.5\" y=\"0\\.5\" rx=\"10\" height=\"(?<height>\\d+)\" width=\"(?<width>\\d+)\""
+                    + "|<rect x=\"\\.5\" y=\"\\.5\" width=\"(?<gridWidth>\\d+)\" height=\"(?<gridHeight>\\d+)\" rx=\"6\"");
     private static final Pattern BADGE_RECT = Pattern.compile("(<rect [^>]*?)rx=\"6\"([^>]*stroke-width=\"1\")");
     private static final Pattern TIME_TEXT = Pattern.compile(
             "<text ([^>]*?)font-size=\"1[01]\" font-weight=\"(?:600|bold)\" fill=\"#39d353\">");
@@ -108,10 +110,11 @@ public final class CardStyle {
         while (bg.find(from)) {
             int close = svg.indexOf('>', bg.end());
             if (close < 0) break;
-            int height = Integer.parseInt(bg.group(1));
-            int width = Integer.parseInt(bg.group(2));
+            boolean grid = bg.group("height") == null;
+            int height = Integer.parseInt(bg.group(grid ? "gridHeight" : "height"));
+            int width = Integer.parseInt(bg.group(grid ? "gridWidth" : "width"));
             String rect = svg.substring(bg.start(), close + 1)
-                    .replaceFirst("rx=\"10\"", "rx=\"" + variant.cardRadius + "\"");
+                    .replaceFirst("rx=\"(?:10|6)\"", "rx=\"" + variant.cardRadius + "\"");
             String overlay = String.format(Locale.US,
                     "<rect x=\"1\" y=\"1\" rx=\"%s\" height=\"%d\" width=\"%d\" fill=\"url(#cs-tex)\" class=\"cs-tex\"/>"
                             + "<path d=\"M%d 1.5 H%d\" stroke=\"#ffffff\" stroke-opacity=\"%s\" stroke-linecap=\"round\" class=\"cs-hl\"/>",
