@@ -65,7 +65,8 @@ class ListenBrainzServiceTest {
         });
         ListenBrainzProperties properties = new ListenBrainzProperties("https://api.listenbrainz.example.test", user,
                 "github-stats-api/1.0", 1000, 5, 100, "https://" + MusicFixtures.COVER_HOST, 250,
-                List.of(MusicFixtures.COVER_HOST), 3, 100, Duration.ofSeconds(10), Duration.ofSeconds(20));
+                List.of(MusicFixtures.COVER_HOST), 3, 100, Duration.ofSeconds(10), Duration.ofSeconds(20),
+                500, 220, 64, 0.85f, 8);
         ListenBrainzService service = new ListenBrainzService(builder, Clock.fixed(NOW, ZoneOffset.UTC), properties);
         ReflectionTestUtils.setField(service, "cacheManager", MusicFixtures.cacheManager());
         ReflectionTestUtils.setField(service, "sourceHealth", health);
@@ -158,7 +159,7 @@ class ListenBrainzServiceTest {
                         org.assertj.core.groups.Tuple.tuple("Album Two", "Artist Two", "38 plays"),
                         org.assertj.core.groups.Tuple.tuple("Album One", "Artist One", "30 plays"),
                         org.assertj.core.groups.Tuple.tuple("Album Three", "Artist Three", "9 plays"));
-        assertThat(data.topAlbums().get(2).imageBase64()).isEqualTo(CoverImageLoader.FALLBACK_BASE64);
+        assertThat(data.topAlbums().get(2).imageBase64()).isEqualTo(CoverImageLoader.albumPlaceholder("Album Three", "Artist Three"));
         assertThat(requests).filteredOn(url -> url.getPath().startsWith("/1/stats/"))
                 .allSatisfy(url -> assertThat(url.getQuery()).contains("range=month"));
     }

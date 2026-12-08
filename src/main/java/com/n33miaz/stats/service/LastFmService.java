@@ -269,11 +269,8 @@ public class LastFmService implements MusicSource {
     }
 
     private Mono<StaticDashboardData> fetchStaticDataFromApi(String username, String period) {
-        Mono<List<SimpleItem>> topArtistsMono = getTopArtists(username, period);
-        Mono<List<SimpleItem>> topAlbumsMono = getTopAlbums(username, period);
-
-        return Mono.zip(topArtistsMono, topAlbumsMono)
-                .map(tuple -> new StaticDashboardData(tuple.getT1(), tuple.getT2()))
+        return getTopLists(username, period)
+                .map(lists -> new StaticDashboardData(lists.artists(), lists.albums()))
                 .doOnNext(data -> {
                     String key = username + "_" + period;
                     Cache fresh = cacheManager.getCache(CacheConfig.LASTFM_STATIC);
@@ -286,86 +283,62 @@ public class LastFmService implements MusicSource {
                 });
     }
 
-    // --- ARTISTS ---
     public record StaticDashboardData(List<SimpleItem> topArtists, List<SimpleItem> topAlbums) {
     }
 
-    private Mono<List<SimpleItem>> getTopArtists(String username, String period) {
+    private Mono<LastFmResponse> ranking(String method, String username, String period) {
         return webClient.get()
-                .uri(uri -> uri.queryParam("method", "user.gettopartists")
+                .uri(uri -> uri.queryParam("method", method)
                         .queryParam("user", username)
                         .queryParam("api_key", apiKey)
                         .queryParam("period", period)
                         .queryParam("format", "json")
                         .queryParam("limit", "3").build())
                 .retrieve()
-                .bodyToMono(LastFmResponse.class)
-                .flatMapMany(response -> Flux.fromIterable(response.topartists().artist()))
-                .concatMap(artist -> {
-                    String artistName = artist.name();
-                    String initialImgUrl = getImageUrl(artist.images());
-
-                    Mono<String> imageDownloadMono;
-
-                    if (isInvalidImage(initialImgUrl)) {
-                        imageDownloadMono = fetchArtistTopAlbumImage(artistName)
-                                .flatMap(url -> isInvalidImage(url)
-                                        ? Mono.just(FALLBACK_BASE64)
-                                        : downloadImageAsBase64(url));
-                    } else {
-                        imageDownloadMono = downloadImageAsBase64(initialImgUrl);
-                    }
-
-                    return imageDownloadMono
-                            .map(base64 -> new SimpleItem(artistName, artist.playcount() + " plays", base64));
-                })
-                .collectList();
+                .bodyToMono(LastFmResponse.class);
     }
 
-    private Mono<String> fetchArtistTopAlbumImage(String artistName) {
+    /**
+     * Albums keep to their own art and artists take art no album shows, so the two columns never
+     * repeat a picture; whatever is missing becomes a generated placeholder.
+     */
+    private Mono<CoverImageLoader.ResolvedLists> getTopLists(String username, String period) {
+        return Mono.zip(ranking("user.gettopartists", username, period), ranking("user.gettopalbums", username, period))
+                .flatMap(tuple -> {
+                    List<CoverImageLoader.ArtistPick> artists = tuple.getT1().topartists().artist().stream()
+                            .map(artist -> new CoverImageLoader.ArtistPick(artist.name(),
+                                    artist.playcount() + " plays", validUrls(artist.images()),
+                                    artistAlbumImages(artist.name())))
+                            .toList();
+                    List<CoverImageLoader.AlbumPick> albums = tuple.getT2().topalbums().album().stream()
+                            .map(album -> new CoverImageLoader.AlbumPick(album.name(), album.artist().name(),
+                                    album.playcount() + " plays", validUrls(album.images()), Mono.just(List.of())))
+                            .toList();
+                    return covers.resolveLists(albums, artists, CoverImageLoader.DEFAULT_LIST_SIZE);
+                });
+    }
+
+    private List<String> validUrls(List<LastFmResponse.Image> images) {
+        String url = getImageUrl(images);
+        return isInvalidImage(url) ? List.of() : List.of(url);
+    }
+
+    /** Covers of the artist's own albums, used only when the artist has no picture of its own. */
+    private Mono<List<String>> artistAlbumImages(String artistName) {
         return webClient.get()
                 .uri(uri -> uri.queryParam("method", "artist.gettopalbums")
                         .queryParam("artist", artistName)
                         .queryParam("api_key", apiKey)
                         .queryParam("format", "json")
                         .queryParam("autocorrect", "1")
-                        .queryParam("limit", "1").build())
+                        .queryParam("limit", "10").build())
                 .retrieve()
                 .bodyToMono(LastFmResponse.class)
-                .map(response -> {
-                    if (response.topalbums() != null && response.topalbums().album() != null
-                            && !response.topalbums().album().isEmpty()) {
-                        return getImageUrl(response.topalbums().album().get(0).images());
-                    }
-                    return "";
-                })
-                .onErrorResume(e -> Mono.just(""));
-    }
-
-    // --- ALBUMS ---
-    private Mono<List<SimpleItem>> getTopAlbums(String username, String period) {
-        return webClient.get()
-                .uri(uri -> uri.queryParam("method", "user.gettopalbums")
-                        .queryParam("user", username)
-                        .queryParam("api_key", apiKey)
-                        .queryParam("period", period)
-                        .queryParam("format", "json")
-                        .queryParam("limit", "3").build())
-                .retrieve()
-                .bodyToMono(LastFmResponse.class)
-                .flatMapMany(response -> Flux.fromIterable(response.topalbums().album()))
-                .flatMapSequential(album -> {
-                    String imgUrl = getImageUrl(album.images());
-                    Mono<String> imgMono = isInvalidImage(imgUrl)
-                            ? fetchArtistTopAlbumImage(album.artist().name())
-                                .flatMap(url -> isInvalidImage(url)
-                                        ? Mono.just(FALLBACK_BASE64)
-                                        : downloadImageAsBase64(url))
-                            : downloadImageAsBase64(imgUrl);
-                    return imgMono.map(base64 -> new SimpleItem(album.name(), album.artist().name(), base64,
-                            album.playcount() + " plays"));
-                })
-                .collectList();
+                .map(response -> response.topalbums() == null || response.topalbums().album() == null
+                        ? List.<String>of()
+                        : response.topalbums().album().stream()
+                                .flatMap(album -> validUrls(album.images()).stream()).toList())
+                .onErrorReturn(List.of());
     }
 
     // =========================================================
@@ -375,7 +348,7 @@ public class LastFmService implements MusicSource {
         if (isInvalidImage(url)) {
             return Mono.just(FALLBACK_BASE64);
         }
-        return covers.load(url);
+        return covers.load(url, CoverImageLoader.DEFAULT_LAST_PLAYED_SIZE);
     }
 
     // =========================================================
@@ -387,14 +360,16 @@ public class LastFmService implements MusicSource {
 
     private String getImageUrl(List<LastFmResponse.Image> images) {
         if (images == null) return "";
+        for (String size : List.of("mega", "extralarge", "extra-large", "large")) {
+            var match = images.stream()
+                    .filter(img -> size.equals(img.size()) && img.url() != null && !img.url().isBlank()
+                            && !isInvalidImage(img.url()))
+                    .findFirst();
+            if (match.isPresent()) return match.get().url();
+        }
         return images.stream()
-                .filter(img -> "extralarge".equals(img.size()) || "extra-large".equals(img.size())
-                        || "large".equals(img.size()))
-                .findFirst()
-                .map(LastFmResponse.Image::url)
-                .orElseGet(() -> images.stream()
-                        .filter(img -> img.url() != null && !img.url().isBlank())
-                        .findFirst().map(LastFmResponse.Image::url).orElse(""));
+                .filter(img -> img.url() != null && !img.url().isBlank())
+                .findFirst().map(LastFmResponse.Image::url).orElse("");
     }
 
     static String describeMissing(LastFmResponse response) {
