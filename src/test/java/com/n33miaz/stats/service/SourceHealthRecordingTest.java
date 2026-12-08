@@ -21,11 +21,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SourceHealthRecordingTest {
 
     private static final String OWNER = "fixture-owner";
+    private static final String GUEST = "fixture-guest";
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private final SourceHealthTracker tracker = new SourceHealthTracker(Clock.systemUTC(),
-            StatusProperties.defaults(),
-                new AllowedUsers(OWNER, "", 10));
+            StatusProperties.defaults(), new AllowedUsers(OWNER + "," + GUEST, "", 10));
 
     private HttpStatus status = HttpStatus.OK;
     private String body = "{}";
@@ -165,6 +165,36 @@ class SourceHealthRecordingTest {
         lastFm().refreshDashboardData(OWNER, "7day").block(TIMEOUT);
 
         assertThat(statusOf("lastfm")).isEqualTo("failing");
+    }
+
+    @Test
+    void allowedGuestSuccessDoesNotHideOwnerFailure() {
+        status = HttpStatus.BAD_GATEWAY;
+        GithubService github = github();
+        LastFmService lastFm = lastFm();
+        github.refreshUserStats(OWNER).block(TIMEOUT);
+        lastFm.refreshDashboardData(OWNER, "7day").block(TIMEOUT);
+        assertThat(statusOf("github")).isEqualTo("failing");
+        assertThat(statusOf("lastfm")).isEqualTo("failing");
+
+        status = HttpStatus.OK;
+        body = STATS_BODY;
+        github.refreshUserStats(GUEST).block(TIMEOUT);
+        body = LASTFM_BODY;
+        lastFm.refreshDashboardData(GUEST, "7day").block(TIMEOUT);
+
+        assertThat(statusOf("github")).isEqualTo("failing");
+        assertThat(statusOf("lastfm")).isEqualTo("failing");
+    }
+
+    @Test
+    void allowedGuestFailureIsNotASourceFailure() {
+        status = HttpStatus.FORBIDDEN;
+        lastFm().refreshDashboardData(GUEST, "7day").block(TIMEOUT);
+        github().refreshUserStats(GUEST).block(TIMEOUT);
+
+        assertThat(tracker.report().sources().get("lastfm").lastFailureAt()).isNull();
+        assertThat(tracker.report().sources().get("github").lastFailureAt()).isNull();
     }
 
     @Test

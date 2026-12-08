@@ -17,15 +17,26 @@ class SourceHealthTrackedUsersTest {
             .withUserConfiguration(AllowedUsers.class, SourceHealthTracker.class);
 
     @Test
-    void tracksTheConfiguredOwnerAndOnlyTheUsersWithinTheCap() {
+    void tracksOnlyTheConfiguredOwner() {
         context.withPropertyValues("stats.owner=owner-demo", "stats.allowed-users=guest-a,guest-b",
                         "stats.limits.max-users=2")
                 .run(running -> {
                     SourceHealthTracker tracker = running.getBean(SourceHealthTracker.class);
 
                     assertThat(tracker.isOwner("owner-demo")).as("stats.owner").isTrue();
-                    assertThat(tracker.isOwner("guest-a")).isTrue();
+                    assertThat(tracker.isOwner("guest-a")).as("allowed guest").isFalse();
                     assertThat(tracker.isOwner("guest-b")).as("beyond stats.limits.max-users").isFalse();
+                });
+    }
+
+    @Test
+    void fallsBackToTheFirstAllowedUserWhenNoOwnerIsSet() {
+        context.withPropertyValues("stats.allowed-users=first-demo,guest-a")
+                .run(running -> {
+                    SourceHealthTracker tracker = running.getBean(SourceHealthTracker.class);
+
+                    assertThat(tracker.isOwner("first-demo")).isTrue();
+                    assertThat(tracker.isOwner("guest-a")).isFalse();
                 });
     }
 }

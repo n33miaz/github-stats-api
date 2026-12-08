@@ -2,7 +2,6 @@ package com.n33miaz.stats.controller;
 
 import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.config.StatusProperties;
-import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.SourceHealthTracker;
 import com.n33miaz.stats.service.WakaTimeService;

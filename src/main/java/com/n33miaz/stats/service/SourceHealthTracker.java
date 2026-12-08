@@ -14,7 +14,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Callers must record only calls whose input the public cannot choose (the configured
  * owner, configured repositories), otherwise any visitor could mark a source as failing.
+ * Allowed guests are not tracked: results are stored per cache, not per user, so a guest's
+ * success would hide an owner failure and a guest's private profile would keep a source failing.
  */
 @Component
 public class SourceHealthTracker {
@@ -67,13 +68,13 @@ public class SourceHealthTracker {
     private final Map<String, Outcome> outcomes = new ConcurrentHashMap<>();
     private final Clock clock;
     private final StatusProperties staleAfter;
-    private final List<String> owners;
+    private final String owner;
 
     @Autowired
     public SourceHealthTracker(Clock clock, StatusProperties staleAfter, AllowedUsers users) {
         this.clock = clock;
         this.staleAfter = staleAfter;
-        this.owners = users.served();
+        this.owner = users.owner();
     }
 
     /** Stand-in for services built outside the application context. */
@@ -84,7 +85,7 @@ public class SourceHealthTracker {
 
     /** Exact match on purpose: upstream APIs may reject other spellings of the owner. */
     boolean isOwner(String user) {
-        return user != null && owners.contains(user);
+        return owner.equals(user);
     }
 
     /** Identity of one tracked request: the cache plus what distinguishes it (user, period, window). */
