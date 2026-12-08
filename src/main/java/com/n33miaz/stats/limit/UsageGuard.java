@@ -46,8 +46,9 @@ public class UsageGuard {
     /**
      * @return false when the call must be skipped so that the caller serves its cached or
      *         placeholder output: the remaining budget of {@code provider} is the owner's, or
-     *         the owner is over its per-minute limit
-     * @throws UsageLimitExceededException when another requester is over its per-minute limit
+     *         the named user is over the per-minute limit
+     * @throws UsageLimitExceededException when the client address of a non-owner request is over
+     *         its per-minute limit, or the owner is and {@code reject-owner-over-limit} is set
      */
     public boolean admit(UpstreamBudget.Provider provider) {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
@@ -61,17 +62,20 @@ public class UsageGuard {
         if (request.getAttribute(ADMITTED_ATTRIBUTE) instanceof Boolean admitted) {
             return admitted;
         }
-        long retryAfter = guest == null ? 0
-                : acquire("ip:" + clientAddress(request), properties.ipRequestsPerMinute());
-        if (retryAfter == 0) {
-            String key = guest == null ? users.owner() : guest;
-            retryAfter = acquire("user:" + key, properties.userRequestsPerMinute());
+        if (guest != null) {
+            long addressWait = acquire("ip:" + clientAddress(request), properties.ipRequestsPerMinute());
+            if (addressWait > 0) {
+                throw new UsageLimitExceededException(addressWait);
+            }
         }
-        if (retryAfter > 0 && (guest != null || properties.rejectOwnerOverLimit())) {
-            throw new UsageLimitExceededException(retryAfter);
+        // anyone can name a user in a URL, so that user's limit must not break the user's images
+        String key = guest == null ? users.owner() : guest;
+        long userWait = acquire("user:" + key, properties.userRequestsPerMinute());
+        if (userWait > 0 && guest == null && properties.rejectOwnerOverLimit()) {
+            throw new UsageLimitExceededException(userWait);
         }
-        request.setAttribute(ADMITTED_ATTRIBUTE, retryAfter == 0);
-        return retryAfter == 0;
+        request.setAttribute(ADMITTED_ATTRIBUTE, userWait == 0);
+        return userWait == 0;
     }
 
     /** The fetch when {@code guard} admits it, else an error that leads to the cached fallback. */

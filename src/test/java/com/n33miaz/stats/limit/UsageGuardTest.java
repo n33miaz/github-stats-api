@@ -27,19 +27,32 @@ class UsageGuardTest {
     }
 
     @Test
-    void requestsAboveThePerUserLimitGet429WithRetryAfter() {
+    void requestsAboveThePerAddressLimitGet429WithRetryAfter() {
+        UsageLimitProperties properties = limits(30, 2, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
+        clock.advance(Duration.ofSeconds(20));
+
+        assertThatThrownBy(() -> admit(guard, "guest-demo", "10.0.0.1"))
+                .isInstanceOfSatisfying(UsageLimitExceededException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(40));
+
+        clock.advance(Duration.ofSeconds(40));
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
+    }
+
+    @Test
+    void userOverItsLimitGetsCachedCardsFromAnyAddress() {
         UsageLimitProperties properties = limits(2, 60, Map.of());
         UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
 
         assertThat(admit(guard, "guest-demo", "10.0.0.1")).isTrue();
         assertThat(admit(guard, "guest-demo", "10.0.0.2")).isTrue();
-        clock.advance(Duration.ofSeconds(20));
+        assertThat(admit(guard, "Guest-Demo", "10.0.0.3")).isFalse();
 
-        assertThatThrownBy(() -> admit(guard, "Guest-Demo", "10.0.0.3"))
-                .isInstanceOfSatisfying(UsageLimitExceededException.class,
-                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(40));
-
-        clock.advance(Duration.ofSeconds(40));
+        clock.advance(Duration.ofMinutes(1));
         assertThat(admit(guard, "guest-demo", "10.0.0.4")).isTrue();
     }
 
@@ -118,7 +131,7 @@ class UsageGuardTest {
     }
 
     @Test
-    void ownerCanBeRejectedLikeAnyUserWhenConfigured() {
+    void ownerOverItsLimitGets429WhenConfigured() {
         UsageLimitProperties properties = new UsageLimitProperties(1, 60, 0.5, Map.of(), "X-Forwarded-For", 100,
                 true);
         UsageGuard guard = guard("owner-demo", properties, budget(properties));

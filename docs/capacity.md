@@ -135,17 +135,17 @@ Defaults come from the numbers above; each is a property. 0 disables a per-minut
 |---|---|---|
 | `stats.owner` | first of `stats.allowed-users` | always served fresh; the only user warmed every 4 hours |
 | `stats.limits.max-users` | 10 | 2.5x below the 25 supported users and below the cache caps for the card set above; extra users are refused |
-| `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants) |
-| `stats.limits.ip-requests-per-minute` | 60 | the same per client address (last `X-Forwarded-For` entry); never the owner, as GitHub's image proxy uses few addresses |
+| `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants). Above it the user gets cached cards, as anyone can name a user in a URL |
+| `stats.limits.ip-requests-per-minute` | 60 | cache-missing requests per client address (last `X-Forwarded-For` entry); never the owner, as GitHub's image proxy uses few addresses |
 | `stats.limits.owner-reserve` | 0.5 | share of each hourly budget only the owner may spend |
 | `stats.limits.upstream-per-hour.{github,wakatime,lastfm,listenbrainz}` | 2500 / 18000 / 1800 / 1800 | half of each limit above |
 | `stats.limits.client-ip-header` | `X-Forwarded-For` | header the proxy in front sets; blank uses the peer address |
 | `stats.limits.tracked-clients` | 10000 | users and addresses counted at once |
 | `stats.limits.reject-owner-over-limit` | `false` | anyone can name the owner in a URL, so over the limit the owner gets cached cards instead of `429` |
 
-Above a per-minute limit the answer is `429` with `Retry-After`; cached responses are never
-counted. When only the owner's reserve is left, other users get their cached card (or the
-loading placeholder) and only the owner reaches the APIs. The warm-up is never limited. A skipped
+Above the per-address limit the answer is `429` with `Retry-After`. Above the per-user limit, or
+when only the owner's reserve is left for other users, the answer is the cached card (or the
+loading placeholder) and the APIs are not called. Cached responses are never counted. The warm-up is never limited. A skipped
 call is not reported as a failure by `/api/status`.
 
 A request is the owner's when every user it names (`username`, `user`, `login`, `waka_user`) is
@@ -159,6 +159,8 @@ After deploying, check that `STATS_OWNER` is set, or that the owner is the first
 
 - The owner is identified by the URL only. Someone requesting uncached cards in the owner's name
   can use up the owner's per-minute allowance and reserve; the owner then gets cached cards.
+  The same applies to another user's per-minute allowance: new or expired cards of that user
+  are then served from the cache, or as the placeholder, until the minute ends.
 - The `/music` `period` (Last.fm) and pin repository names are free values, and each new value is
   a new cache key; within the per-user limit they can still fill a cache and evict the owner's
   entries.

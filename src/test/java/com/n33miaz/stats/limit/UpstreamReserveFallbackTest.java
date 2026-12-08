@@ -90,6 +90,23 @@ class UpstreamReserveFallbackTest {
     }
 
     @Test
+    void guestOverThePerUserLimitGetsTheCachedCard() {
+        WakaTimeService.Timed<WakaTimeAllTimeResponse> stale = new WakaTimeService.Timed<>(
+                new WakaTimeAllTimeResponse(new WakaTimeAllTimeResponse.Data("3 hrs", 10800)), Instant.now());
+        caches.getCache(CacheConfig.WAKATIME_ALL_TIME_FALLBACK).put("guest-demo", stale);
+        for (int i = 0; i < properties.userRequestsPerMinute(); i++) {
+            as("guest-demo");
+            guard.admit(UpstreamBudget.Provider.WAKATIME);
+        }
+
+        as("guest-demo");
+        var served = service.getAllTimeStats("guest-demo").block();
+
+        assertThat(served).isEqualTo(stale);
+        assertThat(upstreamCalls).hasValue(0);
+    }
+
+    @Test
     void aSkippedCallIsNotReportedAsASourceFailure() {
         SourceHealthTracker health = new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
                 "owner-demo,guest-demo");
