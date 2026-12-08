@@ -47,6 +47,12 @@ class CardStyleTest {
     }
 
     @Test
+    void textureOverlayStaysInsideTheStroke() {
+        String out = CardStyle.apply(CARD, CardStyle.Variant.SOFT, null);
+        assertTrue(out.contains("<rect x=\"1\" y=\"1\" rx=\"13.5\" height=\"198\" width=\"398\" fill=\"url(#cs-tex)\""));
+    }
+
+    @Test
     void svgWithoutACardSurfaceOrTimeBadgeIsReturnedUnchanged() {
         String plain = "<svg>card</svg>";
         assertEquals(plain, CardStyle.apply(plain, CardStyle.Variant.SOFT, null));

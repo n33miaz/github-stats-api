@@ -113,9 +113,9 @@ public final class CardStyle {
             String rect = svg.substring(bg.start(), close + 1)
                     .replaceFirst("rx=\"10\"", "rx=\"" + variant.cardRadius + "\"");
             String overlay = String.format(Locale.US,
-                    "<rect x=\"0.5\" y=\"0.5\" rx=\"%d\" height=\"%d\" width=\"%d\" fill=\"url(#cs-tex)\" class=\"cs-tex\"/>"
+                    "<rect x=\"1\" y=\"1\" rx=\"%s\" height=\"%d\" width=\"%d\" fill=\"url(#cs-tex)\" class=\"cs-tex\"/>"
                             + "<path d=\"M%d 1.5 H%d\" stroke=\"#ffffff\" stroke-opacity=\"%s\" stroke-linecap=\"round\" class=\"cs-hl\"/>",
-                    variant.cardRadius, height, width, variant.cardRadius + 2, width - variant.cardRadius - 2,
+                    variant.cardRadius - 0.5, height - 1, width - 1, variant.cardRadius + 2, width - variant.cardRadius - 2,
                     variant == Variant.CRISP ? "0" : "0.06");
             out.append(svg, from, bg.start()).append(first ? defs(variant) : "").append(rect).append(overlay);
             first = false;
