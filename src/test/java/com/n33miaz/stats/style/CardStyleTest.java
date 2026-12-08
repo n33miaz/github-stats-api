@@ -55,6 +55,16 @@ class CardStyleTest {
     }
 
     @Test
+    void everyCardOfATwoCardLayoutGetsTheSurfaceAndOneSharedDefinition() {
+        String card = "<rect x=\"0.5\" y=\"0.5\" rx=\"10\" height=\"199\" width=\"399\" fill=\"#0d1117\" />";
+        String layout = "<svg width=\"810\" height=\"200\"><svg x=\"0\">" + card + "</svg><svg x=\"410\">" + card + "</svg></svg>";
+        String out = CardStyle.apply(layout, CardStyle.Variant.SOFT, null);
+        assertEquals(2, out.split("class=\"cs-tex\"", -1).length - 1);
+        assertEquals(1, out.split("id=\"cs-tex\"", -1).length - 1);
+        assertFalse(out.contains("rx=\"10\""));
+    }
+
+    @Test
     void badgeRowsGetTheVariantRadiusAndCrispIcons() {
         String row = "<svg width=\"800\" height=\"41\" fill=\"none\"><rect x=\"76\" y=\"1\" width=\"121\" height=\"35\" rx=\"6\""
                 + " fill=\"#0d1117\" stroke=\"#30363d\" stroke-width=\"1\" stroke-opacity=\"0.6\" /></svg>";

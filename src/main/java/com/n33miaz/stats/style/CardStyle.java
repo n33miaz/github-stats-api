@@ -102,19 +102,26 @@ public final class CardStyle {
 
     private static String surface(String svg, Variant variant) {
         Matcher bg = CARD_BG.matcher(svg);
-        if (!bg.find()) return svg;
-        int height = Integer.parseInt(bg.group(1));
-        int width = Integer.parseInt(bg.group(2));
-        int close = svg.indexOf('>', bg.end());
-        if (close < 0) return svg;
-        String rect = svg.substring(bg.start(), close + 1)
-                .replaceFirst("rx=\"10\"", "rx=\"" + variant.cardRadius + "\"");
-        String overlay = String.format(Locale.US,
-                "<rect x=\"0.5\" y=\"0.5\" rx=\"%d\" height=\"%d\" width=\"%d\" fill=\"url(#cs-tex)\" class=\"cs-tex\"/>"
-                        + "<path d=\"M%d 1.5 H%d\" stroke=\"#ffffff\" stroke-opacity=\"%s\" stroke-linecap=\"round\" class=\"cs-hl\"/>",
-                variant.cardRadius, height, width, variant.cardRadius + 2, width - variant.cardRadius - 2,
-                variant == Variant.CRISP ? "0" : "0.06");
-        return svg.substring(0, bg.start()) + defs(variant) + rect + overlay + svg.substring(close + 1);
+        StringBuilder out = new StringBuilder(svg.length() + 512);
+        int from = 0;
+        boolean first = true;
+        while (bg.find(from)) {
+            int close = svg.indexOf('>', bg.end());
+            if (close < 0) break;
+            int height = Integer.parseInt(bg.group(1));
+            int width = Integer.parseInt(bg.group(2));
+            String rect = svg.substring(bg.start(), close + 1)
+                    .replaceFirst("rx=\"10\"", "rx=\"" + variant.cardRadius + "\"");
+            String overlay = String.format(Locale.US,
+                    "<rect x=\"0.5\" y=\"0.5\" rx=\"%d\" height=\"%d\" width=\"%d\" fill=\"url(#cs-tex)\" class=\"cs-tex\"/>"
+                            + "<path d=\"M%d 1.5 H%d\" stroke=\"#ffffff\" stroke-opacity=\"%s\" stroke-linecap=\"round\" class=\"cs-hl\"/>",
+                    variant.cardRadius, height, width, variant.cardRadius + 2, width - variant.cardRadius - 2,
+                    variant == Variant.CRISP ? "0" : "0.06");
+            out.append(svg, from, bg.start()).append(first ? defs(variant) : "").append(rect).append(overlay);
+            first = false;
+            from = close + 1;
+        }
+        return out.append(svg, from, svg.length()).toString();
     }
 
     private static String defs(Variant variant) {
