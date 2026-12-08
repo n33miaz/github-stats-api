@@ -37,11 +37,12 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Local capacity measurement. Starts a stub of the GitHub, WakaTime and Last.fm APIs on
+ * Local capacity measurement. Starts a stub of the GitHub, WakaTime, ListenBrainz and Last.fm APIs on
  * localhost with fixed latencies and realistic payload sizes, starts the application in
  * this JVM pointed at the stub, and loads a typical card set for N made-up users. The
  * owner is a separate made-up user warmed at startup; usage limits are off unless the
  * {@code limit.user}, {@code limit.ip} and {@code limit.reserve} system properties set them.
+ * {@code music.source} picks listenbrainz (default) or lastfm.
  * <p>
  * Not a test: run it with {@code main} (see docs/capacity.md). Argument: number of users.
  */
@@ -88,6 +89,11 @@ public final class CapacityHarness {
                 "--github.rest-url=" + base,
                 "--wakatime.base-url=" + base + "/waka",
                 "--lastfm.base-url=" + base + "/lastfm/",
+                "--music.source=" + System.getProperty("music.source", "listenbrainz"),
+                "--listenbrainz.base-url=" + base + "/lb",
+                "--listenbrainz.cover-base-url=" + base + "/caa",
+                "--listenbrainz.user=" + OWNER,
+                "--wakatime.key-owner=" + OWNER,
                 "--stats.allowed-users=" + String.join(",", users),
                 "--stats.owner=" + OWNER,
                 "--stats.limits.max-users=" + (userCount + 1),
@@ -103,7 +109,7 @@ public final class CapacityHarness {
         CacheManager caches = app.getBean(CacheManager.class);
         List<String> ownerCaches = new ArrayList<>();
         for (String name : caches.getCacheNames()) {
-            if (nativeCache(caches, name).asMap().keySet().stream().anyMatch(k -> k.toString().startsWith(OWNER))) {
+            if (nativeCache(caches, name).asMap().keySet().stream().anyMatch(k -> k.toString().contains(OWNER))) {
                 ownerCaches.add(name);
             }
         }
@@ -142,7 +148,7 @@ public final class CapacityHarness {
             entries += size;
             perCache.put(name, size);
             boolean ownerPresent = nativeCache.asMap().keySet().stream()
-                    .anyMatch(k -> k.toString().startsWith(OWNER));
+                    .anyMatch(k -> k.toString().contains(OWNER));
             if (ownerCaches.contains(name) && !ownerPresent) {
                 ownerMissing.add(name);
             }
@@ -171,13 +177,14 @@ public final class CapacityHarness {
         stub.stop(0);
     }
 
-    /** A typical profile README: stats, streak, languages, graph, music and three pins. */
+    /** A typical profile README: stats, streak, languages, graph, contributions, music and three pins. */
     private static List<String> cardSet(String user) {
         return List.of(
                 "/api/stats?username=" + user,
                 "/api/streak?username=" + user,
                 "/api/langs?username=" + user,
                 "/api/graph?username=" + user,
+                "/api/contrib?username=" + user,
                 "/api/music?user=" + user,
                 "/api/layout/pins?username=" + user + "&repo1=alpha&repo2=beta&repo3=gamma");
     }
@@ -261,7 +268,17 @@ public final class CapacityHarness {
             String subject = param(query, "user") != null ? param(query, "user") : param(query, "artist");
             json = lastFm(method, subject, "http://" + ex.getRequestHeaders().getFirst("Host"));
             latency = 250;
-        } else if (path.startsWith("/img/")) {
+        } else if (path.startsWith("/lb/")) {
+            if (path.endsWith("/playing-now")) {
+                endpoint = "listenbrainz playing-now";
+                json = listens(1);
+            } else {
+                endpoint = "listenbrainz listens";
+                String count = param(query, "count");
+                json = listens(Math.min(LISTENS_PER_WINDOW, count == null ? 25 : Integer.parseInt(count)));
+            }
+            latency = 250;
+        } else if (path.startsWith("/img/") || path.startsWith("/caa/")) {
             endpoint = "image download";
             bytes = cover;
             latency = 120;
@@ -354,6 +371,22 @@ public final class CapacityHarness {
         return "{\"data\":{\"languages\":" + items(30) + ",\"editors\":" + items(3) + ",\"projects\":" + items(15)
                 + ",\"operating_systems\":" + items(2) + ",\"categories\":" + items(2) + ",\"machines\":" + items(2)
                 + ",\"human_readable_total\":\"28 hrs 10 mins\",\"total_seconds\":101400.0}}";
+    }
+
+    private static final int LISTENS_PER_WINDOW = 300;
+
+    private static String listens(int count) {
+        long now = System.currentTimeMillis() / 1000;
+        StringBuilder sb = new StringBuilder("{\"payload\":{\"listens\":[");
+        for (int i = 0; i < count; i++) {
+            int album = i % 12;
+            sb.append(i == 0 ? "" : ",").append("{\"listened_at\":").append(now - 60L - i * 200L)
+                    .append(",\"track_metadata\":{\"artist_name\":\"Artist ").append(album % 8)
+                    .append("\",\"track_name\":\"Track ").append(i % 40).append("\",\"release_name\":\"Album ")
+                    .append(album).append("\",\"mbid_mapping\":{\"caa_id\":").append(1000 + album)
+                    .append(",\"caa_release_mbid\":\"").append(new java.util.UUID(0, album)).append("\"}}}");
+        }
+        return sb.append("]}}").toString();
     }
 
     private static final String PLACEHOLDER = "https://lastfm.freetls.fastly.net/i/u/300x300/"
