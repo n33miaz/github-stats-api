@@ -5,9 +5,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.n33miaz.stats.config.StatusProperties;
-import com.n33miaz.stats.filter.UserRestrictionFilter;
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
@@ -17,7 +16,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -26,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Callers must record only calls whose input the public cannot choose (the configured
  * owner, configured repositories), otherwise any visitor could mark a source as failing.
+ * Allowed guests are not tracked: results are stored per cache, not per user, so a guest's
+ * success would hide an owner failure and a guest's private profile would keep a source failing.
  */
 @Component
 public class SourceHealthTracker {
@@ -68,24 +68,24 @@ public class SourceHealthTracker {
     private final Map<String, Outcome> outcomes = new ConcurrentHashMap<>();
     private final Clock clock;
     private final StatusProperties staleAfter;
-    private final Set<String> owners;
+    private final String owner;
 
     @Autowired
-    public SourceHealthTracker(Clock clock, StatusProperties staleAfter,
-            @Value("${stats.allowed-users:}") String allowedUsers) {
+    public SourceHealthTracker(Clock clock, StatusProperties staleAfter, AllowedUsers users) {
         this.clock = clock;
         this.staleAfter = staleAfter;
-        this.owners = UserRestrictionFilter.parseAllowedUsers(allowedUsers);
+        this.owner = users.owner();
     }
 
     /** Stand-in for services built outside the application context. */
     static SourceHealthTracker detached() {
-        return new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(), "");
+        return new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
+                new AllowedUsers("", "", AllowedUsers.DEFAULT_MAX_USERS));
     }
 
     /** Exact match on purpose: upstream APIs may reject other spellings of the owner. */
     boolean isOwner(String user) {
-        return user != null && owners.contains(user);
+        return owner.equals(user);
     }
 
     /** Identity of one tracked request: the cache plus what distinguishes it (user, period, window). */

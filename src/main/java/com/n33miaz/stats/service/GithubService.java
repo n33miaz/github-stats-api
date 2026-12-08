@@ -2,6 +2,8 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.*;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -38,16 +40,31 @@ public class GithubService {
   private final WebClient restWebClient;
   private final Clock clock;
 
+  static final String DEFAULT_REST_URL = "https://api.github.com";
+
+  private final UsageGuard guard;
+
+  public GithubService(WebClient.Builder webClientBuilder, String token, Clock clock) {
+    this(webClientBuilder, token, DEFAULT_REST_URL, clock, null, null);
+  }
+
+  @Autowired
   public GithubService(WebClient.Builder webClientBuilder,
       @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
-      Clock clock) {
+      @org.springframework.beans.factory.annotation.Value("${github.rest-url:" + DEFAULT_REST_URL + "}") String restUrl,
+      Clock clock, UpstreamBudget budget, UsageGuard guard) {
     this.clock = clock;
-    this.restWebClient = webClientBuilder.clone()
-        .baseUrl("https://api.github.com")
+    this.guard = guard;
+    WebClient.Builder builder = webClientBuilder.clone()
+        .baseUrl(restUrl)
         .defaultHeader("Authorization", "Bearer " + token)
-        .defaultHeader("Accept", "application/vnd.github.cloak-preview")
-        .build();
+        .defaultHeader("Accept", "application/vnd.github.cloak-preview");
+    if (budget != null) {
+      builder.filter(budget.meter(UpstreamBudget.Provider.GITHUB, restUrl));
+    }
+    this.restWebClient = builder.build();
   }
+
 
   // =========================================================
   // Read-through helper: fresh hit → fetch → shadow fallback
@@ -69,13 +86,13 @@ public class GithubService {
       T cached = fresh.get(key, type);
       if (cached != null && usable.test(cached)) return Mono.just(cached);
     }
-    return fetcher
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetcher)
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
           System.err.println("GitHub fetch failed (" + freshName + "/" + key + "): "
               + err.getMessage() + " — tentando shadow cache");
           // Repository keys never match: any visitor can choose which repository is requested.
-          if (isOwnerKey(key)) sourceHealth.failure(freshName);
+          if (isOwnerKey(key) && !UsageGuard.skipped(err)) sourceHealth.failure(freshName);
           Cache shadow = cacheManager.getCache(shadowName);
           if (shadow != null) {
             T stale = shadow.get(shadowKey, type);
@@ -271,7 +288,7 @@ public class GithubService {
         .doOnNext(count -> {
           if (sourceHealth.isOwner(username)) sourceHealth.success(CacheConfig.GITHUB_STATS, "commits");
         })
-        .onErrorResume(err -> {
+        .onErrorResume(err -> !UsageGuard.skipped(err), err -> {
           // The card keeps rendering with 0 commits, but the failure stays visible in the status.
           if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_STATS, "commits");
           return Mono.just(0);
@@ -488,11 +505,13 @@ public class GithubService {
         return Mono.just((List<LanguageStat>) wrapper.get());
       }
     }
-    return fetchTopLanguagesFromApi(username)
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchTopLanguagesFromApi(username))
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
           System.err.println("GitHub langs fetch failed: " + err.getMessage() + " — tentando shadow cache");
-          if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_LANGS);
+          if (sourceHealth.isOwner(username) && !UsageGuard.skipped(err)) {
+            sourceHealth.failure(CacheConfig.GITHUB_LANGS);
+          }
           Cache shadow = cacheManager.getCache(CacheConfig.GITHUB_LANGS_FALLBACK);
           if (shadow != null) {
             var wrapper = shadow.get(username);

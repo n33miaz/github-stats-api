@@ -2,6 +2,7 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.config.StatusProperties;
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -45,7 +46,7 @@ class SourceHealthTrackerTest {
 
     private final SourceHealthTracker tracker = new SourceHealthTracker(clock,
             new StatusProperties(Duration.ofHours(1), Duration.ofHours(2), Duration.ofHours(3)),
-            "Fixture-Owner");
+            new AllowedUsers("Fixture-Owner", "", 10));
 
     private SourceHealthTracker.SourceReport report(String source) {
         return tracker.report().sources().get(source);

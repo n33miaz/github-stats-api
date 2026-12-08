@@ -3,47 +3,23 @@ package com.n33miaz.stats.filter;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Component
 public class UserRestrictionFilter implements Filter {
 
-    public static final String DEFAULT_ALLOWED_USER = "n33miaz";
+    public static final String DEFAULT_ALLOWED_USER = AllowedUsers.DEFAULT_USER;
 
-    private static final List<String> USER_PARAMS = List.of("username", "user", "login", "waka_user");
+    private final AllowedUsers allowedUsers;
 
-    /** WakaTime alias for the owner of the API key, never accepted from a caller. */
-    private static final String RESERVED_USER = "current";
-
-    private final Set<String> allowedUsers;
-
-    /**
-     * @param allowedUsers comma-separated usernames from {@code stats.allowed-users};
-     *                     a value with no usernames keeps the default.
-     */
-    public UserRestrictionFilter(
-            @Value("${stats.allowed-users:" + DEFAULT_ALLOWED_USER + "}") String allowedUsers) {
-        this.allowedUsers = parseAllowedUsers(allowedUsers);
-    }
-
-    /** Lower-cased names of a comma-separated list; a list with no names gives the default. */
-    public static Set<String> parseAllowedUsers(String allowedUsers) {
-        Set<String> configured = Arrays.stream(allowedUsers.split(","))
-                .map(String::strip)
-                .filter(user -> !user.isEmpty())
-                .map(user -> user.toLowerCase(Locale.ROOT))
-                .filter(user -> !user.equals(RESERVED_USER))
-                .collect(Collectors.toUnmodifiableSet());
-        return configured.isEmpty() ? Set.of(DEFAULT_ALLOWED_USER) : configured;
+    public UserRestrictionFilter(AllowedUsers allowedUsers) {
+        this.allowedUsers = allowedUsers;
     }
 
     @Override
@@ -60,11 +36,11 @@ public class UserRestrictionFilter implements Filter {
         }
 
         // every value counts: the controllers receive repeated parameters joined together
-        boolean isRestricted = USER_PARAMS.stream()
+        boolean isRestricted = AllowedUsers.USER_PARAMS.stream()
                 .map(req::getParameterValues)
                 .filter(Objects::nonNull)
                 .flatMap(Arrays::stream)
-                .anyMatch(value -> !allowedUsers.contains(value.toLowerCase(Locale.ROOT)));
+                .anyMatch(value -> !allowedUsers.isAllowed(value));
 
         if (isRestricted) {
             writeAccessDeniedSvg(res);

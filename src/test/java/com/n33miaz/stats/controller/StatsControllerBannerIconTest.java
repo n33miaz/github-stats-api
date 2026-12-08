@@ -35,7 +35,8 @@ import reactor.core.publisher.Mono;
 
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=showcase-test")
 @org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
-        com.n33miaz.stats.config.ClockConfig.class })
+        com.n33miaz.stats.config.ClockConfig.class,
+        com.n33miaz.stats.limit.AllowedUsers.class })
 class StatsControllerBannerIconTest {
 
     private static final String DATA_URI = "data:image/svg+xml;base64,PHN2Zy8+";

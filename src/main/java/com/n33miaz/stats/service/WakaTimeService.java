@@ -4,6 +4,8 @@ import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,11 +73,25 @@ public class WakaTimeService {
     private final WebClient webClient;
     private final Clock clock;
 
+    static final String DEFAULT_BASE_URL = "https://wakatime.com/api/v1";
+
+    private final UsageGuard guard;
+
     public WakaTimeService(WebClient.Builder webClientBuilder, Clock clock) {
+        this(webClientBuilder, DEFAULT_BASE_URL, clock, null, null);
+    }
+
+    @Autowired
+    public WakaTimeService(WebClient.Builder webClientBuilder,
+            @Value("${wakatime.base-url:" + DEFAULT_BASE_URL + "}") String baseUrl, Clock clock,
+            UpstreamBudget budget, UsageGuard guard) {
         this.clock = clock;
-        this.webClient = webClientBuilder.clone()
-                .baseUrl("https://wakatime.com/api/v1")
-                .build();
+        this.guard = guard;
+        WebClient.Builder builder = webClientBuilder.clone().baseUrl(baseUrl);
+        if (budget != null) {
+            builder.filter(budget.meter(UpstreamBudget.Provider.WAKATIME, baseUrl));
+        }
+        this.webClient = builder.build();
     }
 
     // =========================================================
@@ -152,11 +168,11 @@ public class WakaTimeService {
         Timed<T> cached = lookup(freshName, key, usable);
         if (cached != null) return Mono.just(cached);
 
-        return fetcher
+        return UsageGuard.gate(guard, UpstreamBudget.Provider.WAKATIME, fetcher)
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
                             + err.getMessage() + " — tentando shadow cache");
-                    if (tracked) sourceHealth.failure(freshName, shadowKey, err);
+                    if (tracked && !UsageGuard.skipped(err)) sourceHealth.failure(freshName, shadowKey, err);
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {

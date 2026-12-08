@@ -45,7 +45,7 @@ import reactor.core.publisher.Mono;
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=element-color-test")
 @Import({ com.n33miaz.stats.config.HttpCacheConfig.class, com.n33miaz.stats.config.OpenApiConfig.class,
-        com.n33miaz.stats.config.ClockConfig.class })
+        com.n33miaz.stats.config.ClockConfig.class, com.n33miaz.stats.limit.AllowedUsers.class })
 @ImportAutoConfiguration({ org.springdoc.core.configuration.SpringDocConfiguration.class,
         org.springdoc.core.properties.SpringDocConfigProperties.class,
         org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration.class })

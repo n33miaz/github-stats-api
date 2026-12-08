@@ -43,7 +43,8 @@ import reactor.core.publisher.Mono;
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = ContribController.class, properties = { "spring.config.name=contrib-test",
         "stats.allowed-users=demo-user" })
-@Import({ HttpCacheConfig.class, ClockConfig.class, ContribService.class })
+@Import({ HttpCacheConfig.class, ClockConfig.class, ContribService.class,
+        com.n33miaz.stats.limit.AllowedUsers.class })
 class ContribControllerTest {
 
     @Autowired

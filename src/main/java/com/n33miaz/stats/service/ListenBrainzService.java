@@ -2,6 +2,8 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.config.ListenBrainzProperties;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
 import com.n33miaz.stats.dto.ListenBrainzResponse;
 import com.n33miaz.stats.dto.ListenBrainzResponse.Listen;
 import com.n33miaz.stats.dto.ListenBrainzResponse.MbidMapping;
@@ -73,13 +75,25 @@ public class ListenBrainzService implements MusicSource {
     record Summary(List<SimpleItem> topArtists, List<SimpleItem> topAlbums, Map<String, Integer> trackPlays) {
     }
 
+    private final UsageGuard guard;
+
     public ListenBrainzService(WebClient.Builder webClientBuilder, Clock clock, ListenBrainzProperties properties) {
+        this(webClientBuilder, clock, properties, null, null);
+    }
+
+    @Autowired
+    public ListenBrainzService(WebClient.Builder webClientBuilder, Clock clock, ListenBrainzProperties properties,
+            UpstreamBudget budget, UsageGuard guard) {
+        this.guard = guard;
         this.clock = clock;
         this.properties = properties;
-        this.webClient = webClientBuilder.clone()
+        WebClient.Builder builder = webClientBuilder.clone()
                 .baseUrl(properties.baseUrl())
-                .defaultHeader(HttpHeaders.USER_AGENT, properties.userAgent())
-                .build();
+                .defaultHeader(HttpHeaders.USER_AGENT, properties.userAgent());
+        if (budget != null) {
+            builder.filter(budget.meter(UpstreamBudget.Provider.LISTENBRAINZ, properties.baseUrl()));
+        }
+        this.webClient = builder.build();
         Set<String> redirectHosts = properties.coverRedirectHosts().stream()
                 .map(host -> host.trim().toLowerCase(Locale.ROOT))
                 .filter(host -> !host.isEmpty())
@@ -154,13 +168,13 @@ public class ListenBrainzService implements MusicSource {
             if (cached != null) return Mono.just(cached);
         }
 
-        return fetchRecent(listener)
+        return UsageGuard.gate(guard, UpstreamBudget.Provider.LISTENBRAINZ, fetchRecent(listener))
                 .doOnNext(track -> storeRecent(username, listener, track))
                 .timeout(properties.recentTimeout())
                 .onErrorResume(err -> {
                     System.err.println("ListenBrainz recent track failed: " + err.getMessage()
                             + " — caindo para shadow cache");
-                    recordRecentFailure(username, err);
+                    if (!UsageGuard.skipped(err)) recordRecentFailure(username, err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_RECENT_FALLBACK);
                     if (shadow != null) {
                         TrackInfo stale = shadow.get(KEY_PREFIX + listener, TrackInfo.class);
@@ -255,13 +269,13 @@ public class ListenBrainzService implements MusicSource {
             if (cached != null) return Mono.just(cached);
         }
 
-        return fetchSummary(listener, period)
+        return UsageGuard.gate(guard, UpstreamBudget.Provider.LISTENBRAINZ, fetchSummary(listener, period))
                 .doOnNext(summary -> storeSummary(username, listener, period, summary))
                 .timeout(properties.summaryTimeout())
                 .onErrorResume(err -> {
                     System.err.println("ListenBrainz top lists failed: " + err.getMessage()
                             + " — caindo para shadow cache");
-                    recordSummaryFailure(username, period, err);
+                    if (!UsageGuard.skipped(err)) recordSummaryFailure(username, period, err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_STATIC_FALLBACK);
                     if (shadow != null) {
                         Summary stale = shadow.get(key, Summary.class);

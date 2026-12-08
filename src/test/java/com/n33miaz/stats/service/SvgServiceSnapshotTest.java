@@ -53,7 +53,7 @@ class SvgServiceSnapshotTest {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/stats");
         request.addParameter("username", "someone-else");
         MockHttpServletResponse response = new MockHttpServletResponse();
-        new UserRestrictionFilter("sample-user").doFilter(request, response, new MockFilterChain());
+        new UserRestrictionFilter(new com.n33miaz.stats.limit.AllowedUsers("sample-user", "", 10)).doFilter(request, response, new MockFilterChain());
         Path file = Path.of("src/test/resources/snapshots/cards/denied-default.svg");
         String actual = response.getContentAsString(StandardCharsets.UTF_8).replace("\r\n", "\n");
         if (!Files.exists(file)) {

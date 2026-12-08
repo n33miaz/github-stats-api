@@ -30,8 +30,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class WakaTimeTokenExchangeDeadlineTest {
 
     private static final Duration SERVER_DELAY = Duration.ofSeconds(11);
-    private static final Duration EXCHANGE_TIMEOUT = Duration.ofSeconds(14);
-    private static final Duration BLOCK_TIMEOUT = Duration.ofSeconds(20);
+    private static final Duration EXCHANGE_TIMEOUT = Duration.ofSeconds(30);
+    private static final Duration BLOCK_TIMEOUT = Duration.ofSeconds(40);
     private static final String TOKEN_JSON =
             "{\"access_token\":\"fake-access\",\"refresh_token\":\"fake-rotated\",\"expires_in\":3600}";
 

@@ -20,6 +20,7 @@ import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.n33miaz.stats.config.ShowcaseProperties;
+import com.n33miaz.stats.limit.AllowedUsers;
 
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -51,8 +52,26 @@ class CacheMaintenanceServiceTest {
         ReflectionTestUtils.setField(service, "githubService", github);
         ReflectionTestUtils.setField(service, "wakaTimeService", waka);
         ReflectionTestUtils.setField(service, "musicService", lastFm);
+        ReflectionTestUtils.setField(service, "allowedUsers", new AllowedUsers("owner-demo,guest-demo", "", 10));
         catalog = mock(ShowcaseCatalog.class);
         ReflectionTestUtils.setField(service, "showcaseCatalog", catalog);
+    }
+
+    @Test
+    void warmUpRefreshesOnlyTheOwnerAndStartsWithIt() {
+        when(catalog.warmupRepositories()).thenReturn(List.of());
+
+        StepVerifier.withVirtualTime(() -> service.executeRefreshChain())
+                .thenAwait(Duration.ofMinutes(1))
+                .verifyComplete();
+
+        InOrder order = inOrder(github, waka, lastFm);
+        order.verify(github).refreshUserStats("owner-demo");
+        order.verify(waka).refreshAllTimeStats("owner-demo");
+        order.verify(lastFm).refreshDashboardData("owner-demo", "7day");
+        verify(github, never()).refreshUserStats("guest-demo");
+        verify(waka, never()).refreshAllTimeStats("guest-demo");
+        verify(lastFm, never()).refreshDashboardData(eq("guest-demo"), anyString());
     }
 
     @Test
