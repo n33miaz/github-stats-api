@@ -29,7 +29,7 @@ class CacheMaintenanceServiceTest {
 
     private GithubService github;
     private WakaTimeService waka;
-    private LastFmService lastFm;
+    private MusicService lastFm;
     private ShowcaseCatalog catalog;
     private CacheMaintenanceService service;
 
@@ -37,7 +37,7 @@ class CacheMaintenanceServiceTest {
     void setUp() {
         github = mock(GithubService.class);
         waka = mock(WakaTimeService.class);
-        lastFm = mock(LastFmService.class);
+        lastFm = mock(MusicService.class);
         when(github.refreshUserStats(anyString())).thenReturn(Mono.empty());
         when(github.refreshStreakStats(anyString())).thenReturn(Mono.empty());
         when(github.refreshTopLanguages(anyString())).thenReturn(Mono.empty());
@@ -51,7 +51,7 @@ class CacheMaintenanceServiceTest {
         service = new CacheMaintenanceService();
         ReflectionTestUtils.setField(service, "githubService", github);
         ReflectionTestUtils.setField(service, "wakaTimeService", waka);
-        ReflectionTestUtils.setField(service, "lastFmService", lastFm);
+        ReflectionTestUtils.setField(service, "musicService", lastFm);
         ReflectionTestUtils.setField(service, "allowedUsers", new AllowedUsers("owner-demo,guest-demo", "", 10));
         catalog = mock(ShowcaseCatalog.class);
         ReflectionTestUtils.setField(service, "showcaseCatalog", catalog);

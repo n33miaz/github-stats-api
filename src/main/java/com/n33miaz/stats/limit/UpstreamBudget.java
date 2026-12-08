@@ -13,7 +13,7 @@ import java.time.Clock;
 public class UpstreamBudget {
 
     public enum Provider {
-        GITHUB, WAKATIME, LASTFM
+        GITHUB, WAKATIME, LASTFM, LISTENBRAINZ
     }
 
     private static final long HOUR_MILLIS = 3_600_000L;

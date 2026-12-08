@@ -19,6 +19,8 @@ import java.util.Map;
  * @param clientIpHeader        header with the client address set by the proxy in front; its
  *                              last entry is used, and without it the peer address
  * @param trackedClients        users and addresses whose request counts are kept at once
+ * @param rejectOwnerOverLimit  answer 429 to the owner too; off by default, because anyone can
+ *                              name the owner, so over the limit the owner gets cached cards
  */
 @ConfigurationProperties(prefix = "stats.limits")
 public record UsageLimitProperties(
@@ -27,12 +29,14 @@ public record UsageLimitProperties(
         @DefaultValue("0.5") double ownerReserve,
         Map<UpstreamBudget.Provider, Integer> upstreamPerHour,
         @DefaultValue("X-Forwarded-For") String clientIpHeader,
-        @DefaultValue("10000") int trackedClients) {
+        @DefaultValue("10000") int trackedClients,
+        @DefaultValue("false") boolean rejectOwnerOverLimit) {
 
     public static final Map<UpstreamBudget.Provider, Integer> DEFAULT_UPSTREAM_PER_HOUR = Map.of(
             UpstreamBudget.Provider.GITHUB, 2_500,
             UpstreamBudget.Provider.WAKATIME, 18_000,
-            UpstreamBudget.Provider.LASTFM, 1_800);
+            UpstreamBudget.Provider.LASTFM, 1_800,
+            UpstreamBudget.Provider.LISTENBRAINZ, 1_800);
 
     public UsageLimitProperties {
         Map<UpstreamBudget.Provider, Integer> merged = new EnumMap<>(DEFAULT_UPSTREAM_PER_HOUR);
@@ -45,6 +49,6 @@ public record UsageLimitProperties(
 
     /** The defaults, as bound when no {@code stats.limits.*} property is set. */
     public static UsageLimitProperties defaults() {
-        return new UsageLimitProperties(30, 60, 0.5, null, "X-Forwarded-For", 10_000);
+        return new UsageLimitProperties(30, 60, 0.5, null, "X-Forwarded-For", 10_000, false);
     }
 }

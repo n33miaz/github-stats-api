@@ -1,7 +1,11 @@
 package com.n33miaz.stats.limit;
 
 import com.n33miaz.stats.config.CacheConfig;
+import com.n33miaz.stats.config.ListenBrainzProperties;
+import com.n33miaz.stats.config.StatusProperties;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
+import com.n33miaz.stats.service.ListenBrainzService;
+import com.n33miaz.stats.service.SourceHealthTracker;
 import com.n33miaz.stats.service.WakaTimeService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +21,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -30,14 +35,16 @@ class UpstreamReserveFallbackTest {
     private final AtomicInteger upstreamCalls = new AtomicInteger();
     private UsageLimitProperties properties;
     private UpstreamBudget budget;
+    private UsageGuard guard;
     private SimpleCacheManager caches;
     private WakaTimeService service;
 
     @BeforeEach
     void setUp() {
-        properties = UsageGuardTest.limits(30, 60, Map.of(UpstreamBudget.Provider.WAKATIME, 10));
+        properties = UsageGuardTest.limits(30, 60, Map.of(UpstreamBudget.Provider.WAKATIME, 10,
+                UpstreamBudget.Provider.LISTENBRAINZ, 10));
         budget = new UpstreamBudget(properties, Clock.systemUTC());
-        UsageGuard guard = new UsageGuard(new AllowedUsers("owner-demo,guest-demo", "", 10), budget, properties,
+        guard = new UsageGuard(new AllowedUsers("owner-demo,guest-demo", "", 10), budget, properties,
                 Clock.systemUTC());
         WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
             upstreamCalls.incrementAndGet();
@@ -60,12 +67,13 @@ class UpstreamReserveFallbackTest {
 
     @Test
     void guestGetsTheCachedCardWithoutAnUpstreamCall() {
-        WakaTimeAllTimeResponse stale = new WakaTimeAllTimeResponse(new WakaTimeAllTimeResponse.Data("3 hrs", 10800));
+        WakaTimeService.Timed<WakaTimeAllTimeResponse> stale = new WakaTimeService.Timed<>(
+                new WakaTimeAllTimeResponse(new WakaTimeAllTimeResponse.Data("3 hrs", 10800)), Instant.now());
         caches.getCache(CacheConfig.WAKATIME_ALL_TIME_FALLBACK).put("guest-demo", stale);
         reachReserve();
 
         as("guest-demo");
-        WakaTimeAllTimeResponse served = service.getAllTimeStats("guest-demo").block();
+        var served = service.getAllTimeStats("guest-demo").block();
 
         assertThat(served).isEqualTo(stale);
         assertThat(upstreamCalls).hasValue(0);
@@ -82,13 +90,57 @@ class UpstreamReserveFallbackTest {
     }
 
     @Test
+    void aSkippedCallIsNotReportedAsASourceFailure() {
+        SourceHealthTracker health = new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
+                "owner-demo,guest-demo");
+        ReflectionTestUtils.setField(service, "sourceHealth", health);
+        reachReserve();
+
+        as("guest-demo");
+        service.getAllTimeStats("guest-demo").blockOptional();
+
+        assertThat(health.report().sources().get("wakatime").lastFailureAt()).isNull();
+    }
+
+    @Test
+    void listenBrainzIsMeteredAndKeptForTheOwner() {
+        ListenBrainzService music = new ListenBrainzService(listenBrainzStub(), Clock.systemUTC(),
+                ListenBrainzProperties.defaults().withUser("listener-demo"), budget, guard);
+        ReflectionTestUtils.setField(music, "cacheManager", caches);
+
+        as("guest-demo");
+        music.getDashboardData("guest-demo", "7day").block();
+        assertThat(budget.used(UpstreamBudget.Provider.LISTENBRAINZ)).isPositive();
+
+        for (int i = 0; i < 10; i++) {
+            budget.record(UpstreamBudget.Provider.LISTENBRAINZ);
+        }
+        caches.getCacheNames().forEach(name -> caches.getCache(name).clear());
+        upstreamCalls.set(0);
+
+        as("guest-demo");
+        assertThat(music.getDashboardData("guest-demo", "7day").block()).isNotNull();
+        assertThat(upstreamCalls).hasValue(0);
+    }
+
+    private WebClient.Builder listenBrainzStub() {
+        return WebClient.builder().exchangeFunction(request -> {
+            upstreamCalls.incrementAndGet();
+            return Mono.just(ClientResponse.create(HttpStatus.OK)
+                    .header("Content-Type", "application/json")
+                    .body("{\"payload\":{\"count\":0,\"listens\":[]}}")
+                    .build());
+        });
+    }
+
+    @Test
     void ownerStillReachesTheUpstreamAndIsCounted() {
         reachReserve();
 
         as("owner-demo");
-        WakaTimeAllTimeResponse served = service.getAllTimeStats("owner-demo").block();
+        var served = service.getAllTimeStats("owner-demo").block();
 
-        assertThat(served.data().text()).isEqualTo("12 hrs");
+        assertThat(served.data().data().text()).isEqualTo("12 hrs");
         assertThat(upstreamCalls).hasValue(1);
         assertThat(budget.used(UpstreamBudget.Provider.WAKATIME)).isEqualTo(6);
     }

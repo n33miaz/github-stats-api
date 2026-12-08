@@ -1,14 +1,17 @@
 package com.n33miaz.stats.limit;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.logging.Logger;
 
 /**
@@ -22,26 +25,36 @@ public class AllowedUsers {
     public static final String DEFAULT_USER = "n33miaz";
     public static final int DEFAULT_MAX_USERS = 10;
 
+    private static final String WAKA_PARAM = "waka_user";
+
     /** Request parameters that name the user a card is for. */
-    public static final List<String> USER_PARAMS = List.of("username", "user", "login");
+    public static final List<String> USER_PARAMS = List.of("username", "user", "login", WAKA_PARAM);
+
+    /** WakaTime alias for the owner of the API key, never accepted from a caller. */
+    private static final String RESERVED_USER = "current";
 
     private static final Logger LOG = Logger.getLogger(AllowedUsers.class.getName());
 
     private final List<String> users;
+    private final String wakaOwner;
 
+    public AllowedUsers(String allowedUsers, String owner, int maxUsers) {
+        this(allowedUsers, owner, maxUsers, DEFAULT_USER);
+    }
+
+    @Autowired
     public AllowedUsers(
             @Value("${stats.allowed-users:" + DEFAULT_USER + "}") String allowedUsers,
             @Value("${stats.owner:}") String owner,
-            @Value("${stats.limits.max-users:" + DEFAULT_MAX_USERS + "}") int maxUsers) {
+            @Value("${stats.limits.max-users:" + DEFAULT_MAX_USERS + "}") int maxUsers,
+            @Value("${wakatime.key-owner:" + DEFAULT_USER + "}") String wakaOwner) {
+        this.wakaOwner = normalize(wakaOwner);
         Set<String> ordered = new LinkedHashSet<>();
         String configuredOwner = normalize(owner);
-        if (!configuredOwner.isEmpty()) {
+        if (!configuredOwner.isEmpty() && !configuredOwner.equals(RESERVED_USER)) {
             ordered.add(configuredOwner);
         }
-        Arrays.stream(allowedUsers.split(","))
-                .map(AllowedUsers::normalize)
-                .filter(user -> !user.isEmpty())
-                .forEach(ordered::add);
+        ordered.addAll(names(allowedUsers));
         if (ordered.isEmpty()) {
             ordered.add(DEFAULT_USER);
         }
@@ -55,6 +68,19 @@ public class AllowedUsers {
         this.users = List.copyOf(list);
     }
 
+    /** Lower-cased names of a comma-separated list, in order; a list with no names gives the default. */
+    public static Set<String> parse(String allowedUsers) {
+        Set<String> names = names(allowedUsers);
+        return names.isEmpty() ? Set.of(DEFAULT_USER) : Collections.unmodifiableSet(names);
+    }
+
+    private static Set<String> names(String allowedUsers) {
+        return Arrays.stream(allowedUsers.split(","))
+                .map(AllowedUsers::normalize)
+                .filter(user -> !user.isEmpty() && !user.equals(RESERVED_USER))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
     public String owner() {
         return users.get(0);
     }
@@ -63,8 +89,13 @@ public class AllowedUsers {
         return user != null && users.contains(user.toLowerCase(Locale.ROOT));
     }
 
-    public boolean isOwner(String user) {
-        return user != null && owner().equals(user.toLowerCase(Locale.ROOT));
+    /** True when {@code value} of the user parameter {@code param} names the owner. */
+    public boolean isOwner(String param, String value) {
+        if (value == null) {
+            return false;
+        }
+        String name = value.toLowerCase(Locale.ROOT);
+        return owner().equals(name) || WAKA_PARAM.equals(param) && wakaOwner.equals(name);
     }
 
     private static String normalize(String user) {

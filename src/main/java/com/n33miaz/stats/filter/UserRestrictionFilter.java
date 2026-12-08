@@ -7,16 +7,25 @@ import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 
 @Component
 public class UserRestrictionFilter implements Filter {
 
-    static final String DEFAULT_ALLOWED_USER = AllowedUsers.DEFAULT_USER;
+    public static final String DEFAULT_ALLOWED_USER = AllowedUsers.DEFAULT_USER;
 
     private final AllowedUsers allowedUsers;
 
     public UserRestrictionFilter(AllowedUsers allowedUsers) {
         this.allowedUsers = allowedUsers;
+    }
+
+    /** Lower-cased names of a comma-separated list; a list with no names gives the default. */
+    public static Set<String> parseAllowedUsers(String allowedUsers) {
+        return AllowedUsers.parse(allowedUsers);
     }
 
     @Override
@@ -32,15 +41,12 @@ public class UserRestrictionFilter implements Filter {
             return;
         }
 
-        boolean isRestricted = false;
-
-        for (String param : AllowedUsers.USER_PARAMS) {
-            String value = req.getParameter(param);
-            if (value != null && !allowedUsers.isAllowed(value)) {
-                isRestricted = true;
-                break;
-            }
-        }
+        // every value counts: the controllers receive repeated parameters joined together
+        boolean isRestricted = AllowedUsers.USER_PARAMS.stream()
+                .map(req::getParameterValues)
+                .filter(Objects::nonNull)
+                .flatMap(Arrays::stream)
+                .anyMatch(value -> !allowedUsers.isAllowed(value));
 
         if (isRestricted) {
             writeAccessDeniedSvg(res);

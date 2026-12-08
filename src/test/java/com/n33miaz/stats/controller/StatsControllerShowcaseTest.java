@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.n33miaz.stats.dto.GithubResponse;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.ShowcaseCatalog.RepoRef;
 import com.n33miaz.stats.service.ShowcaseCatalog.Showcase;
@@ -37,6 +37,7 @@ import reactor.core.publisher.Mono;
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=showcase-test")
 @org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
+        com.n33miaz.stats.config.ClockConfig.class,
         com.n33miaz.stats.limit.AllowedUsers.class })
 class StatsControllerShowcaseTest {
 
@@ -50,7 +51,7 @@ class StatsControllerShowcaseTest {
     @MockitoBean
     private WakaTimeService waka;
     @MockitoBean
-    private LastFmService lastFm;
+    private MusicService musicService;
     @MockitoBean
     private BadgeService badges;
     @MockitoBean
@@ -129,6 +130,21 @@ class StatsControllerShowcaseTest {
                 .andExpect(status().isOk()).andReturn().getResponse();
 
         assertEquals("public, max-age=5", response.getHeader("Cache-Control"));
+    }
+
+    @Test
+    void borderTrueFramesTheBannerAndEveryPin() throws Exception {
+        String out = body("/api/layout/showcase?project=demo&border=true");
+
+        assertEquals(1, out.split("class=\"frame\"", -1).length - 1, "banner frame");
+        assertTrue(out.contains("stroke-opacity=\"1\""), "pin borders on");
+    }
+
+    @Test
+    void bordersAreOffByDefaultOnTheBannerToo() throws Exception {
+        String out = body("/api/layout/showcase?project=demo");
+
+        assertEquals(0, out.split("class=\"frame\"", -1).length - 1);
     }
 
     @Test

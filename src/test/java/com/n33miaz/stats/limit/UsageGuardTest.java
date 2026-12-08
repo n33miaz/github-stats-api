@@ -108,6 +108,62 @@ class UsageGuardTest {
     }
 
     @Test
+    void ownerOverItsLimitGetsCachedCardsInsteadOf429() {
+        UsageLimitProperties properties = limits(1, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "owner-demo", "198.51.100.7")).isTrue();
+        assertThat(admit(guard, "owner-demo", "198.51.100.7")).isFalse();
+        assertThat(guard.admit(UpstreamBudget.Provider.WAKATIME)).as("same request, same answer").isFalse();
+    }
+
+    @Test
+    void ownerCanBeRejectedLikeAnyUserWhenConfigured() {
+        UsageLimitProperties properties = new UsageLimitProperties(1, 60, 0.5, Map.of(), "X-Forwarded-For", 100,
+                true);
+        UsageGuard guard = guard("owner-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "owner-demo", "198.51.100.7")).isTrue();
+        assertThatThrownBy(() -> admit(guard, "owner-demo", "198.51.100.7"))
+                .isInstanceOf(UsageLimitExceededException.class);
+    }
+
+    @Test
+    void namingTheOwnerNextToAnotherUserDoesNotOpenTheReserve() {
+        UsageLimitProperties properties = limits(30, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+        exhaust(budget, properties);
+
+        bind("owner-demo", "10.0.0.1").addParameter("waka_user", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind("owner-demo", "10.0.0.1").addParameter("username", "owner-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+    }
+
+    @Test
+    void wakaTimeKeyOwnerCountsAsTheOwnerOnlyAsWakaUser() {
+        UsageLimitProperties properties = limits(30, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = new UsageGuard(new AllowedUsers("owner-demo,owner-waka", "", 10, "owner-waka"), budget,
+                properties, clock);
+        exhaust(budget, properties);
+
+        bind("owner-demo", "10.0.0.1").addParameter("waka_user", "owner-waka");
+        assertThat(guard.admit(GITHUB)).isTrue();
+        assertThat(admit(guard, "owner-waka", "10.0.0.1")).isFalse();
+    }
+
+    @Test
+    void theWakaTimeAliasIsNeverAnAllowedUser() {
+        AllowedUsers users = new AllowedUsers("current,owner-demo", "current", 10);
+
+        assertThat(users.owner()).isEqualTo("owner-demo");
+        assertThat(users.isAllowed("current")).isFalse();
+    }
+
+    @Test
     void workOutsideARequestIsAlwaysAdmitted() {
         UsageLimitProperties properties = limits(1, 60, Map.of());
         UpstreamBudget budget = budget(properties);
@@ -148,7 +204,7 @@ class UsageGuardTest {
     }
 
     static UsageLimitProperties limits(int perUser, int perIp, Map<UpstreamBudget.Provider, Integer> perHour) {
-        return new UsageLimitProperties(perUser, perIp, 0.5, perHour, "X-Forwarded-For", 100);
+        return new UsageLimitProperties(perUser, perIp, 0.5, perHour, "X-Forwarded-For", 100, false);
     }
 
     private UsageGuard guard(String allowed, UsageLimitProperties properties, UpstreamBudget budget) {
@@ -173,13 +229,14 @@ class UsageGuardTest {
         return guard.admit(GITHUB);
     }
 
-    private static void bind(String user, String forwardedFor) {
+    private static MockHttpServletRequest bind(String user, String forwardedFor) {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/stats");
         if (user != null) {
             request.addParameter("username", user);
         }
         request.addHeader("X-Forwarded-For", forwardedFor);
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        return request;
     }
 
     static final class MutableClock extends Clock {

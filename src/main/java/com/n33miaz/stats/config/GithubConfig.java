@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.resources.ConnectionProvider;
@@ -18,11 +19,16 @@ import java.util.concurrent.TimeUnit;
 @Configuration
 public class GithubConfig {
 
+    /** Largest response body the REST clients buffer; busy WakaTime weeks exceed the 256 KB WebClient default. */
+    static final String DEFAULT_MAX_IN_MEMORY_SIZE = "4MB";
+
     @Value("${github.token}")
     private String githubToken;
 
     @Value("${github.graphql-url:https://api.github.com/graphql}")
     private String graphqlUrl;
+    @Value("${http.client.max-in-memory-size:" + DEFAULT_MAX_IN_MEMORY_SIZE + "}")
+    private DataSize maxInMemorySize = DataSize.parse(DEFAULT_MAX_IN_MEMORY_SIZE);
 
     @Bean
     public WebClient githubWebClient(UpstreamBudget budget) {
@@ -60,7 +66,9 @@ public class GithubConfig {
         HttpClient httpClient = HttpClient.create(provider)
                 .responseTimeout(Duration.ofSeconds(10));
 
+        int maxBytes = (int) Math.min(Integer.MAX_VALUE, maxInMemorySize.toBytes());
         return WebClient.builder()
-                .clientConnector(new ReactorClientHttpConnector(httpClient));
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(maxBytes));
     }
 }

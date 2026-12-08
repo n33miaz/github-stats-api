@@ -13,7 +13,8 @@ import java.time.Duration;
 import java.util.Locale;
 
 /**
- * Decides, on a cache miss, whether the current request may call an upstream API.
+ * Decides, on a cache miss, whether the current request may call an upstream API. A request is
+ * the owner's only when every user it names is the owner.
  * <p>
  * Called while the controller builds its response, on the request thread. Work outside a
  * request (the scheduled warm-up) runs for the owner and is always admitted. Requests that
@@ -22,7 +23,7 @@ import java.util.Locale;
 @Component
 public class UsageGuard {
 
-    static final String COUNTED_ATTRIBUTE = UsageGuard.class.getName() + ".counted";
+    static final String ADMITTED_ATTRIBUTE = UsageGuard.class.getName() + ".admitted";
     private static final long MINUTE_MILLIS = 60_000L;
 
     private final AllowedUsers users;
@@ -44,43 +45,58 @@ public class UsageGuard {
 
     /**
      * @return false when the call must be skipped so that the caller serves its cached or
-     *         placeholder output: the remaining budget of {@code provider} is the owner's.
-     * @throws UsageLimitExceededException when the requester is over its per-minute limit
+     *         placeholder output: the remaining budget of {@code provider} is the owner's, or
+     *         the owner is over its per-minute limit
+     * @throws UsageLimitExceededException when another requester is over its per-minute limit
      */
     public boolean admit(UpstreamBudget.Provider provider) {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
             return true;
         }
         HttpServletRequest request = attributes.getRequest();
-        String user = requester(request);
-        boolean owner = user == null || users.isOwner(user);
-        if (!owner && budget.reservedForOwner(provider)) {
+        String guest = guest(request);
+        if (guest != null && budget.reservedForOwner(provider)) {
             return false;
         }
-        if (request.getAttribute(COUNTED_ATTRIBUTE) == null) {
-            request.setAttribute(COUNTED_ATTRIBUTE, Boolean.TRUE);
-            if (!owner) {
-                acquire("ip:" + clientAddress(request), properties.ipRequestsPerMinute());
-            }
-            String key = owner ? users.owner() : user.toLowerCase(Locale.ROOT);
-            acquire("user:" + key, properties.userRequestsPerMinute());
+        if (request.getAttribute(ADMITTED_ATTRIBUTE) instanceof Boolean admitted) {
+            return admitted;
         }
-        return true;
+        long retryAfter = guest == null ? 0
+                : acquire("ip:" + clientAddress(request), properties.ipRequestsPerMinute());
+        if (retryAfter == 0) {
+            String key = guest == null ? users.owner() : guest;
+            retryAfter = acquire("user:" + key, properties.userRequestsPerMinute());
+        }
+        if (retryAfter > 0 && (guest != null || properties.rejectOwnerOverLimit())) {
+            throw new UsageLimitExceededException(retryAfter);
+        }
+        request.setAttribute(ADMITTED_ATTRIBUTE, retryAfter == 0);
+        return retryAfter == 0;
     }
 
     /** The fetch when {@code guard} admits it, else an error that leads to the cached fallback. */
     public static <T> Mono<T> gate(UsageGuard guard, UpstreamBudget.Provider provider, Mono<T> fetch) {
-        return guard == null || guard.admit(provider) ? fetch
-                : Mono.error(new IllegalStateException("upstream budget reserved for the owner"));
+        return guard == null || guard.admit(provider) ? fetch : Mono.error(new Skipped());
     }
 
-    private void acquire(String key, int perMinute) {
+    /** True for the error of a call that was never made, which says nothing about the source. */
+    public static boolean skipped(Throwable error) {
+        return error instanceof Skipped;
+    }
+
+    private static final class Skipped extends RuntimeException {
+        private Skipped() {
+            super("upstream call skipped by the usage limits", null, false, false);
+        }
+    }
+
+    /** Seconds until the next slot of {@code key}, or 0 when this request took one. */
+    private long acquire(String key, int perMinute) {
         if (perMinute <= 0) {
-            return;
+            return 0;
         }
         long now = clock.millis();
         long[] window = windows.get(key, k -> new long[] { now, 0 });
-        long retryAfterMillis;
         synchronized (window) {
             if (now - window[0] >= MINUTE_MILLIS) {
                 window[0] = now;
@@ -88,18 +104,22 @@ public class UsageGuard {
             }
             if (window[1] < perMinute) {
                 window[1]++;
-                return;
+                return 0;
             }
-            retryAfterMillis = window[0] + MINUTE_MILLIS - now;
+            return Math.max(1, (window[0] + MINUTE_MILLIS - now + 999) / 1000);
         }
-        throw new UsageLimitExceededException(Math.max(1, (retryAfterMillis + 999) / 1000));
     }
 
-    private static String requester(HttpServletRequest request) {
+    /** The first user this request names that is not the owner, or null for an owner request. */
+    private String guest(HttpServletRequest request) {
         for (String param : AllowedUsers.USER_PARAMS) {
-            String value = request.getParameter(param);
-            if (value != null) {
-                return value;
+            String[] values = request.getParameterValues(param);
+            if (values == null) {
+                continue;
+            }
+            // a repeated parameter reaches the controller joined, which is not the owner's name
+            if (values.length > 1 || !users.isOwner(param, values[0])) {
+                return values[0].toLowerCase(Locale.ROOT);
             }
         }
         return null;

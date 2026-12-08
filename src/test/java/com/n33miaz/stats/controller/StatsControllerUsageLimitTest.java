@@ -21,7 +21,7 @@ import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.limit.UsageLimitExceededException;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
@@ -29,7 +29,7 @@ import com.n33miaz.stats.service.WakaTimeService;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=limit-test", excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = UserRestrictionFilter.class))
-@Import(HttpCacheConfig.class)
+@Import({ HttpCacheConfig.class, com.n33miaz.stats.config.ClockConfig.class })
 class StatsControllerUsageLimitTest {
 
     @Autowired
@@ -42,7 +42,7 @@ class StatsControllerUsageLimitTest {
     @MockitoBean
     WakaTimeService wakaTimeService;
     @MockitoBean
-    LastFmService lastFmService;
+    MusicService musicService;
     @MockitoBean
     BadgeService badgeService;
     @MockitoBean
@@ -63,7 +63,7 @@ class StatsControllerUsageLimitTest {
 
     @Test
     void limitedMusicRequesterGets429() throws Exception {
-        when(lastFmService.getDashboardData(anyString(), anyString())).thenThrow(new UsageLimitExceededException(5));
+        when(musicService.getDashboardData(anyString(), anyString())).thenThrow(new UsageLimitExceededException(5));
 
         mockMvc.perform(get("/api/music").param("user", "guest-demo"))
                 .andExpect(status().isTooManyRequests())

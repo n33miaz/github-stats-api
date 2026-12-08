@@ -23,7 +23,7 @@ public class CacheMaintenanceService {
         private WakaTimeService wakaTimeService;
 
         @Autowired
-        private LastFmService lastFmService;
+        private MusicService musicService;
 
         @Autowired
         private AllowedUsers allowedUsers;
@@ -114,10 +114,10 @@ public class CacheMaintenanceService {
                                 .then(Mono.delay(Duration.ofSeconds(2)))
 
                                 // ==========================================
-                                // LAST.FM
+                                // MÚSICA (ListenBrainz ou Last.fm)
                                 // ==========================================
-                                .then(lastFmService.refreshDashboardData(owner, "7day")
-                                                .doOnSuccess(v -> System.out.println("✓ LastFM Dashboard atualizado")))
+                                .then(musicService.refreshDashboardData(owner, "7day")
+                                                .doOnSuccess(v -> System.out.println("✓ Music Dashboard atualizado")))
 
                                 // ==========================================
                                 // FINALIZAÇÃO
