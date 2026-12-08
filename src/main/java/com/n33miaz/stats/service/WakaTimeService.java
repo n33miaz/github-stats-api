@@ -4,6 +4,7 @@ import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
+import com.n33miaz.stats.filter.UserRestrictionFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,10 @@ public class WakaTimeService {
 
     @Value("${wakatime.api-key}")
     private String apiKey;
+
+    /** WakaTime account that owns the API key and the OAuth token; its requests go to {@code /users/current}. */
+    @Value("${wakatime.key-owner:" + UserRestrictionFilter.DEFAULT_ALLOWED_USER + "}")
+    private String keyOwner = UserRestrictionFilter.DEFAULT_ALLOWED_USER;
 
     @Value("${wakatime.basic-timeout:8s}")
     private Duration basicTimeout = Duration.ofSeconds(8);
@@ -151,7 +156,7 @@ public class WakaTimeService {
                 .onErrorResume(err -> {
                     System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
                             + err.getMessage() + " — tentando shadow cache");
-                    if (tracked) sourceHealth.failure(freshName, shadowKey);
+                    if (tracked) sourceHealth.failure(freshName, shadowKey, err);
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
@@ -186,21 +191,21 @@ public class WakaTimeService {
                         .queryParam("start", start.format(fmt))
                         .queryParam("end", end.format(fmt))
                         .queryParam("timezone", "{zone}")
-                        .build(username, requestTime.getZone().getId()),
+                        .build(apiUser(username), requestTime.getZone().getId()),
                 WakaTimeSummaryResponse.class, body -> isUsableSummary(body, days),
                 CacheConfig.WAKATIME_SUMMARY, CacheConfig.WAKATIME_SUMMARY_FALLBACK, cacheKey, shadowKey,
                 isTrackedSummary(username, days));
     }
 
     private Mono<Timed<WakaTimeAllTimeResponse>> fetchAllTimeStatsFromApi(String username) {
-        return fetch(uri -> uri.path("/users/{user}/all_time_since_today").build(username),
+        return fetch(uri -> uri.path("/users/{user}/all_time_since_today").build(apiUser(username)),
                 WakaTimeAllTimeResponse.class, WakaTimeService::isUsableStats,
                 CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username, username,
                 sourceHealth.isOwner(username));
     }
 
     private Mono<Timed<WakaTimeStatsResponse>> fetchWeeklyStatsFromApi(String username) {
-        return fetch(uri -> uri.path("/users/{user}/stats/last_7_days").build(username),
+        return fetch(uri -> uri.path("/users/{user}/stats/last_7_days").build(apiUser(username)),
                 WakaTimeStatsResponse.class, WakaTimeService::isUsableStats,
                 CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username, username,
                 sourceHealth.isOwner(username));
@@ -264,8 +269,17 @@ public class WakaTimeService {
                 && (days != 0 || StringUtils.hasText(response.data().getLast().grandTotal().text()));
     }
 
+    /**
+     * The key owner is read through {@code current}: a username path only works while that
+     * profile publishes the requested range, and a key from another account never matches it.
+     */
+    private String apiUser(String username) {
+        return StringUtils.hasText(keyOwner) && keyOwner.strip().equalsIgnoreCase(username) ? "current" : username;
+    }
+
     private String authorizationHeader() {
-        return "Basic " + Base64.getEncoder().encodeToString(apiKey.getBytes(StandardCharsets.UTF_8));
+        String key = apiKey == null ? "" : apiKey.strip();
+        return "Basic " + Base64.getEncoder().encodeToString(key.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Only the windows warmed up by maintenance; the others are chosen by the visitor. */
@@ -294,7 +308,7 @@ public class WakaTimeService {
                 .doOnError(e -> {
                     if (isTrackedSummary(username, days)) {
                         sourceHealth.failure(CacheConfig.WAKATIME_SUMMARY,
-                                dailySummaryFallbackKey(username, days, ZonedDateTime.now(clock)));
+                                dailySummaryFallbackKey(username, days, ZonedDateTime.now(clock)), e);
                     }
                 })
                 .then()
@@ -307,7 +321,7 @@ public class WakaTimeService {
     public Mono<Void> refreshAllTimeStats(String username) {
         return fetchAllTimeStatsFromApi(username)
                 .doOnError(e -> {
-                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME);
+                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME, e);
                 })
                 .then()
                 .onErrorResume(e -> {
@@ -319,7 +333,7 @@ public class WakaTimeService {
     public Mono<Void> refreshWeeklyStats(String username) {
         return fetchWeeklyStatsFromApi(username)
                 .doOnError(e -> {
-                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS);
+                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS, e);
                 })
                 .then()
                 .onErrorResume(e -> {
