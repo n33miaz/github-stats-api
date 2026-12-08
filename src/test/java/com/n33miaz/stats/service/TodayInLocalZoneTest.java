@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -48,8 +50,7 @@ class TodayInLocalZoneTest {
         ReflectionTestUtils.setField(service, "apiKey", "test-key");
         ReflectionTestUtils.setField(service, "cacheManager", new ConcurrentMapCacheManager());
 
-        Mono<?> call = ReflectionTestUtils.invokeMethod(service, "fetchDailySummariesFromApi", "someone", 7, "someone_7");
-        call.block();
+        service.getDailySummaries("someone", 7).block();
 
         var query = UriComponentsBuilder.fromUri(requested.get()).build().getQueryParams();
         assertEquals("2026-03-10", query.getFirst("end"));
@@ -87,16 +88,16 @@ class TodayInLocalZoneTest {
                         new GithubContributionResponse.ContributionCalendar(
                                 List.of(new GithubContributionResponse.Week(List.of(days))))))));
 
-        return ReflectionTestUtils.invokeMethod(service, "calculateStreak", response);
+        return ReflectionTestUtils.invokeMethod(service, "calculateStreak", response, ZonedDateTime.now(NEW_YEARS_EVE_2200));
     }
 
     @Test
     void svgChartWindowEndsOnTheLocalDateAt2200Local() {
         SvgService service = new SvgService(LOCAL_2200);
 
-        List<?> stats = ReflectionTestUtils.invokeMethod(service, "mergeData", null, null, 7);
+        List<SvgService.DailyStat> stats = service.mergeData(null, null, 7, LocalDate.now(LOCAL_2200));
 
         assertEquals(7, stats.size());
-        assertEquals("2026-03-10", ReflectionTestUtils.invokeMethod(stats.get(6), "date"));
+        assertEquals("2026-03-10", stats.get(6).date());
     }
 }

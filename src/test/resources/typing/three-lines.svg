@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="48" viewBox="0 0 600 48" role="img" aria-label="one, two, three">
+  <clipPath id="c0"><rect x="0" y="0" height="48" width="0"><animate attributeName="width" values="0;0;45.20;45.20;0;0" keyTimes="0;0.0000;0.0342;0.2479;0.2650;1" dur="7.02s" repeatCount="indefinite"/></rect></clipPath>
+  <text x="1" y="31" clip-path="url(#c0)" fill="#ff0000" font-size="24" font-family="'Courier New', Courier, monospace" xml:space="preserve">one</text>
+  <clipPath id="c1"><rect x="0" y="0" height="48" width="0"><animate attributeName="width" values="0;0;45.20;45.20;0;0" keyTimes="0;0.3219;0.3561;0.5698;0.5869;1" dur="7.02s" repeatCount="indefinite"/></rect></clipPath>
+  <text x="1" y="31" clip-path="url(#c1)" fill="#ff0000" font-size="24" font-family="'Courier New', Courier, monospace" xml:space="preserve">two</text>
+  <clipPath id="c2"><rect x="0" y="0" height="48" width="0"><animate attributeName="width" values="0;0;74.00;74.00;0;0" keyTimes="0;0.6439;0.7009;0.9145;0.9430;1" dur="7.02s" repeatCount="indefinite"/></rect></clipPath>
+  <text x="1" y="31" clip-path="url(#c2)" fill="#ff0000" font-size="24" font-family="'Courier New', Courier, monospace" xml:space="preserve">three</text>
+</svg>

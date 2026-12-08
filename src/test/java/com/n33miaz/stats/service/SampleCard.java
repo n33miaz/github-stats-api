@@ -14,7 +14,7 @@ import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
 
 /** Made-up input for each card, reaching every branch that draws a colour. */
 enum SampleCard {
-    TEST, LOADING, PIN, PIN_NO_LANGUAGE, BANNER, STATS, STREAK, LANGS, GRAPH, MUSIC, BADGE, BADGES;
+    TEST, LOADING, PIN, PIN_NO_LANGUAGE, BANNER, BANNER_MONOGRAM, STATS, STREAK, LANGS, GRAPH, MUSIC, BADGE, BADGES, CONTRIB;
 
     static final Clock CLOCK = Clock.fixed(Instant.parse("2025-03-10T12:00:00Z"), ZoneOffset.UTC);
 
@@ -29,6 +29,8 @@ enum SampleCard {
                     new GithubResponse.Repository("sample", null, 0, 0, null, null),
                     colors, false, false, null, null, 400, 800);
             case BANNER -> s.generateProjectBanner("Title", "Subtitle", "Tag", colors, "https://example.com/project");
+            case BANNER_MONOGRAM -> s.generateProjectBanner("Title", "Subtitle", "Tag", colors,
+                    "https://example.com/project", SvgService.BANNER_ICON_MONOGRAM);
             case STATS -> s.generateStatsCard(
                     new GithubService.StatsData(1500, 40, 7, 5, 3000, new GithubService.Rank("A+", 80)),
                     colors, false, "120 hrs");
@@ -50,6 +52,10 @@ enum SampleCard {
             case BADGE -> s.generateStandaloneBadge("Java", "data:image/png;base64,AAAA", colors, null);
             case BADGES -> s.generateBadgesGrid(List.of(new SvgService.BadgeItem("Java", ""),
                     new SvgService.BadgeItem("Go", "data:image/png;base64,AAAA")), 800, 10, colors, false);
+            case CONTRIB -> new ContribService().render(contributions(), null, java.time.LocalDate.now(CLOCK),
+                    new ContribService.Options(ContribService.Animation.SNAKE, ContribService.Metric.CONTRIBUTIONS,
+                            11, 3, 20, ContribService.DARK_LEVELS, "0d1117", "8b949e", "30363d", "f78166", false,
+                            false, 4, 7));
         };
     }
 

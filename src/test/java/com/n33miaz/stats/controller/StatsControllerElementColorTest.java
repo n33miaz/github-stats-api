@@ -32,7 +32,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.n33miaz.stats.dto.StreakStatsDto;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
@@ -44,7 +44,8 @@ import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
 @WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=element-color-test")
-@Import({ com.n33miaz.stats.config.HttpCacheConfig.class, com.n33miaz.stats.config.OpenApiConfig.class })
+@Import({ com.n33miaz.stats.config.HttpCacheConfig.class, com.n33miaz.stats.config.OpenApiConfig.class,
+        com.n33miaz.stats.config.ClockConfig.class })
 @ImportAutoConfiguration({ org.springdoc.core.configuration.SpringDocConfiguration.class,
         org.springdoc.core.properties.SpringDocConfigProperties.class,
         org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration.class })
@@ -60,7 +61,7 @@ class StatsControllerElementColorTest {
     @MockitoBean
     private WakaTimeService waka;
     @MockitoBean
-    private LastFmService lastFm;
+    private MusicService music;
     @MockitoBean
     private BadgeService badges;
     @MockitoBean
@@ -78,9 +79,12 @@ class StatsControllerElementColorTest {
     void setUp() {
         when(github.fetchUserStats(anyString())).thenReturn(Mono.just(
                 new GithubService.StatsData(1, 1, 1, 1, 1, new GithubService.Rank("A", 50))));
-        when(github.fetchStreakStats(anyString())).thenReturn(Mono.just(new StreakStatsDto(1, 1, "r", 1, "r")));
+        when(github.fetchStreakStats(anyString(), any()))
+                .thenReturn(Mono.just(new StreakStatsDto(1, 1, "r", 1, "r")));
         when(waka.getAllTimeStats(anyString())).thenReturn(Mono.empty());
         when(waka.getDailySummaries(anyString(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(Mono.empty());
+        when(waka.getDailySummaries(anyString(), org.mockito.ArgumentMatchers.anyInt(), any()))
+                .thenReturn(Mono.empty());
     }
 
     private String body(MockHttpServletRequestBuilder request) throws Exception {

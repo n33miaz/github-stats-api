@@ -59,10 +59,95 @@ Para resolver o problema de dados desatualizados (como _streaks_ travados) sem s
 4.  **Data Fetching:** Se não houver cache, faz chamadas paralelas (usando `Mono.zip`) para:
     - GitHub GraphQL API (para dados precisos de repositórios e contribuições).
     - WakaTime API (para tempo de codificação).
-    - Last.fm API (para música atual).
+    - ListenBrainz ou Last.fm (para música atual, conforme `MUSIC_SOURCE`).
 5.  **SVG Assembly:** Os dados são injetados em templates de Strings que formam o SVG.
     - _Nota:_ Imagens externas são convertidas para **Base64** no backend para garantir que renderizem corretamente dentro do proxy de imagens do GitHub (Camo).
 6.  **Response:** Retorna o SVG com headers de cache apropriados.
+
+## Data source status
+
+`GET /api/status` reports `ok`, `stale` or `failing` for `github`, `wakatime` and `lastfm`, with the age in seconds of the newest data, the time of the last failure and `lastError`, the HTTP status and provider error code of that failure (for example `HTTP 403, error 10`; the exception type when there was no HTTP answer; never the URL or the key). The overall `status` is the worst of the three. It does not call the upstream APIs.
+
+- The state is kept in memory. After a restart every source is `stale` until the startup warm-up reaches it.
+- `failing`: the latest call of at least one kind of data failed. `stale`: no data yet, or the newest data is older than the limit.
+- Only calls for the configured owner (`stats.allowed-users`) count. For repositories, any successful fetch counts, but only the warm-up of the configured ones can record a failure. Made-up user names or repository names do not change the result.
+
+| Application property | Default | Meaning |
+| --- | --- | --- |
+| `status.stale-after.github` | `9h` | Age after which GitHub data is stale |
+| `status.stale-after.wakatime` | `9h` | Age after which WakaTime data is stale |
+| `status.stale-after.lastfm` | `9h` | Age after which Last.fm data is stale |
+
+### Scheduled check
+
+The [`Source check`](.github/workflows/source-check.yml) workflow calls the endpoint every 12 hours. When the API does not answer, or a source is not `ok`, after all attempts, it opens an issue labelled `source-check` (or comments on the open one). It closes the issue when everything is `ok`. Set these repository variables under *Settings > Secrets and variables > Actions > Variables*:
+
+| Repository variable | Default | Meaning |
+| --- | --- | --- |
+| `SOURCE_CHECK_ENABLED` | not set | The workflow runs only when this is `true` |
+| `STATS_API_URL` | not set | Base URL of the deployed API; required when enabled |
+| `SOURCE_CHECK_ATTEMPTS` | `3` | Attempts before reporting a problem |
+| `SOURCE_CHECK_RETRY_SECONDS` | `60` | Wait between attempts, to ride out a cold start |
+
+To change the interval, edit the `cron` line of the workflow. Short intervals keep a free instance awake.
+
+### Card time zones
+
+Use `tz` with an IANA time zone ID, for example `/api/graph?username=example-user&tz=Europe/Lisbon`.
+`/api/streak`, `/api/layout/stats`, and `/api/graph` use it for local dates. Missing or invalid values fall back to `app.timezone`, which defaults to `America/Sao_Paulo`.
+`/api/stats` and `/api/langs` also accept `tz`. It does not change their output: lifetime and weekly totals use the reporting ranges of the upstream APIs.
+
+### WakaTime OAuth (optional)
+
+WakaTime API keys are write-only: reads made with them answer `HTTP 403, API Keys are only for plugins, use your personal oauth token`. Cards with WakaTime data therefore need an OAuth token with the scopes `read_stats` and `read_summaries`, given in one of two ways:
+
+- `WAKATIME_OAUTH_ACCESS_TOKEN`: an access token, used as is. Nothing is exchanged or rotated, so it survives restarts. When WakaTime rejects it, the API key path is used until `wakatime.oauth.retry-after-failure` (default 5 minutes) has passed.
+- `WAKATIME_OAUTH_CLIENT_ID`, `WAKATIME_OAUTH_CLIENT_SECRET`, `WAKATIME_OAUTH_REFRESH_TOKEN` and `WAKATIME_OAUTH_REDIRECT_URI`: the refresh token is exchanged for an access token, kept in memory and renewed before it expires.
+
+The access token wins when both are set. Without either, or when OAuth fails, the API key request is used.
+
+| Variable | Purpose |
+| --- | --- |
+| `WAKATIME_OAUTH_ACCESS_TOKEN` | OAuth access token with `read_stats` and `read_summaries` |
+| `WAKATIME_OAUTH_CLIENT_ID` | OAuth app client id |
+| `WAKATIME_OAUTH_CLIENT_SECRET` | OAuth app client secret |
+| `WAKATIME_OAUTH_REFRESH_TOKEN` | Refresh token from the authorization step |
+| `WAKATIME_OAUTH_REDIRECT_URI` | Redirect URI of the authorization step; WakaTime requires it to match |
+| `WAKATIME_STALE_AFTER` | Age after which WakaTime cards show a "data from &lt;date&gt;" note (default `24h`) |
+
+WakaTime may rotate the refresh token. The newest one is kept only in memory, so update `WAKATIME_OAUTH_REFRESH_TOKEN` if OAuth stops working after a restart.
+
+Requests for the WakaTime account that owns the API key and the OAuth token (`WAKATIME_KEY_OWNER`, default `n33miaz`) go to `/users/current`, so they do not depend on what the public profile shows. Both credentials must belong to that account: `/users/current` returns whichever account the credential belongs to. Other names keep `/users/<name>` and only get public data.
+
+### Music source
+
+`/api/music` reads from ListenBrainz by default. Its read API needs no key, and a ListenBrainz account can record Spotify plays. Last.fm stays available; since 1 December 2026 its read methods need a Last.fm Pro subscription on the account that owns the key.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MUSIC_SOURCE` | `listenbrainz` | `listenbrainz` or `lastfm`; any other value stops the startup |
+| `LISTENBRAINZ_USER` | not set | ListenBrainz account shown on the card. The card stays empty until it is set: the `user` parameter is a GitHub name and is not used to pick the ListenBrainz account |
+| `LASTFM_API_KEY` | not set | Only for `MUSIC_SOURCE=lastfm` |
+
+The card looks the same with both sources. For `7day` the top lists count the listens of the last seven days; longer periods use the ListenBrainz statistics (`1month` = `month`, `3month` = `quarter`, `6month` = `half_yearly`, `12month` = `year`, `overall` = `all_time`), which are updated once a day. With `7day` the play badge of the last track counts its plays in those seven days (Last.fm shows the lifetime count); with longer periods the badge is hidden. Covers come from the Cover Art Archive. `/api/status` keeps reporting the music source under `lastfm`.
+
+## Card options
+
+`border`, `border_color`, `style` and `badge_font` are accepted by the card endpoints (`/api/stats`, `/api/streak`, `/api/langs`, `/api/graph`, `/api/music`, `/api/pin`, `/api/layout/*`, `/api/badge`, `/api/banner`, `/api/contrib`); `focus_top` only by `/api/langs`. Where a property is listed, a deploy can change the default without touching the README links.
+
+| Parameter | Values | Default (property) | Effect |
+| --- | --- | --- | --- |
+| `border` | `true`, `false` | `false` (`stats.border.default`) | Draws the card outline; a `border_color` alone turns it on. Where the older `hide_border` is also accepted (not on `/api/badge`, `/api/layout/badges` or `/api/banner`), `border` takes precedence over it |
+| `border_color` | hex without `#` | the theme or built-in border colour | Outline colour when the border is on |
+| `style` | `soft`, `glass`, `crisp`, `classic` | `soft` (`stats.style.default`) | Corner radius, background texture and icon rendering. `classic` keeps the previous look |
+| `badge_font` | `sans`, `rounded`, `mono` | the style's font (`stats.style.badge-font`) | Font of the green total and daily time badges |
+| `focus_top` | `1` to `5` | `5` (`stats.weekly-focus.top`) | Languages listed in Weekly Focus in `real` mode; the rest is grouped as `Other` |
+
+Weekly Focus shows the real WakaTime distribution by default (`stats.weekly-focus.default-mode=real`); data and config entries (`stats.weekly-focus.ignored`) and hidden languages are counted in the `Other` row. The previous modes stay available through the same property.
+
+## Secret scanning
+
+CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the full history on every pull request and push to `main`; the `secrets-scan` job is part of `ci-ok`. To scan staged changes before each commit, install [pre-commit](https://pre-commit.com) and run `pre-commit install` once. Known false positives go in `.gitleaks.toml`; historical findings that were already revoked go in `.gitleaksignore`.
 
 ## Colour parameters
 

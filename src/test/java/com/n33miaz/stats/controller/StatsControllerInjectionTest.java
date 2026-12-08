@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,7 +30,7 @@ import com.n33miaz.stats.dto.StreakStatsDto;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.ShowcaseCatalog.RepoRef;
 import com.n33miaz.stats.service.ShowcaseCatalog.Showcase;
@@ -40,8 +41,10 @@ import com.n33miaz.stats.service.WakaTimeService;
 import reactor.core.publisher.Mono;
 
 // A different config name keeps the application's own property files out of these tests.
-@WebMvcTest(controllers = StatsController.class, properties = "spring.config.name=injection-test")
-@org.springframework.context.annotation.Import(com.n33miaz.stats.config.HttpCacheConfig.class)
+@WebMvcTest(controllers = StatsController.class, properties = { "spring.config.name=injection-test",
+        "stats.allowed-users=n33miaz,x\"><script>alert(1)</script>" })
+@org.springframework.context.annotation.Import({ com.n33miaz.stats.config.HttpCacheConfig.class,
+        com.n33miaz.stats.config.ClockConfig.class })
 class StatsControllerInjectionTest {
 
     private static final String PAYLOAD = "fff\" onmouseover=\"alert(1)";
@@ -57,7 +60,7 @@ class StatsControllerInjectionTest {
     @MockitoBean
     private WakaTimeService waka;
     @MockitoBean
-    private LastFmService lastFm;
+    private MusicService musicService;
     @MockitoBean
     private BadgeService badges;
     @MockitoBean
@@ -79,15 +82,16 @@ class StatsControllerInjectionTest {
                 new GithubResponse.Repository("demo", "Demo", 1, 1, null, null)));
         when(github.fetchUserStats(anyString())).thenReturn(Mono.just(
                 new GithubService.StatsData(1, 1, 1, 1, 1, new GithubService.Rank("A", 50))));
-        when(github.fetchStreakStats(anyString())).thenReturn(Mono.just(
+        when(github.fetchStreakStats(anyString(), any())).thenReturn(Mono.just(
                 new StreakStatsDto(1, 1, "range", 1, "range")));
         when(github.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of()));
         when(github.fetchContributions(anyString())).thenReturn(Mono.empty());
         when(waka.getAllTimeStats(anyString())).thenReturn(Mono.empty());
-        when(waka.getDailySummaries(anyString(), anyInt())).thenReturn(Mono.empty());
+        when(waka.getDailySummaries(anyString(), anyInt(), any())).thenReturn(Mono.empty());
         when(waka.getWeeklyStats(anyString())).thenReturn(Mono.just(
-                new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null))));
-        when(lastFm.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
+                new WakaTimeService.Timed<>(new WakaTimeStatsResponse(new WakaTimeStatsResponse.Data(List.of(), List.of(), null)),
+                        java.time.Instant.now())));
+        when(musicService.getDashboardData(anyString(), anyString())).thenReturn(Mono.empty());
         when(badges.getIconBase64(anyString())).thenReturn(Mono.just(""));
     }
 
@@ -111,10 +115,10 @@ class StatsControllerInjectionTest {
                 .param("username", "n33miaz").param("user", "n33miaz")
                 .param("repo", "demo").param("repo1", "a").param("repo2", "b").param("repo3", "c")
                 .param("icon", "java").param("icons", "java");
-        for (String name : List.of("title_color", "icon_color", "text_color", "bg_color", "border_color")) {
+        for (String name : List.of("title_color", "icon_color", "text_color", "bg_color", "border_color", "ring",
+                "fire", "currStreakNum", "sideNums", "sideLabels", "dates", "hours_color")) {
             request.param(name, PAYLOAD);
         }
-        // ring, fire and the other streak names are part of the registry
         com.n33miaz.stats.theme.ElementColors.all().forEach(element -> request.param(element.name(), PAYLOAD));
 
         String out = body(request);
@@ -184,6 +188,19 @@ class StatsControllerInjectionTest {
         String out = body(get("/api/langs").param("username", "n33miaz").param("waka_user", BREAKOUT));
 
         assertFalse(out.contains("<script>"), out);
+        assertTrue(out.contains("wakatime.com/@x&quot;"), out);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/stats", "/api/streak", "/api/layout/stats", "/api/langs", "/api/graph" })
+    void disallowedWakaUserNeverReachesWakaTime(String route) throws Exception {
+        for (String wakaUser : List.of("current", "someone-else")) {
+            String out = body(get(route).param("username", "n33miaz").param("waka_user", wakaUser));
+
+            assertTrue(out.contains("Access Restricted"), out);
+        }
+
+        verifyNoInteractions(waka);
     }
 
     @Test

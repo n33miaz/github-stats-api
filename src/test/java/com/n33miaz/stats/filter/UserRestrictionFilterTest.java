@@ -47,6 +47,44 @@ class UserRestrictionFilterTest {
         });
     }
 
+    @Test
+    void wakaUserAcceptsOnlyAllowedUsers() {
+        runner.run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            assertAccepted(filter, "username", DEFAULT_ALLOWED_USER);
+            assertAccepted(filter, "waka_user", DEFAULT_ALLOWED_USER);
+            assertAccepted(filter, "waka_user", DEFAULT_ALLOWED_USER.toUpperCase(Locale.ROOT));
+            assertRejected(filter, "waka_user", "current");
+            assertRejected(filter, "waka_user", "CURRENT");
+            assertRejected(filter, "waka_user", "someone-else");
+            assertRejected(filter, "waka_user", "");
+        });
+    }
+
+    @Test
+    void currentIsRefusedEvenWhenListed() {
+        runner.withPropertyValues("stats.allowed-users=alice,Current").run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            assertAccepted(filter, "waka_user", "alice");
+            for (String param : new String[] { "username", "user", "login", "waka_user" }) {
+                assertRejected(filter, param, "current");
+            }
+        });
+    }
+
+    @Test
+    void everyValueOfARepeatedParameterIsChecked() {
+        runner.run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            for (String param : new String[] { "username", "user", "login", "waka_user" }) {
+                assertRejected(filter, param, DEFAULT_ALLOWED_USER, "current");
+            }
+        });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "", "  ", " , ," })
     void listWithoutUsernamesKeepsTheDefault(String configured) {
@@ -82,19 +120,19 @@ class UserRestrictionFilterTest {
         assertThat(chain.getRequest()).as("%s=%s", param, value).isNotNull();
     }
 
-    private static void assertRejected(UserRestrictionFilter filter, String param, String value) throws Exception {
+    private static void assertRejected(UserRestrictionFilter filter, String param, String... values) throws Exception {
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        filter.doFilter(request(param, value), response, chain);
+        filter.doFilter(request(param, values), response, chain);
 
-        assertThat(chain.getRequest()).as("%s=%s", param, value).isNull();
+        assertThat(chain.getRequest()).as("%s=%s", param, String.join("&", values)).isNull();
         assertThat(response.getContentType()).startsWith("image/svg+xml");
     }
 
-    private static MockHttpServletRequest request(String param, String value) {
+    private static MockHttpServletRequest request(String param, String... values) {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/stats");
-        request.addParameter(param, value);
+        request.addParameter(param, values);
         return request;
     }
 }

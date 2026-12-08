@@ -124,11 +124,11 @@ class WeeklyFocusTest {
     }
 
     @Test
-    void unknownOrMissingFocusFallsBackToTime() {
-        assertEquals(Mode.TIME, Mode.DEFAULT);
-        assertEquals(Mode.TIME, Mode.parse(null));
-        assertEquals(Mode.TIME, Mode.parse(""));
-        assertEquals(Mode.TIME, Mode.parse("nonsense"));
+    void unknownOrMissingFocusFallsBackToReal() {
+        assertEquals(Mode.REAL, Mode.DEFAULT);
+        assertEquals(Mode.REAL, Mode.parse(null));
+        assertEquals(Mode.REAL, Mode.parse(""));
+        assertEquals(Mode.REAL, Mode.parse("nonsense"));
         assertEquals(Mode.TIME, Mode.parse("time"));
         assertEquals(Mode.CODE, Mode.parse("CODE"));
         assertEquals(Mode.HYBRID, Mode.parse(" hybrid "));
@@ -227,5 +227,57 @@ class WeeklyFocusTest {
     void emptyDataGivesAnEmptySplit() {
         assertTrue(WeeklyFocus.compute(null, Set.of(), Mode.TIME).isEmpty());
         assertTrue(WeeklyFocus.compute(data(), Set.of(), Mode.GROUPED).isEmpty());
+    }
+
+    /** The week served on 07/12: TypeScript and Python are the only entries outside the old hidden and ignored lists. */
+    private static Data agentHeavyWeek() {
+        return data(
+                new Item("Other", 45, "15 hrs"),
+                new Item("TypeScript", 25, "8 hrs 20 mins"),
+                new Item("PowerShell", 12, "4 hrs"),
+                new Item("Markdown", 9, "3 hrs"),
+                new Item("JSON", 6, "2 hrs"),
+                new Item("Python", 3, "1 hr"));
+    }
+
+    @Test
+    void realModeIsTheDefault() {
+        assertEquals(Mode.REAL, Mode.DEFAULT);
+        assertEquals(Mode.REAL, Mode.parse(null));
+    }
+
+    @Test
+    void realModeShowsEveryLanguageWithItsOwnShareAndOtherLast() {
+        List<Item> out = WeeklyFocus.compute(agentHeavyWeek(), Set.of(), Mode.REAL, 5);
+        assertEquals(List.of("TypeScript", "PowerShell", "Markdown", "JSON", "Python", "Other"),
+                out.stream().map(Item::name).toList());
+        assertEquals(25.0, percentOf(out, "TypeScript"), 0.001);
+        assertEquals(45.0, percentOf(out, "Other"), 0.001);
+        assertEquals(100.0, sum(out), 0.001);
+    }
+
+    @Test
+    void realModeNeverInflatesTheOnlyVisibleLanguageToTheWholeWeek() {
+        Set<String> oldDefaults = WeeklyFocus.parseNames("PowerShell,Markdown," + WeeklyFocus.DEFAULT_IGNORED);
+        List<Item> out = WeeklyFocus.compute(agentHeavyWeek(), oldDefaults, Mode.REAL, 5);
+        assertEquals(List.of("TypeScript", "Python", "Other"), out.stream().map(Item::name).toList());
+        assertEquals(25.0, percentOf(out, "TypeScript"), 0.001);
+        assertEquals("8 hrs 20 mins", out.get(0).text());
+    }
+
+    @Test
+    void realModeTopIsClampedAndFoldsTheRestIntoOther() {
+        List<Item> one = WeeklyFocus.compute(agentHeavyWeek(), Set.of(), Mode.REAL, 0);
+        assertEquals(List.of("TypeScript", "Other"), one.stream().map(Item::name).toList());
+        assertEquals(75.0, percentOf(one, "Other"), 0.001);
+        List<Item> many = WeeklyFocus.compute(agentHeavyWeek(), Set.of(), Mode.REAL, 99);
+        assertEquals(WeeklyFocus.MAX_TOP + 1, many.size());
+    }
+
+    @Test
+    void realModeWithoutOtherTimeHasNoOtherRow() {
+        List<Item> out = WeeklyFocus.compute(data(new Item("Java", 60, "6 hrs"), new Item("Go", 40, "4 hrs")),
+                Set.of(), Mode.REAL, 5);
+        assertEquals(List.of("Java", "Go"), out.stream().map(Item::name).toList());
     }
 }

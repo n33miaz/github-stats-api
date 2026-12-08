@@ -40,7 +40,7 @@ class SvgServiceSnapshotTest {
     void defaultOutputMatchesSnapshot(SampleCard card) throws Exception {
         SvgService service = new SvgService(SampleCard.CLOCK);
         String actual = card.render(service, java.util.Map.of());
-        Path file = Path.of("src/test/resources/snapshots", card.name().toLowerCase(Locale.ROOT) + "-default.svg");
+        Path file = Path.of("src/test/resources/snapshots/cards", card.name().toLowerCase(Locale.ROOT) + "-default.svg");
         if (!Files.exists(file)) {
             Files.writeString(file, actual, StandardCharsets.UTF_8);
             fail("Snapshot created, run again: " + file);
@@ -54,7 +54,7 @@ class SvgServiceSnapshotTest {
         request.addParameter("username", "someone-else");
         MockHttpServletResponse response = new MockHttpServletResponse();
         new UserRestrictionFilter("sample-user").doFilter(request, response, new MockFilterChain());
-        Path file = Path.of("src/test/resources/snapshots/denied-default.svg");
+        Path file = Path.of("src/test/resources/snapshots/cards/denied-default.svg");
         String actual = response.getContentAsString(StandardCharsets.UTF_8).replace("\r\n", "\n");
         if (!Files.exists(file)) {
             Files.writeString(file, actual, StandardCharsets.UTF_8);

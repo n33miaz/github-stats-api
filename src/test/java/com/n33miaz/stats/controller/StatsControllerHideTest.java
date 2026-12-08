@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -29,7 +30,7 @@ import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
@@ -50,7 +51,7 @@ class StatsControllerHideTest {
     @MockitoBean
     WakaTimeService wakaTimeService;
     @MockitoBean
-    LastFmService lastFmService;
+    MusicService musicService;
     @MockitoBean
     BadgeService badgeService;
     @MockitoBean
@@ -61,19 +62,29 @@ class StatsControllerHideTest {
     @BeforeEach
     void stubServices() {
         when(githubService.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of()));
-        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeStatsResponse(
+        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeStatsResponse(
                 new WakaTimeStatsResponse.Data(List.of(
                         new WakaTimeStatsResponse.Item("Java", 30, "3 hrs"),
                         new WakaTimeStatsResponse.Item("Python", 10, "1 hr"),
                         new WakaTimeStatsResponse.Item("PowerShell", 20, "2 hrs"),
                         new WakaTimeStatsResponse.Item("Markdown", 30, "3 hrs"),
-                        new WakaTimeStatsResponse.Item("JSON", 10, "1 hr")), List.of(), null))));
+                        new WakaTimeStatsResponse.Item("JSON", 10, "1 hr")), List.of(), null)), Instant.now())));
     }
 
     private String card(String hide) throws Exception {
+        return card(hide, null, null);
+    }
+
+    private String card(String hide, String focus, String top) throws Exception {
         MockHttpServletRequestBuilder request = get("/api/langs").param("username", "demo");
         if (hide != null) {
             request.param("hide", hide);
+        }
+        if (focus != null) {
+            request.param("focus", focus);
+        }
+        if (top != null) {
+            request.param("focus_top", top);
         }
         MvcResult result = mockMvc.perform(request).andReturn();
         if (result.getRequest().isAsyncStarted()) {
@@ -94,21 +105,63 @@ class StatsControllerHideTest {
     }
 
     @Test
-    void powerShellAndMarkdownAreHiddenByDefaultAndNoTimeIsLost() throws Exception {
-        // 10 hrs in, 10 hrs out: the 6 hrs hidden or ignored are split 3:1.
-        assertEquals(List.of("Java=7 hrs 30 mins", "Python=2 hrs 30 mins"), legend(card(null)));
+    void defaultShowsTheRealSplitWithoutHidingOrRedistributing() throws Exception {
+        assertEquals(List.of("Java=3 hrs", "Markdown=3 hrs", "PowerShell=2 hrs", "Python=1 hrs", "Other=1 hrs"),
+                legend(card(null)));
     }
 
     @Test
-    void emptyHideShowsEveryLanguage() throws Exception {
+    void hiddenLanguagesJoinTheOtherRowInRealMode() throws Exception {
+        assertEquals(List.of("Java=3 hrs", "Python=1 hrs", "Other=6 hrs"),
+                legend(card("PowerShell,Markdown")));
+    }
+
+    @Test
+    void focusTopMovesTheRestIntoTheOtherRow() throws Exception {
+        assertEquals(List.of("Java=3 hrs", "Markdown=3 hrs", "Other=4 hrs"), legend(card(null, null, "2")));
+    }
+
+    @Test
+    void timeModeStillHandsHiddenTimeToTheOthers() throws Exception {
+        // 10 hrs in, 10 hrs out: the 6 hrs hidden or ignored are split 3:1.
+        assertEquals(List.of("Java=7 hrs 30 mins", "Python=2 hrs 30 mins"),
+                legend(card("PowerShell,Markdown", "time", null)));
+    }
+
+    @Test
+    void timeModeWithEmptyHideShowsEveryLanguage() throws Exception {
         // Markdown keeps 30% of its share again; JSON stays ignored.
         assertEquals(List.of("Java=4 hrs 33 mins", "PowerShell=3 hrs 2 mins", "Python=1 hrs 31 mins",
-                "Markdown=54 mins"), legend(card("")));
+                "Markdown=54 mins"), legend(card("", "time", null)));
     }
 
     @Test
-    void hideParameterReplacesTheDefaultList() throws Exception {
+    void timeModeHideParameterReplacesTheDefaultList() throws Exception {
         assertEquals(List.of("Java=5 hrs 27 mins", "PowerShell=3 hrs 38 mins", "Markdown=54 mins"),
-                legend(card("python")));
+                legend(card("python", "time", null)));
+    }
+
+    private String raw(String query) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/langs?username=demo&" + query)).andReturn();
+        if (result.getRequest().isAsyncStarted()) {
+            result = mockMvc.perform(asyncDispatch(result)).andReturn();
+        }
+        return result.getResponse().getContentAsString();
+    }
+
+    @Test
+    void borderIsOffByDefaultAndOnWithTheChosenColour() throws Exception {
+        org.junit.jupiter.api.Assertions.assertTrue(raw("x=1").contains("stroke-opacity=\"0\""));
+        String bordered = raw("border=true&border_color=ff0000");
+        org.junit.jupiter.api.Assertions.assertTrue(bordered.contains("stroke=\"#ff0000\" stroke-opacity=\"1\""));
+        org.junit.jupiter.api.Assertions.assertTrue(raw("border_color=00ff00").contains("stroke=\"#00ff00\" stroke-opacity=\"1\""));
+        org.junit.jupiter.api.Assertions.assertTrue(raw("hide_border=true&border_color=00ff00").contains("stroke-opacity=\"0\""));
+    }
+
+    @Test
+    void styleParameterReachesTheServedCard() throws Exception {
+        org.junit.jupiter.api.Assertions.assertTrue(raw("x=1").contains("url(#cs-tex)"));
+        org.junit.jupiter.api.Assertions.assertFalse(raw("style=classic").contains("url(#cs-tex)"));
+        org.junit.jupiter.api.Assertions.assertTrue(raw("style=glass").contains("<radialGradient id=\"cs-tex\""));
     }
 }

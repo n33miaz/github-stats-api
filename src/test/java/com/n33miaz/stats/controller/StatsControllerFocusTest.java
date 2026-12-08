@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +28,7 @@ import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.GithubService;
-import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
 import com.n33miaz.stats.service.SvgService;
 import com.n33miaz.stats.service.TypingService;
@@ -48,7 +49,7 @@ class StatsControllerFocusTest {
     @MockitoBean
     WakaTimeService wakaTimeService;
     @MockitoBean
-    LastFmService lastFmService;
+    MusicService musicService;
     @MockitoBean
     BadgeService badgeService;
     @MockitoBean
@@ -59,10 +60,10 @@ class StatsControllerFocusTest {
     @BeforeEach
     void stubServices() {
         when(githubService.fetchTopLanguages(anyString())).thenReturn(Mono.just(List.of()));
-        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeStatsResponse(
+        when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeService.Timed<>(new WakaTimeStatsResponse(
                 new WakaTimeStatsResponse.Data(List.of(
                         new WakaTimeStatsResponse.Item("TypeScript", 60, "6 hrs"),
-                        new WakaTimeStatsResponse.Item("Shell", 40, "4 hrs")), List.of(), null))));
+                        new WakaTimeStatsResponse.Item("Shell", 40, "4 hrs")), List.of(), null)), Instant.now())));
     }
 
     private String card(String focus) throws Exception {
