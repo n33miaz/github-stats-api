@@ -70,7 +70,7 @@ enum SampleCard {
     }
 
     private static WakaTimeSummaryResponse codingTime() {
-        return new WakaTimeSummaryResponse(List.of(day("2025-03-08", 7200), day("2025-03-10", 7200)));
+        return new WakaTimeSummaryResponse(List.of(day("2025-03-08", 14400), day("2025-03-10", 7200)));
     }
 
     private static WakaTimeSummaryResponse.Summary day(String date, double seconds) {

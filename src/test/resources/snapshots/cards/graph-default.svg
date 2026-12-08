@@ -62,7 +62,7 @@
     </g>
 
     <g class="fade-in d-2">
-        <line x1='60' y1='250' x2='740' y2='250' class='grid' /><line x1='60' y1='203' x2='740' y2='203' class='grid' /><line x1='60' y1='155' x2='740' y2='155' class='grid' /><line x1='60' y1='108' x2='740' y2='108' class='grid' /><line x1='60' y1='60' x2='740' y2='60' class='grid' /><line x1='173.33' y1='60' x2='173.33' y2='250' class='grid' /><line x1='286.67' y1='60' x2='286.67' y2='250' class='grid' /><line x1='400.00' y1='60' x2='400.00' y2='250' class='grid' /><line x1='513.33' y1='60' x2='513.33' y2='250' class='grid' /><line x1='626.67' y1='60' x2='626.67' y2='250' class='grid' /> <text x='50' y='254' text-anchor='end' class='axis-text'>0</text><text x='750' y='254' text-anchor='start' class='axis-text'>0m</text><text x='50' y='207' text-anchor='end' class='axis-text'>5</text><text x='750' y='207' text-anchor='start' class='axis-text'>30m</text><text x='50' y='159' text-anchor='end' class='axis-text'>10</text><text x='750' y='159' text-anchor='start' class='axis-text'>1h</text><text x='50' y='112' text-anchor='end' class='axis-text'>15</text><text x='750' y='112' text-anchor='start' class='axis-text'>1h 30m</text><text x='50' y='64' text-anchor='end' class='axis-text'>20</text><text x='750' y='64' text-anchor='start' class='axis-text'>2h</text> <text x='60.00' y='285' text-anchor='start' class='axis-text'>04/03</text><text x='173.33' y='285' text-anchor='middle' class='axis-text'>05/03</text><text x='286.67' y='285' text-anchor='middle' class='axis-text'>06/03</text><text x='400.00' y='285' text-anchor='middle' class='axis-text'>07/03</text><text x='513.33' y='285' text-anchor='middle' class='axis-text'>08/03</text><text x='626.67' y='285' text-anchor='middle' class='axis-text'>09/03</text><text x='740.00' y='285' text-anchor='end' class='axis-text'>10/03</text>
+        <line x1='60' y1='250' x2='740' y2='250' class='grid' /><line x1='60' y1='203' x2='740' y2='203' class='grid' /><line x1='60' y1='155' x2='740' y2='155' class='grid' /><line x1='60' y1='108' x2='740' y2='108' class='grid' /><line x1='60' y1='60' x2='740' y2='60' class='grid' /><line x1='173.33' y1='60' x2='173.33' y2='250' class='grid' /><line x1='286.67' y1='60' x2='286.67' y2='250' class='grid' /><line x1='400.00' y1='60' x2='400.00' y2='250' class='grid' /><line x1='513.33' y1='60' x2='513.33' y2='250' class='grid' /><line x1='626.67' y1='60' x2='626.67' y2='250' class='grid' /> <text x='50' y='254' text-anchor='end' class='axis-text'>0</text><text x='750' y='254' text-anchor='start' class='axis-text'>0m</text><text x='50' y='207' text-anchor='end' class='axis-text'>5</text><text x='750' y='207' text-anchor='start' class='axis-text'>1h</text><text x='50' y='159' text-anchor='end' class='axis-text'>10</text><text x='750' y='159' text-anchor='start' class='axis-text'>2h</text><text x='50' y='112' text-anchor='end' class='axis-text'>15</text><text x='750' y='112' text-anchor='start' class='axis-text'>3h</text><text x='50' y='64' text-anchor='end' class='axis-text'>20</text><text x='750' y='64' text-anchor='start' class='axis-text'>4h</text> <text x='60.00' y='285' text-anchor='start' class='axis-text'>04/03</text><text x='173.33' y='285' text-anchor='middle' class='axis-text'>05/03</text><text x='286.67' y='285' text-anchor='middle' class='axis-text'>06/03</text><text x='400.00' y='285' text-anchor='middle' class='axis-text'>07/03</text><text x='513.33' y='285' text-anchor='middle' class='axis-text'>08/03</text><text x='626.67' y='285' text-anchor='middle' class='axis-text'>09/03</text><text x='740.00' y='285' text-anchor='end' class='axis-text'>10/03</text>
     </g>
 
     <defs>
@@ -73,7 +73,7 @@
     </defs>
 
     <path d="M 60.00 250.00 C 82.67 250.00, 128.00 250.00, 173.33 250.00 C 218.67 250.00, 241.33 250.00, 286.67 250.00 C 332.00 250.00, 354.67 251.90, 400.00 250.00 C 445.33 248.10, 468.00 240.50, 513.33 240.50 C 558.67 240.50, 581.33 267.10, 626.67 250.00 C 672.00 232.90, 717.33 174.00, 740.00 155.00 L 740.00 250 L 60 250 Z" fill="url(#gradCommits)" class="area-path" />
-    <path d="M 60.00 250.00 C 82.67 250.00, 128.00 250.00, 173.33 250.00 C 218.67 250.00, 241.33 250.00, 286.67 250.00 C 332.00 250.00, 354.67 288.00, 400.00 250.00 C 445.33 212.00, 468.00 60.00, 513.33 60.00 C 558.67 60.00, 581.33 250.00, 626.67 250.00 C 672.00 250.00, 717.33 98.00, 740.00 60.00" fill="none" stroke="#39d353" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
+    <path d="M 60.00 250.00 C 82.67 250.00, 128.00 250.00, 173.33 250.00 C 218.67 250.00, 241.33 250.00, 286.67 250.00 C 332.00 250.00, 354.67 288.00, 400.00 250.00 C 445.33 212.00, 468.00 60.00, 513.33 60.00 C 558.67 60.00, 581.33 231.00, 626.67 250.00 C 672.00 269.00, 717.33 174.00, 740.00 155.00" fill="none" stroke="#39d353" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
     <path d="M 60.00 250.00 C 82.67 250.00, 128.00 250.00, 173.33 250.00 C 218.67 250.00, 241.33 250.00, 286.67 250.00 C 332.00 250.00, 354.67 251.90, 400.00 250.00 C 445.33 248.10, 468.00 240.50, 513.33 240.50 C 558.67 240.50, 581.33 267.10, 626.67 250.00 C 672.00 232.90, 717.33 174.00, 740.00 155.00" fill="none" stroke="#762075" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
 
     <g class="point-group" transform="translate(60.00, 250.00)">
@@ -113,7 +113,7 @@
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 3.53s" />
     <g class="tooltip-container" transform="translate(0, 20)">
         <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
-        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>08/03</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 2h 00m</text>
+        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>08/03</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 4h 00m</text>
     </g>
 </g>
 <g class="point-group" transform="translate(513.33, 240.50)">
@@ -132,20 +132,12 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>09/03</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 0</text>
     </g>
 </g>
-<g class="point-group" transform="translate(740.00, 60.00)">
-    <circle cx="0" cy="0" r="15.00" fill="transparent" />
-    <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 5.20s" />
-    <g class="tooltip-container" transform="translate(-45, 20)">
-        <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
-        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>10/03</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 2h 00m</text>
-    </g>
-</g>
 <g class="point-group" transform="translate(740.00, 155.00)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
-    <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 5.20s" />
-    <g class="tooltip-container" transform="translate(-45, -60)">
-        <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
-        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>10/03</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 10</text>
+    <circle cx="0" cy="0" r="5" fill="#ffffff" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 5.20s" />
+    <g class="tooltip-container" transform="translate(-45, -76)">
+        <rect x="-62" y="0" width="125" height="64" class="tooltip-box" />
+        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>10/03</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 10</text><text x='0' y='54' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 2h 00m</text>
     </g>
 </g>
 

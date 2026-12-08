@@ -19,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import com.n33miaz.stats.style.CardStyle;
 import com.n33miaz.stats.theme.ElementColors;
 
 class ElementColorRenderingTest {
@@ -66,7 +67,20 @@ class ElementColorRenderingTest {
                         "font: 600 10px 'Segoe UI', Ubuntu, Sans-Serif; " + css),
                 on(SampleCard.LANGS, "value_color", "font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; " + css + " }\n    .center-lbl"),
                 on(SampleCard.LANGS, "desc_color", ".desc { font: 400 13px 'Segoe UI', Ubuntu, Sans-Serif; " + css),
-                on(SampleCard.LANGS, "divider_color", stroke + " stroke-width=\"1\""));
+                on(SampleCard.LANGS, "divider_color", stroke + " stroke-width=\"1\""),
+                on(SampleCard.BANNER_MONOGRAM, "logo_color", fill + " fill-opacity=\"0.15\" " + stroke, css),
+                on(SampleCard.MUSIC, "badge_color", fill + " fill-opacity=\"0.15\"", "font-weight=\"bold\" " + fill,
+                        "font-weight=\"600\" " + fill),
+                on(SampleCard.MUSIC, "divider_color", stroke + " stroke-width=\"1\" stroke-opacity=\"0.2\""),
+                on(SampleCard.GRAPH, "commits_color", stroke + " stroke-width=\"4\"", "stop-color=\"#" + NEW + "\""),
+                on(SampleCard.GRAPH, "grid_color", ".grid { stroke: #" + NEW + ";"),
+                on(SampleCard.GRAPH, "overlap_point_color", "r=\"5\" " + fill),
+                on(SampleCard.GRAPH, "tooltip_bg_color", ".tooltip-box { " + css),
+                on(SampleCard.GRAPH, "tooltip_border_color", "stroke: #" + NEW + "; stroke-width: 1px;"),
+                on(SampleCard.GRAPH, "tooltip_date_color",
+                        ".tooltip-header { font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; " + css),
+                on(SampleCard.GRAPH, "tooltip_text_color",
+                        ".tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; " + css));
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -77,6 +91,16 @@ class ElementColorRenderingTest {
         assertNotEquals(card.render(service, Map.of()), actual);
         for (String snippet : snippets) {
             assertTrue(normalize(actual).contains(normalize(snippet)), snippet + " not in " + actual);
+        }
+    }
+
+    @Test
+    void badgeFontKeepsTheBadgeColour() {
+        for (SampleCard card : List.of(SampleCard.STATS, SampleCard.STREAK, SampleCard.MUSIC)) {
+            String styled = CardStyle.apply(card.render(service, Map.of("badge_color", NEW)),
+                    CardStyle.Variant.SOFT, CardStyle.BadgeFont.MONO);
+
+            assertTrue(styled.contains("class=\"cs-time\" fill=\"#" + NEW + "\""), card + ": " + styled);
         }
     }
 

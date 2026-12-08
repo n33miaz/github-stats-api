@@ -44,17 +44,24 @@ public final class ElementColors {
         add(m, "value_color", "Values, pin footer text and language count (default: the element's usual colour)",
                 stats + " " + pins + " langs");
         add(m, "desc_color", "Description, language shares and 'No Data' (default: text colour)", pins + " langs");
-        add(m, "badge_color", "Coding time badge (default: 39d353)",
-                "stats " + streak);
-        add(m, "divider_color", "Column dividers (default: text colour)", streak + " langs");
+        add(m, "badge_color", "Coding time badge; plays and period badges of the music card (default: 39d353)",
+                "stats " + streak + " music");
+        add(m, "divider_color", "Column dividers (default: text colour)", streak + " langs music");
         add(m, "lang_color", "Language dot of a pin (default: language colour)", pins);
         addList(m, "lang_colors", "Comma separated colours of the Most Used chart, by position", "langs");
         addList(m, "focus_colors", "Comma separated colours of the Weekly Focus chart, by position", "langs");
-        add(m, "logo_color", "Banner logo (default: title colour)", banner);
+        add(m, "logo_color", "Banner logo or monogram (default: title colour)", banner);
         add(m, "arrow_color", "Banner arrows (default: 39d353)", banner);
         add(m, "tag_color", "Banner tag text (default: title colour)", banner);
         add(m, "tag_bg_color", "Banner tag fill (default: title colour)", banner);
         add(m, "tag_border_color", "Banner tag border (default: title colour)", banner);
+        add(m, "commits_color", "Commits line, area and points (default: title colour)", "graph");
+        add(m, "grid_color", "Grid lines (default: title colour)", "graph");
+        add(m, "overlap_point_color", "Point where commits and coding time meet (default: ffffff)", "graph");
+        add(m, "tooltip_bg_color", "Tooltip fill (default: 0d1117)", "graph");
+        add(m, "tooltip_border_color", "Tooltip border (default: 30363d)", "graph");
+        add(m, "tooltip_date_color", "Tooltip date (default: c9d1d9)", "graph");
+        add(m, "tooltip_text_color", "Tooltip values (default: 8b949e)", "graph");
         return m;
     }
 
