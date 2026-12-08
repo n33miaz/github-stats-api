@@ -58,6 +58,8 @@ public class StatsController {
     private static final Pattern HEX_COLOR = Pattern.compile("^(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
     private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)", Pattern.CASE_INSENSITIVE);
     private static final Set<String> TIME_ZONES = ZoneId.getAvailableZoneIds();
+    static final String BORDER_DESCRIPTION = "Draw the border: true or false (default: a given border_color turns it on, else stats.border.default, false)";
+
     private static final String TIME_ZONE_DESCRIPTION = "IANA time zone for local dates (defaults to app.timezone)";
 
     @Autowired
@@ -87,7 +89,10 @@ public class StatsController {
     @Autowired
     private CardCacheProperties cardCache = new CardCacheProperties();
 
-    @Value("${stats.weekly-focus.default-mode:time}")
+    @Autowired(required = false)
+    private BorderPolicy borders = new BorderPolicy(false);
+
+    @Value("${stats.weekly-focus.default-mode:real}")
     private String defaultFocusMode;
 
     @Value("${stats.weekly-focus.hide:" + WeeklyFocus.DEFAULT_HIDDEN + "}")
@@ -95,6 +100,9 @@ public class StatsController {
 
     @Value("${stats.weekly-focus.ignored:" + WeeklyFocus.DEFAULT_IGNORED + "}")
     private String ignoredLanguages;
+
+    @Value("${stats.weekly-focus.top:" + WeeklyFocus.DEFAULT_TOP + "}")
+    private int defaultFocusTop = WeeklyFocus.DEFAULT_TOP;
 
     @Operation(summary = "Teste de SVG", description = "Gera um SVG simples para testar se a API está respondendo.")
     @GetMapping("/test")
@@ -119,22 +127,24 @@ public class StatsController {
             @Parameter(description = "Cor do texto (hex)") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo (hex)") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda (hex)") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Mostrar descrição") @RequestParam(defaultValue = "true") boolean show_description,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         return githubService.fetchRepository(username, repo)
                 .map(repository -> {
                     String svg = svgService.generateRepoCard(
-                            repository, colors, hide_border, show_description,
+                            repository, colors, noBorder, show_description,
                             custom_title, title_size, min_width, max_width);
                     return createSvgResponse(svg, CardCacheProperties.OTHERS);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Repo...", 400, 120, colors,
-                            hide_border);
+                            noBorder);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
@@ -160,8 +170,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
@@ -173,12 +185,12 @@ public class StatsController {
                 return githubService.fetchRepository(username, repoName)
                         .map(repository -> {
                             String svg = svgService.generateRepoCard(
-                                    repository, colors, hide_border, true,
+                                    repository, colors, noBorder, true,
                                     customTitle, 30, 300, 400);
                             return new com.n33miaz.stats.service.SvgService.SvgMergeItem(svg, repoUrl);
                         })
                         .switchIfEmpty(Mono.just(new com.n33miaz.stats.service.SvgService.SvgMergeItem(
-                                svgService.generateLoadingCard("Repo not found", 300, 150, colors, hide_border),
+                                svgService.generateLoadingCard("Repo not found", 300, 150, colors, noBorder),
                                 repoUrl)));
             }
         };
@@ -207,8 +219,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         if (!"row".equalsIgnoreCase(layout)) {
             return Mono.just(ResponseEntity.badRequest().build());
@@ -226,7 +240,7 @@ public class StatsController {
 
         Mono<SvgService.SvgMergeItem> banner = showcaseBanner(preset.banner(), preset.icon(), colors, degraded);
         Mono<List<SvgService.SvgMergeItem>> pins = Flux.fromIterable(preset.pins())
-                .concatMap(repo -> showcasePin(repo, colors, hide_border, degraded))
+                .concatMap(repo -> showcasePin(repo, colors, noBorder, degraded))
                 .collectList();
 
         return Mono.zip(banner, pins).map(tuple -> {
@@ -327,14 +341,20 @@ public class StatsController {
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
-            @Parameter(description = "Icon: none, book (default), monogram or a badge icon name; an unknown name draws none") @RequestParam(required = false) String icon) {
+            @Parameter(description = "Icon: none, book (default), monogram or a badge icon name; an unknown name draws none") @RequestParam(required = false) String icon,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
+            @Parameter(description = "Border colour (hex)") @RequestParam(required = false) String border_color) {
+        boolean noBorder = borders.hide(border, null, border_color);
+        String frameColor = requestColors(theme, null, null, null, null, border_color).getOrDefault("border_color", "30363d");
 
         Map<String, String> colors = requestColors(theme, title_color, null, text_color, null, null);
 
         String linkUrl = DEFAULT_BANNER_LINK;
 
         return bannerIcon(icon, SvgService.BANNER_ICON_BOOK, new AtomicBoolean()).map(resolved -> createSvgResponse(
-                svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl, resolved),
+                noBorder ? svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl, resolved)
+                        : svgService.withFrame(svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl,
+                                resolved), frameColor, 12),
                 CardCacheProperties.OTHERS));
     }
 
@@ -388,8 +408,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
@@ -404,13 +426,13 @@ public class StatsController {
                     var notice = wakaNotice(time.timed());
 
                     String svg = svgService.withFootnote(
-                            svgService.generateStatsCard(stats, colors, hide_border, time.value()),
+                            svgService.generateStatsCard(stats, colors, noBorder, time.value()),
                             notice.text(), colors);
                     return createStatsResponse(svg, notice);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 450, 220, colors,
-                            hide_border);
+                            noBorder);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
@@ -439,8 +461,10 @@ public class StatsController {
             @Parameter(description = "Cor dos labels laterais") @RequestParam(required = false) String sideLabels,
             @Parameter(description = "Cor das datas") @RequestParam(required = false) String dates,
             @Parameter(description = "Tempo codado (override manual)") @RequestParam(required = false) String timeCoded,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, null, text_color, bg_color, border_color);
         putColor(colors, "ring", ring, title_color);
@@ -466,14 +490,14 @@ public class StatsController {
                     var time = tuple.getT2();
                     var notice = wakaNotice(time.timed());
                     String svg = svgService.withFootnote(
-                            svgService.generateStreakCard(stats, colors, hide_border, time.value(),
+                            svgService.generateStreakCard(stats, colors, noBorder, time.value(),
                                     requestTime.toLocalTime()),
                             notice.text(), colors);
                     return createStatsResponse(svg, notice);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Streak...", 450, 220, colors,
-                            hide_border);
+                            noBorder);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
@@ -495,8 +519,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
@@ -523,10 +549,10 @@ public class StatsController {
                     int height = svgService.statsCardHeight(
                             StringUtils.hasLength(allTime.value()) || StringUtils.hasLength(today.value()));
                     String stats = svgService.withFootnote(
-                            svgService.generateStatsCard(tuple.getT1(), colors, hide_border, allTime.value(), height),
+                            svgService.generateStatsCard(tuple.getT1(), colors, noBorder, allTime.value(), height),
                             allTimeNotice.text(), colors);
                     String streak = svgService.withFootnote(
-                            svgService.generateStreakCard(tuple.getT3(), colors, hide_border, today.value(),
+                            svgService.generateStreakCard(tuple.getT3(), colors, noBorder, today.value(),
                                     requestTime.toLocalTime(), height),
                             todayNotice.text(), colors);
                     String merged = svgService.mergeSvgsHorizontal(List.of(
@@ -551,7 +577,9 @@ public class StatsController {
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Link ao clicar (opcional)") @RequestParam(required = false) String link,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, null, border_color);
 
         Map<String, String> colors = requestColors(theme, null, null, text_color, bg_color, border_color);
 
@@ -560,7 +588,7 @@ public class StatsController {
         return badgeService.getIconBase64(icon)
                 .defaultIfEmpty("")
                 .map(base64 -> {
-                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, safeLink(link));
+                    String svg = svgService.generateStandaloneBadge(finalLabel, base64, colors, safeLink(link), noBorder);
                     return createSvgResponse(svg, CardCacheProperties.BADGES);
                 });
     }
@@ -576,7 +604,9 @@ public class StatsController {
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, null, border_color);
 
         Map<String, String> colors = requestColors(theme, null, null, text_color, bg_color, border_color);
 
@@ -606,7 +636,7 @@ public class StatsController {
             }
             return items;
         }).map(items -> {
-            String svg = svgService.generateBadgesGrid(items, width, gap, colors, false);
+            String svg = svgService.generateBadgesGrid(items, width, gap, colors, noBorder);
             return createSvgResponse(svg, CardCacheProperties.BADGES);
         });
     }
@@ -623,16 +653,21 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
-            @Parameter(description = "Weekly focus mode: time, code, grouped or hybrid (default: stats.weekly-focus.default-mode, time)") @RequestParam(required = false) String focus,
-            @Parameter(description = "Comma-separated languages hidden from the weekly focus, their time going to the others; empty hides none (default: stats.weekly-focus.hide, PowerShell,Markdown)") @RequestParam(required = false) String hide,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
+            @Parameter(description = "Weekly focus mode: real (WakaTime's own shares, the rest in an Other row), time, code, grouped or hybrid (default: stats.weekly-focus.default-mode, real)") @RequestParam(required = false) String focus,
+            @Parameter(description = "Comma-separated languages hidden from the weekly focus; in real mode they join the Other row, in the other modes their time goes to the remaining languages; empty hides none (default: stats.weekly-focus.hide, none)") @RequestParam(required = false) String hide,
+            @Parameter(description = "Languages listed before the Other row in real mode, 1-5 (default: stats.weekly-focus.top, 5)") @RequestParam(required = false) Integer focus_top,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
         WeeklyFocus.Mode focusMode = WeeklyFocus.Mode.parse(focus, WeeklyFocus.Mode.parse(defaultFocusMode));
-        Set<String> handedOver = new HashSet<>(WeeklyFocus.parseNames(ignoredLanguages));
+        Set<String> handedOver = new HashSet<>(focusMode == WeeklyFocus.Mode.REAL
+                ? Set.of() : WeeklyFocus.parseNames(ignoredLanguages));
         handedOver.addAll(WeeklyFocus.parseNames(hide != null ? hide : defaultHiddenLanguages));
+        int focusTop = WeeklyFocus.clampTop(focus_top != null ? focus_top : defaultFocusTop);
         String finalWakaUser = waka_user != null ? waka_user : username;
 
         String linkUrl = "https://wakatime.com/@" + finalWakaUser;
@@ -648,14 +683,14 @@ public class StatsController {
                     var waka = tuple.getT2();
                     var notice = wakaNotice(waka.timed());
                     String svg = svgService.withFootnote(
-                            svgService.generateLanguageCard(ghLangs, waka.value(), colors, hide_border, linkUrl, focusMode,
-                                    handedOver),
+                            svgService.generateLanguageCard(ghLangs, waka.value(), colors, noBorder, linkUrl, focusMode,
+                                    handedOver, focusTop),
                             notice.text(), colors);
                     return createStatsResponse(svg, notice);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Langs...", 800, 215, colors,
-                            hide_border);
+                            noBorder);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
@@ -677,11 +712,13 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Janela em dias: 7, 30 ou 90 (outro valor usa 7)") @RequestParam(required = false) String days,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
             @Parameter(description = "Draw the coding hours line; false also skips WakaTime") @RequestParam(defaultValue = "true") boolean show_hours,
             @Parameter(description = "Hex colour of the coding hours line (default 39d353)") @RequestParam(required = false) String hours_color) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
         putColor(colors, "hours_color", hours_color);
 
@@ -702,14 +739,14 @@ public class StatsController {
                     var waka = tuple.getT2();
                     var notice = wakaNotice(waka.timed());
                     String svg = svgService.withFootnote(
-                            svgService.generateContributionGraph(githubData, waka.value(), colors, hide_border,
+                            svgService.generateContributionGraph(githubData, waka.value(), colors, noBorder,
                                     username, window, requestTime.toLocalDate(), show_hours),
                             notice.text(), colors);
                     return createStatsResponse(svg, notice);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Graph...", 800, 300, colors,
-                            hide_border);
+                            noBorder);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }));
     }
@@ -741,8 +778,10 @@ public class StatsController {
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Cor de fundo") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Cor da borda") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Ocultar borda") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
+        boolean noBorder = borders.hide(border, hide_border, border_color);
 
         Map<String, String> colors = requestColors(theme, title_color, icon_color, text_color, bg_color, border_color);
 
@@ -759,12 +798,12 @@ public class StatsController {
 
         return musicService.getDashboardData(user, period)
                 .map(data -> {
-                    String svg = svgService.generateMusicDashboard(data, colors, hide_border, periodText, linkUrl);
+                    String svg = svgService.generateMusicDashboard(data, colors, noBorder, periodText, linkUrl);
                     return createSvgResponse(svg, CardCacheProperties.MUSIC);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Music...", 800, 215, colors,
-                            hide_border);
+                            noBorder);
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {

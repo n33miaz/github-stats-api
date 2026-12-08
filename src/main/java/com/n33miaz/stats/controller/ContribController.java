@@ -60,6 +60,9 @@ public class ContribController {
     private final Clock clock;
     private final String defaultTimeDays;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BorderPolicy borders = new BorderPolicy(false);
+
     public ContribController(ContribService contribService, GithubService githubService,
             WakaTimeService wakaTimeService, SvgService svgService, CardCacheProperties cardCache, Clock clock,
             @Value("${stats.contrib.time-days:7}") String defaultTimeDays) {
@@ -96,7 +99,8 @@ public class ContribController {
             @Parameter(description = "Background colour") @RequestParam(required = false) String bg_color,
             @Parameter(description = "Caption colour") @RequestParam(required = false) String text_color,
             @Parameter(description = "Border colour") @RequestParam(required = false) String border_color,
-            @Parameter(description = "Hide the border") @RequestParam(defaultValue = "false") boolean hide_border,
+            @Parameter(description = "Hide the border (kept for old links; border wins when both are given)") @RequestParam(required = false) Boolean hide_border,
+            @Parameter(description = StatsController.BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Hide the caption and legend") @RequestParam(defaultValue = "false") boolean hide_caption,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme) {
 
@@ -116,7 +120,7 @@ public class ContribController {
                 color(text_color, preset.get("text_color"), base.get("text_color")),
                 color(border_color, preset.get("border_color"), base.get("border_color")),
                 color(snake_color, preset.get("title_color"), DEFAULT_SNAKE_COLOR),
-                hide_border, hide_caption, clamp(snake_length, DEFAULT_SNAKE_LENGTH, 1, 20), timeDays);
+                borders.hide(border, hide_border, border_color), hide_caption, clamp(snake_length, DEFAULT_SNAKE_LENGTH, 1, 20), timeDays);
 
         String wakaUser = waka_user != null ? waka_user : username;
         Mono<Optional<GithubContributionResponse>> calendar = m.needsCalendar()
