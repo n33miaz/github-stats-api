@@ -109,7 +109,7 @@ class UpstreamReserveFallbackTest {
     @Test
     void aSkippedCallIsNotReportedAsASourceFailure() {
         SourceHealthTracker health = new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
-                "owner-demo,guest-demo");
+                new AllowedUsers("owner-demo,guest-demo", "", 10));
         ReflectionTestUtils.setField(service, "sourceHealth", health);
         reachReserve();
 

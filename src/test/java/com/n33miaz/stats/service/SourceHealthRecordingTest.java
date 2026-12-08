@@ -1,6 +1,7 @@
 package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.StatusProperties;
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.http.HttpHeaders;
@@ -23,7 +24,8 @@ class SourceHealthRecordingTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private final SourceHealthTracker tracker = new SourceHealthTracker(Clock.systemUTC(),
-            StatusProperties.defaults(), OWNER);
+            StatusProperties.defaults(),
+                new AllowedUsers(OWNER, "", 10));
 
     private HttpStatus status = HttpStatus.OK;
     private String body = "{}";

@@ -5,9 +5,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.n33miaz.stats.config.StatusProperties;
-import com.n33miaz.stats.filter.UserRestrictionFilter;
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
@@ -15,9 +14,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -68,19 +67,19 @@ public class SourceHealthTracker {
     private final Map<String, Outcome> outcomes = new ConcurrentHashMap<>();
     private final Clock clock;
     private final StatusProperties staleAfter;
-    private final Set<String> owners;
+    private final List<String> owners;
 
     @Autowired
-    public SourceHealthTracker(Clock clock, StatusProperties staleAfter,
-            @Value("${stats.allowed-users:}") String allowedUsers) {
+    public SourceHealthTracker(Clock clock, StatusProperties staleAfter, AllowedUsers users) {
         this.clock = clock;
         this.staleAfter = staleAfter;
-        this.owners = UserRestrictionFilter.parseAllowedUsers(allowedUsers);
+        this.owners = users.served();
     }
 
     /** Stand-in for services built outside the application context. */
     static SourceHealthTracker detached() {
-        return new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(), "");
+        return new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
+                new AllowedUsers("", "", AllowedUsers.DEFAULT_MAX_USERS));
     }
 
     /** Exact match on purpose: upstream APIs may reject other spellings of the owner. */

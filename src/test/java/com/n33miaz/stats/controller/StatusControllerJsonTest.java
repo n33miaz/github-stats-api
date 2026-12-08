@@ -3,6 +3,7 @@ package com.n33miaz.stats.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.n33miaz.stats.config.StatusProperties;
+import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.service.SourceHealthTracker;
 import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.GithubService;
@@ -45,7 +46,8 @@ class StatusControllerJsonTest {
         SourceHealthTracker sourceHealthTracker() {
             return new SourceHealthTracker(
                     Clock.fixed(Instant.parse("2026-03-10T12:00:00Z"), ZoneOffset.UTC),
-                    StatusProperties.defaults(), OWNER);
+                    StatusProperties.defaults(),
+                new AllowedUsers(OWNER, "", 10));
         }
     }
 

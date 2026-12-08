@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 
 @Component
 public class UserRestrictionFilter implements Filter {
@@ -21,11 +20,6 @@ public class UserRestrictionFilter implements Filter {
 
     public UserRestrictionFilter(AllowedUsers allowedUsers) {
         this.allowedUsers = allowedUsers;
-    }
-
-    /** Lower-cased names of a comma-separated list; a list with no names gives the default. */
-    public static Set<String> parseAllowedUsers(String allowedUsers) {
-        return AllowedUsers.parse(allowedUsers);
     }
 
     @Override

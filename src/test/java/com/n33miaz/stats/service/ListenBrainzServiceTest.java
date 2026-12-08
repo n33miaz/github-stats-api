@@ -2,6 +2,7 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.ListenBrainzProperties;
 import com.n33miaz.stats.config.StatusProperties;
+import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.service.LastFmService.MusicDashboardData;
 import com.n33miaz.stats.service.LastFmService.SimpleItem;
 import org.junit.jupiter.api.Test;
@@ -167,7 +168,7 @@ class ListenBrainzServiceTest {
     @Test
     void statisticsNotComputedYetGiveEmptyListsInsteadOfAFailure() {
         SourceHealthTracker health = new SourceHealthTracker(Clock.fixed(NOW, ZoneOffset.UTC),
-                StatusProperties.defaults(), LISTENER);
+                StatusProperties.defaults(), new AllowedUsers(LISTENER, "", 10));
         ListenBrainzService service = service(LISTENER, url -> byPath(url, Map.of(
                 "/playing-now", "playing-now-empty.json", "/listens", "listens.json",
                 "/artists", "", "/release-groups", "")), health);
@@ -209,7 +210,7 @@ class ListenBrainzServiceTest {
     @Test
     void upstreamErrorIsReportedWithItsStatusAndTheCardFallsBackToNoTrack() {
         SourceHealthTracker health = new SourceHealthTracker(Clock.fixed(NOW, ZoneOffset.UTC),
-                StatusProperties.defaults(), LISTENER);
+                StatusProperties.defaults(), new AllowedUsers(LISTENER, "", 10));
         ListenBrainzService service = service(LISTENER, url -> ClientResponse.create(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                 .body("{\"code\":429,\"error\":\"rate limited\"}").build(), health);

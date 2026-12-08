@@ -6,7 +6,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -68,17 +67,17 @@ public class AllowedUsers {
         this.users = List.copyOf(list);
     }
 
-    /** Lower-cased names of a comma-separated list, in order; a list with no names gives the default. */
-    public static Set<String> parse(String allowedUsers) {
-        Set<String> names = names(allowedUsers);
-        return names.isEmpty() ? Set.of(DEFAULT_USER) : Collections.unmodifiableSet(names);
-    }
-
+    /** Lower-cased names of a comma-separated list, in order. */
     private static Set<String> names(String allowedUsers) {
         return Arrays.stream(allowedUsers.split(","))
                 .map(AllowedUsers::normalize)
                 .filter(user -> !user.isEmpty() && !user.equals(RESERVED_USER))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /** The users served, lower-cased, owner first. */
+    public List<String> served() {
+        return users;
     }
 
     public String owner() {

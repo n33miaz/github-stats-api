@@ -2,6 +2,7 @@ package com.n33miaz.stats.controller;
 
 import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.config.StatusProperties;
+import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
 import com.n33miaz.stats.service.SourceHealthTracker;
 import com.n33miaz.stats.service.WakaTimeService;
@@ -32,7 +33,8 @@ class StatusControllerTest {
     private static final String KEY = "waka_00000000-test-key";
 
     private final SourceHealthTracker tracker = new SourceHealthTracker(
-            Clock.fixed(Instant.parse("2026-03-10T12:00:00Z"), ZoneOffset.UTC), StatusProperties.defaults(), OWNER);
+            Clock.fixed(Instant.parse("2026-03-10T12:00:00Z"), ZoneOffset.UTC), StatusProperties.defaults(),
+                new AllowedUsers(OWNER, "", 10));
 
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new StatusController(tracker))
             .addFilters(new UserRestrictionFilter(new AllowedUsers(OWNER, "", 10)))
