@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Sequential hex placeholder used as a test fixture"
+regexTarget = "secret"
+regexes = ['''^(0123456789abcdef)+$''']

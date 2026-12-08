@@ -131,6 +131,10 @@ Requests for the WakaTime account that owns the API key and the OAuth token (`WA
 
 The card looks the same with both sources. For `7day` the top lists count the listens of the last seven days; longer periods use the ListenBrainz statistics (`1month` = `month`, `3month` = `quarter`, `6month` = `half_yearly`, `12month` = `year`, `overall` = `all_time`), which are updated once a day. With `7day` the play badge of the last track counts its plays in those seven days (Last.fm shows the lifetime count); with longer periods the badge is hidden. Covers come from the Cover Art Archive. `/api/status` keeps reporting the music source under `lastfm`.
 
+## Secret scanning
+
+CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the full history on every pull request and push to `main`; the `secrets-scan` job is part of `ci-ok`. To scan staged changes before each commit, install [pre-commit](https://pre-commit.com) and run `pre-commit install` once. Known false positives go in `.gitleaks.toml`; historical findings that were already revoked go in `.gitleaksignore`.
+
 ## 🚧 Desafios e Soluções
 
 Durante o desenvolvimento, enfrentei alguns problemas técnicos interessantes:
