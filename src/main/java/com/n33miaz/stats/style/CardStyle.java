@@ -79,7 +79,8 @@ public final class CardStyle {
         BadgeFont badgeFont = font != null ? font : variant.defaultFont;
         boolean card = CARD_BG.matcher(svg).find();
         boolean timeBadge = badgeFont != null && TIME_TEXT.matcher(svg).find();
-        if (!card && !timeBadge) return svg;
+        boolean badgeRow = variant != Variant.CLASSIC && BADGE_RECT.matcher(svg).find();
+        if (!card && !timeBadge && !badgeRow) return svg;
         String out = svg;
         if (variant != Variant.CLASSIC) {
             out = surface(out, variant);

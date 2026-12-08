@@ -55,6 +55,16 @@ class CardStyleTest {
     }
 
     @Test
+    void badgeRowsGetTheVariantRadiusAndCrispIcons() {
+        String row = "<svg width=\"800\" height=\"41\" fill=\"none\"><rect x=\"76\" y=\"1\" width=\"121\" height=\"35\" rx=\"6\""
+                + " fill=\"#0d1117\" stroke=\"#30363d\" stroke-width=\"1\" stroke-opacity=\"0.6\" /></svg>";
+        String out = CardStyle.apply(row, CardStyle.Variant.SOFT, null);
+        assertTrue(out.contains("height=\"35\" rx=\"8\""));
+        assertTrue(out.contains("image{image-rendering:optimizeQuality}"));
+        assertEquals(row, CardStyle.apply(row, CardStyle.Variant.CLASSIC, null));
+    }
+
+    @Test
     void styledRootKeepsItsOriginalLeadingAttributes() {
         String out = CardStyle.apply(CARD, CardStyle.Variant.SOFT, null);
         assertTrue(out.startsWith("<svg width=\"400\""));
