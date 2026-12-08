@@ -129,6 +129,9 @@ final class MusicFixtures {
                     {"recenttracks":{"track":[{"name":"Fixture Song","artist":{"#text":"Artist One"},
                     "album":{"#text":"Album One"},"image":%s,"date":{"uts":"%d"}}]}}
                     """.formatted(lastFmImage("one"), lastPlayed());
+            case "artist.gettopalbums" -> """
+                    {"topalbums":{"album":[]}}
+                    """;
             case "track.getInfo" -> """
                     {"track":{"userplaycount":"3"}}
                     """;
@@ -178,7 +181,8 @@ final class MusicFixtures {
         });
         ListenBrainzProperties properties = new ListenBrainzProperties("https://api.listenbrainz.example.test", "",
                 "github-stats-api/1.0", 1000, 5, 100, "https://" + COVER_HOST, 250,
-                List.of(COVER_HOST), 3, 100, Duration.ofSeconds(10), Duration.ofSeconds(20));
+                List.of(COVER_HOST), 3, 100, Duration.ofSeconds(10), Duration.ofSeconds(20),
+                500, 220, 64, 0.85f);
         ListenBrainzService service = new ListenBrainzService(builder, clock, properties.withUser(USER));
         ReflectionTestUtils.setField(service, "cacheManager", cacheManager());
         return service;

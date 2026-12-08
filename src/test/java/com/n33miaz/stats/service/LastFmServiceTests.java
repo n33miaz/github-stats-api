@@ -1,6 +1,7 @@
 package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
+import com.n33miaz.stats.service.LastFmService.SimpleItem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -43,13 +44,17 @@ class LastFmServiceTests {
 
     @Test
     void rendersTenCoversWithinSizeBudget() throws IOException {
-        byte[] largeImage = createCover();
         AtomicInteger downloads = new AtomicInteger();
         LastFmService service = createService(() -> {
-            downloads.incrementAndGet();
+            byte[] distinctImage;
+            try {
+                distinctImage = createCover(downloads.incrementAndGet());
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
             return ClientResponse.create(HttpStatus.OK)
                     .header(HttpHeaders.CONTENT_TYPE, MediaType.IMAGE_PNG_VALUE)
-                    .body(Flux.just(DefaultDataBufferFactory.sharedInstance.wrap(largeImage)))
+                    .body(Flux.just(DefaultDataBufferFactory.sharedInstance.wrap(distinctImage)))
                     .build();
         });
 
@@ -58,13 +63,15 @@ class LastFmServiceTests {
         var images = EMBEDDED_IMAGE.matcher(svg).results().map(match -> match.group(1)).toList();
 
         assertThat(images).hasSize(10);
-        for (String image : images) {
-            var cover = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(image)));
-            assertThat(cover).isNotNull();
-            assertThat(cover.getWidth()).isEqualTo(64);
-            assertThat(cover.getHeight()).isEqualTo(48);
-        }
-        assertThat(svg.getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(60_000);
+        var widths = images.stream().map(image -> {
+            try {
+                return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(image))).getWidth();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }).toList();
+        assertThat(widths).containsOnlyOnce(220).filteredOn(width -> width != 220).containsOnly(64);
+        assertThat(svg.getBytes(StandardCharsets.UTF_8)).hasSizeLessThan(100_000);
         assertThat(svg).contains(
                 "<svg width=\"800\" height=\"215\" viewBox=\"0 0 800 215\"",
                 "<image x=\"25\" y=\"50\" width=\"110\" height=\"110\"",
@@ -87,8 +94,13 @@ class LastFmServiceTests {
         String placeholder = data.currentTrack().imageBase64();
 
         assertThat(placeholder).startsWith("data:image/svg+xml;base64,");
-        assertThat(data.topArtists()).allSatisfy(item -> assertThat(item.imageBase64()).isEqualTo(placeholder));
-        assertThat(data.topAlbums()).allSatisfy(item -> assertThat(item.imageBase64()).isEqualTo(placeholder));
+        assertThat(data.topArtists()).allSatisfy(item -> assertThat(item.imageBase64())
+                .startsWith("data:image/svg+xml;base64,").isNotEqualTo(placeholder));
+        assertThat(data.topAlbums()).allSatisfy(item -> assertThat(item.imageBase64())
+                .startsWith("data:image/svg+xml;base64,").isNotEqualTo(placeholder));
+        assertThat(data.topAlbums().stream().map(SimpleItem::imageBase64).distinct()).hasSize(5);
+        assertThat(data.topArtists().stream().map(SimpleItem::imageBase64))
+                .doesNotContainAnyElementsOf(data.topAlbums().stream().map(SimpleItem::imageBase64).toList());
         assertThat(downloads.get()).isEqualTo(10);
         service.refreshDashboardData(USER, PERIOD).block(TIMEOUT);
         assertThat(downloads.get()).isEqualTo(20);
@@ -163,9 +175,9 @@ class LastFmServiceTests {
                 """.formatted(id);
     }
 
-    private byte[] createCover() throws IOException {
+    private byte[] createCover(long seed) throws IOException {
         BufferedImage cover = new BufferedImage(320, 240, BufferedImage.TYPE_INT_RGB);
-        Random colors = new Random(42);
+        Random colors = new Random(seed);
         for (int y = 0; y < cover.getHeight(); y++) {
             for (int x = 0; x < cover.getWidth(); x++) {
                 cover.setRGB(x, y, colors.nextInt(0x1000000));
