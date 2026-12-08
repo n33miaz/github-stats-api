@@ -33,36 +33,39 @@ class DependabotCoauthorWorkflowTest {
 
     @Test
     void crlfBlobUnderEolAttributeBlocksRebaseUnlessResynced(@TempDir Path dir) throws Exception {
-        Assumptions.assumeTrue(git(dir, "--version") == 0, "git not available");
-        git(dir, "init", "-q", "-b", "main");
-        git(dir, "config", "user.name", "t");
-        git(dir, "config", "user.email", "t@t");
-        git(dir, "config", "core.autocrlf", "false");
+        Assumptions.assumeTrue(git(dir, "--version").exitCode() == 0, "git not available");
+        setup(dir, "init", "-q", "-b", "main");
+        setup(dir, "config", "commit.gpgsign", "false");
+        setup(dir, "config", "core.hooksPath", ".git/no-hooks");
+        setup(dir, "config", "rebase.autoStash", "false");
+        setup(dir, "config", "user.name", "t");
+        setup(dir, "config", "user.email", "t@t");
+        setup(dir, "config", "core.autocrlf", "false");
         Files.writeString(dir.resolve("a.txt"), "a\n");
         Files.writeString(dir.resolve(".gitattributes"), "*.cmd text eol=crlf\n");
-        git(dir, "add", ".");
-        git(dir, "commit", "-q", "-m", "base");
-        git(dir, "checkout", "-q", "-b", "dependabot/x");
+        setup(dir, "add", ".");
+        setup(dir, "commit", "-q", "-m", "base");
+        setup(dir, "checkout", "-q", "-b", "dependabot/x");
         // A blob that keeps CRLF, as Dependabot committed mvnw.cmd.
         Files.write(dir.resolve("mvnw.cmd"), "@REM x\r\n@echo off\r\n".getBytes(StandardCharsets.UTF_8));
-        git(dir, "-c", "core.autocrlf=false", "add", "--renormalize", ".");
-        git(dir, "update-index", "--add", "--cacheinfo", "100644,"
+        setup(dir, "-c", "core.autocrlf=false", "add", "--renormalize", ".");
+        setup(dir, "update-index", "--add", "--cacheinfo", "100644,"
                 + hashRaw(dir, "@REM x\r\n@echo off\r\n") + ",mvnw.cmd");
-        git(dir, "commit", "-q", "-m", "bump");
+        setup(dir, "commit", "-q", "-m", "bump");
         String head = output(dir, "rev-parse", "HEAD");
-        git(dir, "rm", "-q", "--cached", "-f", "mvnw.cmd");
-        git(dir, "reset", "-q", "--hard", "HEAD");
+        setup(dir, "rm", "-q", "--cached", "-f", "mvnw.cmd");
+        setup(dir, "reset", "-q", "--hard", "HEAD");
         Files.delete(dir.resolve("mvnw.cmd"));
-        git(dir, "checkout", "-q", "--", "mvnw.cmd");
+        setup(dir, "checkout", "-q", "--", "mvnw.cmd");
 
-        assertThat(git(dir, "diff", "--quiet")).as("dirty after checkout (the reported failure)").isEqualTo(1);
-        assertThat(git(dir, "rebase", "main")).isNotZero();
+        assertThat(git(dir, "diff", "--quiet").exitCode()).as("dirty after checkout (the reported failure)").isEqualTo(1);
+        assertThat(git(dir, "rebase", "main").exitCode()).isNotZero();
 
         Files.writeString(dir.resolve(".git/info/attributes"), "* -text\n");
-        git(dir, "reset", "--hard", "--quiet", head);
+        setup(dir, "reset", "--hard", "--quiet", head);
 
-        assertThat(git(dir, "diff", "--quiet")).as("clean after the fix").isZero();
-        assertThat(git(dir, "rebase", "--committer-date-is-author-date", "main")).isZero();
+        assertThat(git(dir, "diff", "--quiet").exitCode()).as("clean after the fix").isZero();
+        assertThat(git(dir, "rebase", "--committer-date-is-author-date", "main").exitCode()).isZero();
     }
 
     private static String hashRaw(Path dir, String content) throws Exception {
@@ -71,23 +74,44 @@ class DependabotCoauthorWorkflowTest {
         return output(dir, "hash-object", "-w", "--no-filters", tmp.toString());
     }
 
-    private static int git(Path dir, String... args) throws IOException, InterruptedException {
-        Process p = start(dir, args);
-        p.getInputStream().readAllBytes();
-        p.waitFor(30, TimeUnit.SECONDS);
-        return p.exitValue();
+    private record Result(int exitCode, String output) {
     }
 
     private static String output(Path dir, String... args) throws IOException, InterruptedException {
-        Process p = start(dir, args);
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-        p.waitFor(30, TimeUnit.SECONDS);
-        return out;
+        return setup(dir, args).output();
     }
 
-    private static Process start(Path dir, String... args) throws IOException {
+    private static Result setup(Path dir, String... args) throws IOException, InterruptedException {
+        Result result = git(dir, args);
+        assertThat(result.exitCode())
+                .as("fixture command failed: git %s%n%s", String.join(" ", args), result.output())
+                .isZero();
+        return result;
+    }
+
+    private static Result git(Path dir, String... args) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(args));
-        return new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true).start();
+        Path log = Files.createTempFile("git-output", ".log");
+        try {
+            Process process = new ProcessBuilder(command)
+                    .directory(dir.toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(log.toFile())
+                    .start();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+                throw new AssertionError("timed out: " + String.join(" ", command)
+                        + System.lineSeparator() + read(log));
+            }
+            return new Result(process.exitValue(), read(log));
+        } finally {
+            log.toFile().delete();
+        }
+    }
+
+    private static String read(Path log) throws IOException {
+        return new String(Files.readAllBytes(log), StandardCharsets.UTF_8).trim();
     }
 }
