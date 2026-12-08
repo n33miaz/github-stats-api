@@ -66,7 +66,7 @@ class ListenBrainzServiceTest {
         ListenBrainzProperties properties = new ListenBrainzProperties("https://api.listenbrainz.example.test", user,
                 "github-stats-api/1.0", 1000, 5, 100, "https://" + MusicFixtures.COVER_HOST, 250,
                 List.of(MusicFixtures.COVER_HOST), 3, 100, Duration.ofSeconds(10), Duration.ofSeconds(20),
-                500, 220, 64, 0.85f);
+                500, 220, 64, 0.85f, 8);
         ListenBrainzService service = new ListenBrainzService(builder, Clock.fixed(NOW, ZoneOffset.UTC), properties);
         ReflectionTestUtils.setField(service, "cacheManager", MusicFixtures.cacheManager());
         ReflectionTestUtils.setField(service, "sourceHealth", health);

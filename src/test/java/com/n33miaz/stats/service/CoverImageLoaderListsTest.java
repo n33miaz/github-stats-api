@@ -97,4 +97,22 @@ class CoverImageLoaderListsTest {
         assertThat(peak.get()).isGreaterThan(1);
         assertThat(result.albums()).extracting(item -> item.title()).containsExactly("A1", "A2", "A3", "A4");
     }
+
+    @Test
+    void attemptsPerEntryAreBoundedAcrossBothCandidateSources() {
+        AtomicInteger requests = new AtomicInteger();
+        WebClient client = WebClient.builder().exchangeFunction(request -> {
+            requests.incrementAndGet();
+            return Mono.just(ClientResponse.create(HttpStatus.NOT_FOUND).build());
+        }).build();
+        CoverImageLoader loader = new CoverImageLoader(client, () -> null, Set.of(), 0, 0.85f, 5);
+        List<String> primary = java.util.stream.IntStream.range(0, 3).mapToObj(i -> "https://c.test/p" + i).toList();
+        List<String> extra = java.util.stream.IntStream.range(0, 50).mapToObj(i -> "https://c.test/e" + i).toList();
+
+        var result = loader.resolveLists(List.of(), List.of(new CoverImageLoader.ArtistPick("Ar", "1 plays", primary,
+                Mono.just(extra))), 64).block(Duration.ofSeconds(10));
+
+        assertThat(requests.get()).isEqualTo(5);
+        assertThat(result.artists().get(0).imageBase64()).startsWith("data:image/svg+xml");
+    }
 }

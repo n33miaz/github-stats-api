@@ -28,17 +28,18 @@ public record ListenBrainzProperties(
         @DefaultValue("500") int lastPlayedCoverSource,
         @DefaultValue("220") int lastPlayedCoverSize,
         @DefaultValue("64") int listCoverSize,
-        @DefaultValue("0.85") float jpegQuality) {
+        @DefaultValue("0.85") float jpegQuality,
+        @DefaultValue("8") int coverMaxAttempts) {
 
     public static ListenBrainzProperties defaults() {
         return new ListenBrainzProperties("https://api.listenbrainz.org", "", "github-stats-api/1.0", 1000, 5, 100,
                 "https://coverartarchive.org", 250, List.of("coverartarchive.org", "archive.org"), 3, 100,
-                Duration.ofSeconds(10), Duration.ofSeconds(20), 500, 220, 64, 0.85f);
+                Duration.ofSeconds(10), Duration.ofSeconds(20), 500, 220, 64, 0.85f, 8);
     }
 
     public ListenBrainzProperties withUser(String newUser) {
         return new ListenBrainzProperties(baseUrl, newUser, userAgent, pageSize, maxPages, coverLookupListens,
                 coverBaseUrl, coverSize, coverRedirectHosts, coverMaxRedirects, statsReleaseGroups, recentTimeout,
-                summaryTimeout, lastPlayedCoverSource, lastPlayedCoverSize, listCoverSize, jpegQuality);
+                summaryTimeout, lastPlayedCoverSource, lastPlayedCoverSize, listCoverSize, jpegQuality, coverMaxAttempts);
     }
 }

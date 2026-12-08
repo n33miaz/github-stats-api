@@ -86,7 +86,8 @@ public class ListenBrainzService implements MusicSource {
                 .collect(Collectors.toUnmodifiableSet());
         this.covers = new CoverImageLoader(webClient,
                 () -> cacheManager == null ? null : cacheManager.getCache(CacheConfig.IMAGES),
-                redirectHosts, properties.coverMaxRedirects(), properties.jpegQuality());
+                redirectHosts, properties.coverMaxRedirects(), properties.jpegQuality(),
+                properties.coverMaxAttempts());
     }
 
     /**

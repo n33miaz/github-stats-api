@@ -182,7 +182,7 @@ final class MusicFixtures {
         ListenBrainzProperties properties = new ListenBrainzProperties("https://api.listenbrainz.example.test", "",
                 "github-stats-api/1.0", 1000, 5, 100, "https://" + COVER_HOST, 250,
                 List.of(COVER_HOST), 3, 100, Duration.ofSeconds(10), Duration.ofSeconds(20),
-                500, 220, 64, 0.85f);
+                500, 220, 64, 0.85f, 8);
         ListenBrainzService service = new ListenBrainzService(builder, clock, properties.withUser(USER));
         ReflectionTestUtils.setField(service, "cacheManager", cacheManager());
         return service;

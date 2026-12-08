@@ -98,7 +98,7 @@ class ListenBrainzCoverTest {
                 "https://" + MusicFixtures.COVER_HOST, properties.coverSize(), List.of(MusicFixtures.COVER_HOST),
                 properties.coverMaxRedirects(), properties.statsReleaseGroups(), Duration.ofSeconds(10),
                 Duration.ofSeconds(20), properties.lastPlayedCoverSource(), properties.lastPlayedCoverSize(),
-                properties.listCoverSize(), properties.jpegQuality());
+                properties.listCoverSize(), properties.jpegQuality(), properties.coverMaxAttempts());
         ListenBrainzService service = new ListenBrainzService(builder, Clock.fixed(NOW, ZoneOffset.UTC), properties);
         ReflectionTestUtils.setField(service, "cacheManager", MusicFixtures.cacheManager());
         return service;
