@@ -1,8 +1,8 @@
-<svg width="89" height="35" viewBox="0 0 89 35" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="89" height="35" viewBox="0 0 89 35" fill="none" xmlns="http://www.w3.org/2000/svg" text-rendering="geometricPrecision"><style>.cs-tex,.cs-hl{pointer-events:none}.icon,.icon path{shape-rendering:geometricPrecision}image{image-rendering:optimizeQuality}.cs-time{font:600 11.5px 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;letter-spacing:0.2px;font-variant-numeric:tabular-nums}</style>
     <style>
         .badge-text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
     </style>
-        <rect x="0.5" y="0.5" width="88" height="34" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1" stroke-opacity="0.6" />
+        <rect x="0.5" y="0.5" width="88" height="34" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1" stroke-opacity="0.6" />
     <image x="12" y="7" width="20" height="20" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI0VBNDMzNSI+PHBhdGggZD0iTTI0IDQuNXYxNWMwIC44NS0uNjUgMS41LTEuNSAxLjVIMS41Qy42NSAyMSAwIDIwLjM1IDAgMTkuNXYtMTVDMCAzLjY1LjY1IDMgMS41IDNoMjFDMjMuMzUgMyAyNCAzLjY1IDI0IDQuNXpNMTIgMTIuODFMMjEuMyA2LjI1aC0xOC42TDEyIDEyLjgxek0zLjI1IDE4aDE3LjVWOC4zNEwxMi41IDEzLjc1IDMuMjUgOC4zNFYxOHoiLz48L3N2Zz4=" />
     <text x="40" y="18" dominant-baseline="middle" class="badge-text">Gmail</text>
 

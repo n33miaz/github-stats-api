@@ -1,4 +1,4 @@
-<svg width="800" height="300" viewBox="0 0 800 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="800" height="300" viewBox="0 0 800 300" fill="none" xmlns="http://www.w3.org/2000/svg" text-rendering="geometricPrecision"><style>.cs-tex,.cs-hl{pointer-events:none}.icon,.icon path{shape-rendering:geometricPrecision}image{image-rendering:optimizeQuality}.cs-time{font:600 11.5px 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;letter-spacing:0.2px;font-variant-numeric:tabular-nums}</style>
     <style>
             .header { font: 700 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #762075; }
     .stat-label { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
@@ -44,7 +44,7 @@
         .tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #8b949e; }
     </style>
 
-    <rect x="0.5" y="0.5" rx="10" height="299" width="799" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" />
+    <defs><linearGradient id="cs-tex" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.035"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.08"/></linearGradient></defs><rect x="0.5" y="0.5" rx="14" height="299" width="799" fill="#0d1117" stroke="#e4e2e2" stroke-opacity="0" /><rect x="1" y="1" rx="13.5" height="298" width="798" fill="url(#cs-tex)" class="cs-tex"/><path d="M16 1.5 H783" stroke="#ffffff" stroke-opacity="0.06" stroke-linecap="round" class="cs-hl"/>
 
     <!-- EMPILHAMENTO -->
     <g transform="translate(60, 40)">
@@ -62,7 +62,7 @@
     </g>
 
     <g class="fade-in d-2">
-        <line x1='60' y1='250' x2='740' y2='250' class='grid' /><line x1='60' y1='203' x2='740' y2='203' class='grid' /><line x1='60' y1='155' x2='740' y2='155' class='grid' /><line x1='60' y1='108' x2='740' y2='108' class='grid' /><line x1='60' y1='60' x2='740' y2='60' class='grid' /><line x1='173.33' y1='60' x2='173.33' y2='250' class='grid' /><line x1='286.67' y1='60' x2='286.67' y2='250' class='grid' /><line x1='400.00' y1='60' x2='400.00' y2='250' class='grid' /><line x1='513.33' y1='60' x2='513.33' y2='250' class='grid' /><line x1='626.67' y1='60' x2='626.67' y2='250' class='grid' /> <text x='50' y='254' text-anchor='end' class='axis-text'>0</text><text x='750' y='254' text-anchor='start' class='axis-text'>0m</text><text x='50' y='207' text-anchor='end' class='axis-text'>2</text><text x='750' y='207' text-anchor='start' class='axis-text'>1h</text><text x='50' y='159' text-anchor='end' class='axis-text'>5</text><text x='750' y='159' text-anchor='start' class='axis-text'>2h</text><text x='50' y='112' text-anchor='end' class='axis-text'>7</text><text x='750' y='112' text-anchor='start' class='axis-text'>4h</text><text x='50' y='64' text-anchor='end' class='axis-text'>10</text><text x='750' y='64' text-anchor='start' class='axis-text'>5h</text> <text x='60.00' y='285' text-anchor='start' class='axis-text'>27/11</text><text x='173.33' y='285' text-anchor='middle' class='axis-text'>28/11</text><text x='286.67' y='285' text-anchor='middle' class='axis-text'>29/11</text><text x='400.00' y='285' text-anchor='middle' class='axis-text'>30/11</text><text x='513.33' y='285' text-anchor='middle' class='axis-text'>01/12</text><text x='626.67' y='285' text-anchor='middle' class='axis-text'>02/12</text><text x='740.00' y='285' text-anchor='end' class='axis-text'>03/12</text>
+        <line x1='60' y1='250' x2='740' y2='250' class='grid' /><line x1='60' y1='203' x2='740' y2='203' class='grid' /><line x1='60' y1='155' x2='740' y2='155' class='grid' /><line x1='60' y1='108' x2='740' y2='108' class='grid' /><line x1='60' y1='60' x2='740' y2='60' class='grid' /><line x1='173.33' y1='60' x2='173.33' y2='250' class='grid' /><line x1='286.67' y1='60' x2='286.67' y2='250' class='grid' /><line x1='400.00' y1='60' x2='400.00' y2='250' class='grid' /><line x1='513.33' y1='60' x2='513.33' y2='250' class='grid' /><line x1='626.67' y1='60' x2='626.67' y2='250' class='grid' /> <text x='50' y='254' text-anchor='end' class='axis-text'>0</text><text x='750' y='254' text-anchor='start' class='axis-text'>0m</text><text x='50' y='207' text-anchor='end' class='axis-text'>5</text><text x='750' y='207' text-anchor='start' class='axis-text'>2h</text><text x='50' y='159' text-anchor='end' class='axis-text'>10</text><text x='750' y='159' text-anchor='start' class='axis-text'>4h</text><text x='50' y='112' text-anchor='end' class='axis-text'>15</text><text x='750' y='112' text-anchor='start' class='axis-text'>6h</text><text x='50' y='64' text-anchor='end' class='axis-text'>20</text><text x='750' y='64' text-anchor='start' class='axis-text'>8h</text> <text x='60.00' y='285' text-anchor='start' class='axis-text'>27/11</text><text x='173.33' y='285' text-anchor='middle' class='axis-text'>28/11</text><text x='286.67' y='285' text-anchor='middle' class='axis-text'>29/11</text><text x='400.00' y='285' text-anchor='middle' class='axis-text'>30/11</text><text x='513.33' y='285' text-anchor='middle' class='axis-text'>01/12</text><text x='626.67' y='285' text-anchor='middle' class='axis-text'>02/12</text><text x='740.00' y='285' text-anchor='end' class='axis-text'>03/12</text>
     </g>
 
     <defs>
@@ -72,11 +72,11 @@
         </linearGradient>
     </defs>
 
-    <path d="M 60.00 98.00 C 82.67 113.20, 128.00 143.60, 173.33 174.00 C 218.67 204.40, 241.33 261.40, 286.67 250.00 C 332.00 238.60, 354.67 128.40, 400.00 117.00 C 445.33 105.60, 468.00 204.40, 513.33 193.00 C 558.67 181.60, 581.33 71.40, 626.67 60.00 C 672.00 48.60, 717.33 120.80, 740.00 136.00 L 740.00 250 L 60 250 Z" fill="url(#gradCommits)" class="area-path" />
-    <path d="M 60.00 163.64 C 82.67 153.27, 128.00 103.18, 173.33 111.82 C 218.67 120.45, 241.33 217.18, 286.67 206.82 C 332.00 196.45, 354.67 72.09, 400.00 60.00 C 445.33 47.91, 468.00 113.55, 513.33 146.36 C 558.67 179.18, 581.33 225.47, 626.67 224.09 C 672.00 222.71, 717.33 156.38, 740.00 139.45" fill="none" stroke="#39d353" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
-    <path d="M 60.00 98.00 C 82.67 113.20, 128.00 143.60, 173.33 174.00 C 218.67 204.40, 241.33 261.40, 286.67 250.00 C 332.00 238.60, 354.67 128.40, 400.00 117.00 C 445.33 105.60, 468.00 204.40, 513.33 193.00 C 558.67 181.60, 581.33 71.40, 626.67 60.00 C 672.00 48.60, 717.33 120.80, 740.00 136.00" fill="none" stroke="#762075" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
+    <path d="M 60.00 174.00 C 82.67 181.60, 128.00 196.80, 173.33 212.00 C 218.67 227.20, 241.33 255.70, 286.67 250.00 C 332.00 244.30, 354.67 189.20, 400.00 183.50 C 445.33 177.80, 468.00 227.20, 513.33 221.50 C 558.67 215.80, 581.33 160.70, 626.67 155.00 C 672.00 149.30, 717.33 185.40, 740.00 193.00 L 740.00 250 L 60 250 Z" fill="url(#gradCommits)" class="area-path" />
+    <path d="M 60.00 190.63 C 82.67 183.50, 128.00 149.06, 173.33 155.00 C 218.67 160.94, 241.33 227.44, 286.67 220.31 C 332.00 213.19, 354.67 127.69, 400.00 119.38 C 445.33 111.06, 468.00 156.19, 513.33 178.75 C 558.67 201.31, 581.33 233.14, 626.67 232.19 C 672.00 231.24, 717.33 185.64, 740.00 174.00" fill="none" stroke="#39d353" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
+    <path d="M 60.00 174.00 C 82.67 181.60, 128.00 196.80, 173.33 212.00 C 218.67 227.20, 241.33 255.70, 286.67 250.00 C 332.00 244.30, 354.67 189.20, 400.00 183.50 C 445.33 177.80, 468.00 227.20, 513.33 221.50 C 558.67 215.80, 581.33 160.70, 626.67 155.00 C 672.00 149.30, 717.33 185.40, 740.00 193.00" fill="none" stroke="#762075" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
 
-    <g class="point-group" transform="translate(60.00, 163.64)">
+    <g class="point-group" transform="translate(60.00, 190.63)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 0.20s" />
     <g class="tooltip-container" transform="translate(45, -60)">
@@ -84,7 +84,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>27/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 2h 30m</text>
     </g>
 </g>
-<g class="point-group" transform="translate(60.00, 98.00)">
+<g class="point-group" transform="translate(60.00, 174.00)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 0.20s" />
     <g class="tooltip-container" transform="translate(45, -60)">
@@ -92,7 +92,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>27/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 8</text>
     </g>
 </g>
-<g class="point-group" transform="translate(173.33, 111.82)">
+<g class="point-group" transform="translate(173.33, 155.00)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 1.03s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -100,7 +100,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>28/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 4h 00m</text>
     </g>
 </g>
-<g class="point-group" transform="translate(173.33, 174.00)">
+<g class="point-group" transform="translate(173.33, 212.00)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 1.03s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -108,7 +108,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>28/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 4</text>
     </g>
 </g>
-<g class="point-group" transform="translate(286.67, 206.82)">
+<g class="point-group" transform="translate(286.67, 220.31)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 1.87s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -124,15 +124,15 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>29/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 0</text>
     </g>
 </g>
-<g class="point-group" transform="translate(400.00, 60.00)">
+<g class="point-group" transform="translate(400.00, 119.38)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 2.70s" />
-    <g class="tooltip-container" transform="translate(0, 20)">
+    <g class="tooltip-container" transform="translate(0, -60)">
         <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>30/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 5h 30m</text>
     </g>
 </g>
-<g class="point-group" transform="translate(400.00, 117.00)">
+<g class="point-group" transform="translate(400.00, 183.50)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 2.70s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -140,7 +140,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>30/11</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 7</text>
     </g>
 </g>
-<g class="point-group" transform="translate(513.33, 146.36)">
+<g class="point-group" transform="translate(513.33, 178.75)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 3.53s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -148,7 +148,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>01/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 3h 00m</text>
     </g>
 </g>
-<g class="point-group" transform="translate(513.33, 193.00)">
+<g class="point-group" transform="translate(513.33, 221.50)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 3.53s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -156,7 +156,7 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>01/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 3</text>
     </g>
 </g>
-<g class="point-group" transform="translate(626.67, 224.09)">
+<g class="point-group" transform="translate(626.67, 232.19)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 4.37s" />
     <g class="tooltip-container" transform="translate(0, -60)">
@@ -164,20 +164,28 @@
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>02/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 45m</text>
     </g>
 </g>
-<g class="point-group" transform="translate(626.67, 60.00)">
+<g class="point-group" transform="translate(626.67, 155.00)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
     <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 4.37s" />
-    <g class="tooltip-container" transform="translate(0, 20)">
+    <g class="tooltip-container" transform="translate(0, -60)">
         <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
         <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>02/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 10</text>
     </g>
 </g>
-<g class="point-group" transform="translate(740.00, 136.00)">
+<g class="point-group" transform="translate(740.00, 174.00)">
     <circle cx="0" cy="0" r="15.00" fill="transparent" />
-    <circle cx="0" cy="0" r="5" fill="#ffffff" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 5.20s" />
-    <g class="tooltip-container" transform="translate(-45, -76)">
-        <rect x="-62" y="0" width="125" height="64" class="tooltip-box" />
-        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>03/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 6</text><text x='0' y='54' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 3h 12m</text>
+    <circle cx="0" cy="0" r="5" fill="#39d353" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 5.20s" />
+    <g class="tooltip-container" transform="translate(-45, -60)">
+        <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
+        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>03/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#39d353'>Time: 3h 12m</text>
+    </g>
+</g>
+<g class="point-group" transform="translate(740.00, 193.00)">
+    <circle cx="0" cy="0" r="15.00" fill="transparent" />
+    <circle cx="0" cy="0" r="5" fill="#762075" stroke="#0d1117" stroke-width="2" class="visible-point point-anim" style="animation-delay: 5.20s" />
+    <g class="tooltip-container" transform="translate(-45, -60)">
+        <rect x="-62" y="0" width="125" height="48" class="tooltip-box" />
+        <text x='0' y='18' text-anchor='middle' class='tooltip-header' font-weight='bold'>03/12</text><text x='0' y='38' text-anchor='middle' class='tooltip-text' fill='#762075'>Commits: 6</text>
     </g>
 </g>
 

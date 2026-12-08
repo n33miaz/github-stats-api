@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -52,6 +53,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
@@ -69,6 +71,7 @@ import com.n33miaz.stats.service.BadgeService;
 import com.n33miaz.stats.service.CacheMaintenanceService;
 import com.n33miaz.stats.service.GithubService;
 import com.n33miaz.stats.service.LastFmService;
+import com.n33miaz.stats.service.ListenBrainzService;
 import com.n33miaz.stats.service.WakaTimeService;
 
 import reactor.core.publisher.Flux;
@@ -87,6 +90,8 @@ import reactor.core.publisher.Mono;
         "github.token=visual-test",
         "wakatime.api-key=",
         "lastfm.api-key=",
+        "music.source=listenbrainz",
+        "listenbrainz.user=n33miaz",
         "stats.allowed-users=n33miaz",
         "app.timezone=America/Sao_Paulo"
 })
@@ -126,8 +131,8 @@ class ProfileVisualRegressionTest {
     GithubService githubService;
     @MockitoBean
     WakaTimeService wakaTimeService;
-    @MockitoBean
-    LastFmService lastFmService;
+    @MockitoSpyBean
+    ListenBrainzService listenBrainzService;
     @MockitoBean
     CacheMaintenanceService cacheMaintenanceService;
 
@@ -211,7 +216,7 @@ class ProfileVisualRegressionTest {
                 dailySummaries(), fetched)));
         when(wakaTimeService.dataAgeNotice(any())).thenReturn(null);
 
-        when(lastFmService.getDashboardData(anyString(), anyString())).thenReturn(Mono.just(
+        doReturn(Mono.just(
                 new LastFmService.MusicDashboardData(
                         new LastFmService.TrackInfo("Midnight City", "M83", "Hurry Up, We're Dreaming",
                                 cover("#3b1f5c"), true, "Now playing", 42),
@@ -220,7 +225,7 @@ class ProfileVisualRegressionTest {
                                 new LastFmService.SimpleItem("Tame Impala", "64 plays", cover("#1f5c3b"), "64")),
                         List.of(new LastFmService.SimpleItem("Random Access Memories", "Daft Punk", cover("#5c4a1f"), "41"),
                                 new LastFmService.SimpleItem("Currents", "Tame Impala", cover("#2e1f5c"), "33"),
-                                new LastFmService.SimpleItem("Saturdays = Youth", "M83", cover("#1f4f5c"), "21")))));
+                                new LastFmService.SimpleItem("Saturdays = Youth", "M83", cover("#1f4f5c"), "21"))))).when(listenBrainzService).getDashboardData(anyString(), anyString());
     }
 
     @ParameterizedTest(name = "{0}")
