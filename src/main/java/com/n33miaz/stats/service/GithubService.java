@@ -4,6 +4,8 @@ import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.*;
 import com.n33miaz.stats.limit.UpstreamBudget;
 import com.n33miaz.stats.limit.UsageGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -27,6 +29,8 @@ import java.util.function.Predicate;
 
 @Service
 public class GithubService {
+
+  private static final Logger log = LoggerFactory.getLogger(GithubService.class);
 
   @Autowired
   private WebClient webClient;
@@ -89,15 +93,15 @@ public class GithubService {
     return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetcher)
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
-          System.err.println("GitHub fetch failed (" + freshName + "/" + key + "): "
-              + err.getMessage() + " — tentando shadow cache");
+          log.warn("GitHub fetch failed ({}/{}): {} — tentando shadow cache",
+              freshName, key, err.getMessage());
           // Repository keys never match: any visitor can choose which repository is requested.
           if (isOwnerKey(key) && !UsageGuard.skipped(err)) sourceHealth.failure(freshName);
           Cache shadow = cacheManager.getCache(shadowName);
           if (shadow != null) {
             T stale = shadow.get(shadowKey, type);
             if (stale != null && usable.test(stale)) {
-              System.out.println("    ↳ servindo dado stale de " + shadowName);
+              log.info("    ↳ servindo dado stale de {}", shadowName);
               return Mono.just(stale);
             }
           }
@@ -508,7 +512,7 @@ public class GithubService {
     return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchTopLanguagesFromApi(username))
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
-          System.err.println("GitHub langs fetch failed: " + err.getMessage() + " — tentando shadow cache");
+          log.warn("GitHub langs fetch failed: {} — tentando shadow cache", err.getMessage());
           if (sourceHealth.isOwner(username) && !UsageGuard.skipped(err)) {
             sourceHealth.failure(CacheConfig.GITHUB_LANGS);
           }
@@ -596,7 +600,7 @@ public class GithubService {
         .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_STATS, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Stats (mantendo cache antigo): " + e.getMessage());
+          log.warn("Erro ao atualizar Stats (mantendo cache antigo): {}", e.getMessage());
           return Mono.empty();
         });
   }
@@ -606,7 +610,7 @@ public class GithubService {
         .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_STREAK, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Streak: " + e.getMessage());
+          log.warn("Erro ao atualizar Streak: {}", e.getMessage());
           return Mono.empty();
         });
   }
@@ -616,7 +620,7 @@ public class GithubService {
         .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_CONTRIB, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Contribuições: " + e.getMessage());
+          log.warn("Erro ao atualizar Contribuições: {}", e.getMessage());
           return Mono.empty();
         });
   }
@@ -626,7 +630,7 @@ public class GithubService {
         .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_LANGS, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Linguagens: " + e.getMessage());
+          log.warn("Erro ao atualizar Linguagens: {}", e.getMessage());
           return Mono.empty();
         });
   }
@@ -639,7 +643,7 @@ public class GithubService {
         })
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Repo " + name + ": " + e.getMessage());
+          log.warn("Erro ao atualizar Repo {}: {}", name, e.getMessage());
           return Mono.empty();
         });
   }

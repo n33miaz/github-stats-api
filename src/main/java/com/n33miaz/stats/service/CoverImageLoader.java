@@ -1,5 +1,7 @@
 package com.n33miaz.stats.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.cache.Cache;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
@@ -32,6 +34,8 @@ import java.util.function.Supplier;
  * the card looks the same whichever source fed it.
  */
 final class CoverImageLoader {
+
+    private static final Logger log = LoggerFactory.getLogger(CoverImageLoader.class);
 
     static final int DEFAULT_LIST_SIZE = 64;
     static final int DEFAULT_LAST_PLAYED_SIZE = 220;
@@ -204,7 +208,7 @@ final class CoverImageLoader {
                 })
                 .defaultIfEmpty(FALLBACK_BASE64)
                 .onErrorResume(e -> {
-                    System.err.println("[Image Fallback] Falha em " + url + " → vinil placeholder");
+                    log.warn("[Image Fallback] Falha em {} → vinil placeholder", url);
                     return Mono.just(FALLBACK_BASE64);
                 });
     }
