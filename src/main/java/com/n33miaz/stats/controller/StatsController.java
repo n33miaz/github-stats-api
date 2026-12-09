@@ -19,6 +19,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -50,6 +52,8 @@ import java.util.regex.Pattern;
 @RequestMapping("/api")
 @Tag(name = "Stats Generator", description = "Endpoints para geração de SVGs dinâmicos")
 public class StatsController {
+
+    private static final Logger log = LoggerFactory.getLogger(StatsController.class);
 
     static final String DEFAULT_BANNER_TITLE = "Project Title";
     static final String DEFAULT_BANNER_SUBTITLE = "Project subtitle";
@@ -149,7 +153,7 @@ public class StatsController {
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
-                    e.printStackTrace();
+                    log.error("Repository card failed", e);
                     String errorSvg = svgService.generateTestSvg("Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
@@ -447,7 +451,7 @@ public class StatsController {
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
-                    e.printStackTrace();
+                    log.error("Stats card failed", e);
                     String errorSvg = svgService.generateTestSvg("Stats Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
@@ -513,7 +517,7 @@ public class StatsController {
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
-                    e.printStackTrace();
+                    log.error("Streak card failed", e);
                     String errorSvg = svgService.generateTestSvg("Streak Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
@@ -580,7 +584,7 @@ public class StatsController {
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
-                    e.printStackTrace();
+                    log.error("Combined stats layout failed", e);
                     return Mono.just(new ResponseEntity<>(svgService.generateTestSvg("Error: " + e.getMessage()),
                             HttpStatus.BAD_REQUEST));
                 });
@@ -715,7 +719,7 @@ public class StatsController {
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
-                    e.printStackTrace();
+                    log.error("Languages card failed", e);
                     String errorSvg = svgService.generateTestSvg("Lang Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
@@ -830,7 +834,7 @@ public class StatsController {
                     return Mono.just(createSvgResponse(loadingSvg, 5));
                 }))
                 .onErrorResume(e -> {
-                    e.printStackTrace();
+                    log.error("Music card failed", e);
                     String errorSvg = svgService.generateTestSvg("Music Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });

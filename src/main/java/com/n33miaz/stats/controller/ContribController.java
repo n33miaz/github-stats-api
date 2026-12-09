@@ -16,6 +16,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -40,6 +42,8 @@ import java.util.regex.Pattern;
 @RequestMapping("/api")
 @Tag(name = "Stats Generator")
 public class ContribController {
+
+    private static final Logger log = LoggerFactory.getLogger(ContribController.class);
 
     static final int DEFAULT_CELL = 11;
     static final int DEFAULT_GAP = 3;
@@ -134,7 +138,7 @@ public class ContribController {
                 .map(t -> renderResponse(t.getT1().orElse(null), t.getT2().orElse(null), options))
                 .switchIfEmpty(Mono.fromSupplier(() -> loading(options)))
                 .onErrorResume(e -> {
-                    System.err.println("Contribution grid failed: " + e.getMessage());
+                    log.warn("Contribution grid failed: {}", e.getMessage());
                     return Mono.just(loading(options));
                 });
     }

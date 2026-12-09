@@ -13,6 +13,8 @@ import com.n33miaz.stats.dto.ListenBrainzResponse.TrackMetadata;
 import com.n33miaz.stats.service.LastFmService.MusicDashboardData;
 import com.n33miaz.stats.service.LastFmService.SimpleItem;
 import com.n33miaz.stats.service.LastFmService.TrackInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -43,6 +45,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ListenBrainzService implements MusicSource {
+
+    private static final Logger log = LoggerFactory.getLogger(ListenBrainzService.class);
 
     private static final int TOP_ITEMS = 3;
     private static final String KEY_PREFIX = "listenbrainz:";
@@ -145,7 +149,7 @@ public class ListenBrainzService implements MusicSource {
                         .doOnError(e -> recordRecentFailure(username, e))
                         .then())
                 .onErrorResume(e -> {
-                    System.err.println("Erro ao atualizar ListenBrainz Dashboard: " + e.getMessage());
+                    log.warn("Erro ao atualizar ListenBrainz Dashboard: {}", e.getMessage());
                     return Mono.empty();
                 });
     }
@@ -172,8 +176,8 @@ public class ListenBrainzService implements MusicSource {
                 .doOnNext(track -> storeRecent(username, listener, track))
                 .timeout(properties.recentTimeout())
                 .onErrorResume(err -> {
-                    System.err.println("ListenBrainz recent track failed: " + err.getMessage()
-                            + " — caindo para shadow cache");
+                    log.warn("ListenBrainz recent track failed: {} — caindo para shadow cache",
+                            err.getMessage());
                     if (!UsageGuard.skipped(err)) recordRecentFailure(username, err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_RECENT_FALLBACK);
                     if (shadow != null) {
@@ -273,8 +277,7 @@ public class ListenBrainzService implements MusicSource {
                 .doOnNext(summary -> storeSummary(username, listener, period, summary))
                 .timeout(properties.summaryTimeout())
                 .onErrorResume(err -> {
-                    System.err.println("ListenBrainz top lists failed: " + err.getMessage()
-                            + " — caindo para shadow cache");
+                    log.warn("ListenBrainz top lists failed: {} — caindo para shadow cache", err.getMessage());
                     if (!UsageGuard.skipped(err)) recordSummaryFailure(username, period, err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_STATIC_FALLBACK);
                     if (shadow != null) {

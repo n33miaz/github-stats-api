@@ -4,6 +4,8 @@ import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.LastFmResponse;
 import com.n33miaz.stats.limit.UpstreamBudget;
 import com.n33miaz.stats.limit.UsageGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
@@ -20,6 +22,8 @@ import java.util.Set;
 
 @Service
 public class LastFmService implements MusicSource {
+
+    private static final Logger log = LoggerFactory.getLogger(LastFmService.class);
 
     @Value("${lastfm.api-key}")
     private String apiKey;
@@ -102,8 +106,7 @@ public class LastFmService implements MusicSource {
                 .doOnNext(track -> storeRecent(username, track)))
                 .timeout(Duration.ofSeconds(6))
                 .onErrorResume(err -> {
-                    System.err.println("LastFM recent track failed: " + err.getMessage()
-                            + " — caindo para shadow cache");
+                    log.warn("LastFM recent track failed: {} — caindo para shadow cache", err.getMessage());
                     recordFailure(CacheConfig.LASTFM_RECENT,
                             sourceHealth.isOwner(username) && !UsageGuard.skipped(err), err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_RECENT_FALLBACK);
@@ -273,8 +276,7 @@ public class LastFmService implements MusicSource {
         return UsageGuard.gate(guard, UpstreamBudget.Provider.LASTFM, fetchStaticDataFromApi(username, period))
                 .timeout(Duration.ofSeconds(10))
                 .onErrorResume(err -> {
-                    System.err.println("LastFM static fetch failed: " + err.getMessage()
-                            + " — caindo para shadow cache");
+                    log.warn("LastFM static fetch failed: {} — caindo para shadow cache", err.getMessage());
                     if (!UsageGuard.skipped(err)) recordStaticFailure(username, period, err);
                     Cache shadow = cacheManager.getCache(CacheConfig.LASTFM_STATIC_FALLBACK);
                     if (shadow != null) {
@@ -436,7 +438,7 @@ public class LastFmService implements MusicSource {
                         .doOnError(e -> recordFailure(CacheConfig.LASTFM_RECENT, sourceHealth.isOwner(username), e))
                         .then())
                 .onErrorResume(e -> {
-                    System.err.println("Erro ao atualizar LastFM Dashboard: " + e.getMessage());
+                    log.warn("Erro ao atualizar LastFM Dashboard: {}", e.getMessage());
                     return Mono.empty();
                 });
     }

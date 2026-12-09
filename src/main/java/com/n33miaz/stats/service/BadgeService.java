@@ -1,5 +1,7 @@
 package com.n33miaz.stats.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,8 @@ import java.util.regex.Pattern;
 
 @Service
 public class BadgeService {
+
+    private static final Logger log = LoggerFactory.getLogger(BadgeService.class);
 
     static final int DEFAULT_MAX_ICON_BYTES = 20 * 1024;
     static final int DEFAULT_MAX_ICON_NAME_LENGTH = 64;
@@ -133,7 +137,7 @@ public class BadgeService {
                         ? downloadIcon(simpleIcons, iconName).onErrorResume(e2 -> downloadIcon(deviconPlain, iconName))
                         : downloadIcon(deviconPlain, iconName).onErrorResume(e2 -> downloadIcon(simpleIcons, iconName)))
                 .onErrorResume(e -> {
-                    System.err.println("Failed to download icon: " + iconName);
+                    log.warn("Failed to download icon: {}", iconName);
                     return Mono.just(FALLBACK_ICON_BASE64);
                 });
     }

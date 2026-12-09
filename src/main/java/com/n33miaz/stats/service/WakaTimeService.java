@@ -170,15 +170,15 @@ public class WakaTimeService {
 
         return UsageGuard.gate(guard, UpstreamBudget.Provider.WAKATIME, fetcher)
                 .onErrorResume(err -> {
-                    System.err.println("WakaTime fetch failed (" + freshName + "/" + key + "): "
-                            + err.getMessage() + " — tentando shadow cache");
+                    log.warn("WakaTime fetch failed ({}/{}): {} — tentando shadow cache",
+                            freshName, key, err.getMessage());
                     if (tracked && !UsageGuard.skipped(err)) sourceHealth.failure(freshName, shadowKey, err);
                     return Mono.empty();
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     Timed<T> stale = lookup(shadowName, shadowKey, usable);
                     if (stale != null) {
-                        System.out.println("    ↳ servindo dado stale de " + shadowName);
+                        log.info("    ↳ servindo dado stale de {}", shadowName);
                         return Mono.just(stale);
                     }
                     return Mono.empty();
@@ -329,7 +329,7 @@ public class WakaTimeService {
                 })
                 .then()
                 .onErrorResume(e -> {
-                    System.err.println("Erro ao atualizar WakaTime Daily: " + e.getMessage());
+                    log.warn("Erro ao atualizar WakaTime Daily: {}", e.getMessage());
                     return Mono.empty();
                 });
     }
@@ -341,7 +341,7 @@ public class WakaTimeService {
                 })
                 .then()
                 .onErrorResume(e -> {
-                    System.err.println("Erro ao atualizar WakaTime AllTime: " + e.getMessage());
+                    log.warn("Erro ao atualizar WakaTime AllTime: {}", e.getMessage());
                     return Mono.empty();
                 });
     }
@@ -353,7 +353,7 @@ public class WakaTimeService {
                 })
                 .then()
                 .onErrorResume(e -> {
-                    System.err.println("Erro ao atualizar WakaTime Weekly: " + e.getMessage());
+                    log.warn("Erro ao atualizar WakaTime Weekly: {}", e.getMessage());
                     return Mono.empty();
                 });
     }
