@@ -294,6 +294,14 @@ class ProfileVisualRegressionTest {
         Path baseline = baselineDir();
         List<String> removed = baseline == null ? List.of()
                 : svgNames(baseline).stream().filter(n -> !names.contains(n)).toList();
+        if (!removed.isEmpty()) {
+            for (String name : removed) {
+                String baselineSvg = approvedSnapshot(name);
+                if (baselineSvg != null) {
+                    writeDiff(name, baselineSvg, "");
+                }
+            }
+        }
         Files.createDirectories(GATE_DIR);
         Files.writeString(GATE_DIR.resolve("inventory"), "", StandardCharsets.UTF_8);
         divergence(removed, removed + ": the base branch shows these cards and this change removes them.");
@@ -320,7 +328,7 @@ class ProfileVisualRegressionTest {
                 + "visual/icons/manifest.json): " + UNRECORDED_URLS);
     }
 
-    /** The final frame of the card: CSS animations end at once, so a screenshot shows what the profile settles on. */
+    /** The final frame of the card: CSS and SMIL animations end at once, so a screenshot shows what the profile settles on. */
     static String still(String svg) {
         int root = svg.indexOf("<svg");
         int end = root < 0 ? -1 : svg.indexOf('>', root);
@@ -329,6 +337,7 @@ class ProfileVisualRegressionTest {
         }
         return svg.substring(0, end + 1)
                 + "<style>*{animation-delay:0s!important;animation-duration:0s!important;transition:none!important}</style>"
+                + "<style>animate,animateTransform,animateMotion,set{begin:0s!important;dur:0s!important;fill:freeze!important}</style>"
                 + svg.substring(end + 1);
     }
 
