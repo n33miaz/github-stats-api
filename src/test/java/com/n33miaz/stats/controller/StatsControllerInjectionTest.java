@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -210,5 +211,18 @@ class StatsControllerInjectionTest {
                 .param("repo2", "b").param("repo3", "c"));
 
         assertFalse(out.contains("<script>"), out);
+    }
+
+    @Test
+    void loadingCardMessageIsEscaped() {
+        // Test the SvgService.generateLoadingCard method directly
+        com.n33miaz.stats.service.SvgService svgService = new com.n33miaz.stats.service.SvgService(java.time.Clock.systemUTC());
+        Map<String, String> colors = Map.of("text_color", "434d58", "bg_color", "fffefe",
+                "border_color", "e4e2e2", "title_color", "2f80ed");
+        String payload = "x\"><script>alert(1)</script>";
+        String out = svgService.generateLoadingCard(payload, 400, 100, colors, false);
+
+        assertFalse(out.contains("<script>"), out);
+        assertTrue(out.contains("&lt;script&gt;"), out);
     }
 }
