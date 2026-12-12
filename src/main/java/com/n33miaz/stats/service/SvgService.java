@@ -103,7 +103,7 @@ public class SvgService {
                         width, height, width, height,
                         titleColor,
                         width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                        message, textColor);
+                        escapeHtml(message), textColor);
     }
 
     /**

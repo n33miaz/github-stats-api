@@ -231,7 +231,7 @@ public class LastFmService implements MusicSource {
                     }
                     return Mono.just(FALLBACK_BASE64);
                 })
-                .onErrorReturn(FALLBACK_BASE64);
+                .onErrorReturn(UsageGuard::notSkipped, FALLBACK_BASE64);
     }
 
     private Mono<TrackInfo> getTrackPlayCount(String username, TrackInfo track) {
@@ -258,7 +258,7 @@ public class LastFmService implements MusicSource {
                     return new TrackInfo(track.name(), track.artist(), track.album(), track.imageBase64(),
                             track.isPlaying(), track.timeAgo(), plays);
                 })
-                .onErrorResume(e -> Mono.just(track));
+                .onErrorReturn(UsageGuard::notSkipped, track);
     }
 
     // =========================================================
@@ -357,7 +357,7 @@ public class LastFmService implements MusicSource {
                         ? List.<String>of()
                         : response.topalbums().album().stream()
                                 .flatMap(album -> validUrls(album.images()).stream()).toList())
-                .onErrorReturn(List.of());
+                .onErrorReturn(UsageGuard::notSkipped, List.of());
     }
 
     // =========================================================
