@@ -47,22 +47,22 @@ jobs:
             exit 1
           fi
           rm -f target/visual-diff/*.png
-          missing=0
+          failed=0
           for page in target/visual-diff/*.html; do
             png="${page%.html}.png"
             chrome_status=0
-            google-chrome --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --hide-scrollbars \
-              --virtual-time-budget=5000 --window-size=960,1200 --screenshot="$PWD/$png" "file://$PWD/$page" \
+            rendered=$(google-chrome --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --hide-scrollbars \
+              --timeout=10000 --window-size=960,1200 --dump-dom --screenshot="$PWD/$png" "file://$PWD/$page") \
               || chrome_status=$?
-            if [ ! -s "$png" ] || [ "$(head -c 8 "$png" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+            if [ "$chrome_status" -ne 0 ] || [ ! -s "$png" ] || [ "$(head -c 8 "$png" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
               echo "::error file=$page::no PNG image was rendered for $page (google-chrome exit $chrome_status)"
-              missing=$((missing + 1))
+              failed=$((failed + 1))
+            elif ! grep -Fq '<body data-render-status="ready">' <<< "$rendered"; then
+              echo "::error file=$page::the visual comparison did not finish successfully. See the decode or rendering error in the artifact."
+              failed=$((failed + 1))
             fi
           done
-          if [ "$missing" -gt 0 ]; then
-            echo "::error::$missing before and after page(s) have no PNG image; compare the SVG files in the artifact."
-            exit 1
-          fi
+          if [ "$failed" -gt 0 ]; then exit 1; fi
       - name: Upload before and after images
         if: always() && hashFiles('target/visual-diff/*.svg') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

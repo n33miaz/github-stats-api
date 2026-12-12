@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,6 +40,13 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.transform.TransformerException;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +67,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -104,6 +119,10 @@ class ProfileVisualRegressionTest {
     static final Instant NOW = Instant.parse("2026-12-03T18:00:00Z");
     static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
     static final int EXPECTED_URL_COUNT = 16;
+    static final String DEFAULT_BACKGROUND = "#0d1117";
+    private static final String SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+    private static final Set<String> SMIL_ELEMENTS =
+            Set.of("animate", "animateColor", "animateMotion", "animateTransform", "discard", "set");
     static final Pattern SNAPSHOT_NAME = Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?");
     /** Markers the CI gate reads: one file per compared card, one per confirmed change, one for the inventory check. */
     static final Path GATE_DIR = Paths.get("target", "visual-gate");
@@ -136,7 +155,7 @@ class ProfileVisualRegressionTest {
     @MockitoBean
     CacheMaintenanceService cacheMaintenanceService;
 
-    record ProfileUrl(String name, String path) {
+    record ProfileUrl(String name, String path, String background) {
         @Override
         public String toString() {
             return name;
@@ -154,14 +173,18 @@ class ProfileVisualRegressionTest {
             if (trimmed.isEmpty()) {
                 continue;
             }
-            String[] parts = trimmed.split(" ", 2);
-            if (parts.length < 2 || parts[1].isBlank()) {
+            String[] parts = trimmed.split("\\s+", 3);
+            if (parts.length < 2) {
                 throw new IllegalArgumentException("urls.txt line without a path: " + trimmed);
             }
             String name = snapshotName(parts[0]);
-            String path = parts[1].strip();
+            String path = parts[1];
             requestUri(0, path);
-            urls.add(new ProfileUrl(name, path));
+            String background = parts.length == 3 ? parts[2] : DEFAULT_BACKGROUND;
+            if (!background.matches("#[0-9a-fA-F]{6}")) {
+                throw new IllegalArgumentException("invalid profile background: " + background);
+            }
+            urls.add(new ProfileUrl(name, path, background.toLowerCase(Locale.ROOT)));
         }
         return urls;
     }
@@ -246,12 +269,13 @@ class ProfileVisualRegressionTest {
             return;
         }
         String approved = approvedSnapshot(url.name());
+        String beforeBackground = approvedBackground(url.name(), url.background());
         if (approved == null) {
-            writeDiff(url.name(), "", actual);
+            writeDiff(DIFF_DIR, url.name(), null, actual, url.background(), url.background());
             divergence(url.name(), url.name() + ": no approved snapshot. Render it with -Dvisual.update=true; "
                     + "the owner approves the new image.");
-        } else if (!normalize(approved).equals(actual)) {
-            writeDiff(url.name(), normalize(approved), actual);
+        } else if (!normalize(approved).equals(actual) || !beforeBackground.equals(url.background())) {
+            writeDiff(DIFF_DIR, url.name(), normalize(approved), actual, beforeBackground, url.background());
             divergence(url.name(), url.name() + ": the card the profile shows changed. Before/after images: "
                     + "target/visual-diff/" + url.name() + ".html. A visible change needs the owner's approval.");
         }
@@ -294,13 +318,10 @@ class ProfileVisualRegressionTest {
         Path baseline = baselineDir();
         List<String> removed = baseline == null ? List.of()
                 : svgNames(baseline).stream().filter(n -> !names.contains(n)).toList();
-        if (!removed.isEmpty()) {
-            for (String name : removed) {
-                String baselineSvg = approvedSnapshot(name);
-                if (baselineSvg != null) {
-                    writeDiff(name, baselineSvg, "");
-                }
-            }
+        for (String name : removed) {
+            String background = approvedBackground(name, DEFAULT_BACKGROUND);
+            writeDiff(DIFF_DIR, name, Files.readString(baseline.resolve(name + ".svg")), null,
+                    background, background);
         }
         Files.createDirectories(GATE_DIR);
         Files.writeString(GATE_DIR.resolve("inventory"), "", StandardCharsets.UTF_8);
@@ -328,17 +349,37 @@ class ProfileVisualRegressionTest {
                 + "visual/icons/manifest.json): " + UNRECORDED_URLS);
     }
 
-    /** The final frame of the card: CSS and SMIL animations end at once, so a screenshot shows what the profile settles on. */
+    /** Finish CSS animations and use the SVG's base values for SMIL animations. */
     static String still(String svg) {
-        int root = svg.indexOf("<svg");
-        int end = root < 0 ? -1 : svg.indexOf('>', root);
-        if (end < 0) {
-            return svg;
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newNSInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            var builder = factory.newDocumentBuilder();
+            builder.setErrorHandler(new DefaultHandler());
+            Document document = builder.parse(new InputSource(new StringReader(svg)));
+            Element root = document.getDocumentElement();
+            if (!SVG_NAMESPACE.equals(root.getNamespaceURI()) || !"svg".equals(root.getLocalName())) {
+                return "";
+            }
+            NodeList elements = document.getElementsByTagNameNS(SVG_NAMESPACE, "*");
+            for (int i = elements.getLength() - 1; i >= 0; i--) {
+                var element = elements.item(i);
+                if (SMIL_ELEMENTS.contains(element.getLocalName())) {
+                    element.getParentNode().removeChild(element);
+                }
+            }
+            Element style = document.createElementNS(SVG_NAMESPACE, "style");
+            style.setTextContent("*{animation-delay:0s!important;animation-duration:0s!important;transition:none!important}");
+            root.insertBefore(style, root.getFirstChild());
+            StringWriter output = new StringWriter();
+            TransformerFactory.newInstance().newTransformer().transform(new DOMSource(document), new StreamResult(output));
+            return output.toString();
+        } catch (SAXException e) {
+            // Keep the raw file for diagnosis. The preview will report the failed decode.
+            return "";
+        } catch (IOException | ParserConfigurationException | TransformerException e) {
+            throw new IllegalStateException("could not create the still SVG", e);
         }
-        return svg.substring(0, end + 1)
-                + "<style>*{animation-delay:0s!important;animation-duration:0s!important;transition:none!important}</style>"
-                + "<style>animate,animateTransform,animateMotion,set{begin:0s!important;dur:0s!important;fill:freeze!important}</style>"
-                + svg.substring(end + 1);
     }
 
     static String normalize(String svg) {
@@ -389,15 +430,32 @@ class ProfileVisualRegressionTest {
         return uri;
     }
 
-    static void writeDiff(String name, String expected, String actual) throws IOException {
+    static String approvedBackground(String name, String fallback) throws IOException {
+        Path baseline = baselineDir();
+        Path urls = (baseline == null ? SOURCE_DIR : baseline).resolve("urls.txt");
+        return Files.exists(urls) ? parseProfileUrls(Files.readString(urls)).stream()
+                .filter(url -> url.name().equals(name)).map(ProfileUrl::background).findFirst().orElse(fallback) : fallback;
+    }
+
+    static void writeDiff(Path dir, String name, String expected, String actual,
+                          String beforeBackground, String afterBackground) throws IOException {
         snapshotName(name);
-        Files.createDirectories(DIFF_DIR);
-        Files.writeString(DIFF_DIR.resolve(name + ".expected.svg"), expected, StandardCharsets.UTF_8);
-        Files.writeString(DIFF_DIR.resolve(name + ".actual.svg"), actual, StandardCharsets.UTF_8);
-        Files.writeString(DIFF_DIR.resolve(name + ".expected.still.svg"), still(expected), StandardCharsets.UTF_8);
-        Files.writeString(DIFF_DIR.resolve(name + ".actual.still.svg"), still(actual), StandardCharsets.UTF_8);
-        String page = resource("/visual/diff-template.html").replace("__NAME__", name);
-        Files.writeString(DIFF_DIR.resolve(name + ".html"), page, StandardCharsets.UTF_8);
+        Files.createDirectories(dir);
+        String before = writeDiffSide(dir, name + ".expected", expected);
+        String after = writeDiffSide(dir, name + ".actual", actual);
+        String page = resource("/visual/diff-template.html").replace("__NAME__", name)
+                .replace("__BEFORE_IMAGE__", before).replace("__AFTER_IMAGE__", after)
+                .replace("__BEFORE_BACKGROUND__", beforeBackground).replace("__AFTER_BACKGROUND__", afterBackground);
+        Files.writeString(dir.resolve(name + ".html"), page, StandardCharsets.UTF_8);
+    }
+
+    private static String writeDiffSide(Path dir, String name, String svg) throws IOException {
+        if (svg == null) {
+            return "hidden";
+        }
+        Files.writeString(dir.resolve(name + ".svg"), svg, StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve(name + ".still.svg"), still(svg), StandardCharsets.UTF_8);
+        return "src=\"" + name + ".still.svg\"";
     }
 
     static String resource(String path) {

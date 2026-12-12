@@ -66,4 +66,10 @@ class CiWorkflowTest {
         assertThat(render).doesNotContain("|| true")
                 .contains("89504e470d0a1a0a");
     }
+
+    @Test
+    void visualRenderRequiresADecodedComparisonPage() throws IOException {
+        String render = String.valueOf(step("Render before and after images").get("run"));
+        assertThat(render).contains("--dump-dom", "data-render-status=\"ready\"", "exit 1");
+    }
 }
