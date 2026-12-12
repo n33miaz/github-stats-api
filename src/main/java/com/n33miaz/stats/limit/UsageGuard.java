@@ -104,6 +104,11 @@ public class UsageGuard {
         return error instanceof Skipped;
     }
 
+    /** Allows upstream error fallbacks to leave skipped calls for the cache fallback. */
+    public static boolean notSkipped(Throwable error) {
+        return !skipped(error);
+    }
+
     private static final class Skipped extends RuntimeException {
         private Skipped() {
             super("upstream call skipped by the usage limits", null, false, false);

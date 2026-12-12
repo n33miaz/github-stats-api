@@ -288,7 +288,7 @@ public class GithubService {
         .doOnNext(count -> {
           if (sourceHealth.isOwner(username)) sourceHealth.success(CacheConfig.GITHUB_STATS, "commits");
         })
-        .onErrorResume(err -> !UsageGuard.skipped(err), err -> {
+        .onErrorResume(UsageGuard::notSkipped, err -> {
           // The card keeps rendering with 0 commits, but the failure stays visible in the status.
           if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_STATS, "commits");
           return Mono.just(0);
