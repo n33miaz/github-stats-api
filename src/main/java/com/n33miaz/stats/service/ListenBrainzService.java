@@ -229,7 +229,7 @@ public class ListenBrainzService implements MusicSource {
         return listens(listener, null, properties.coverLookupListens())
                 .map(page -> matchingCover(listensOf(page), metadata))
                 .flatMap(url -> url.isEmpty() ? Mono.just(CoverImageLoader.FALLBACK_BASE64) : lastPlayedImage(url))
-                .onErrorReturn(CoverImageLoader.FALLBACK_BASE64);
+                .onErrorReturn(UsageGuard::notSkipped, CoverImageLoader.FALLBACK_BASE64);
     }
 
     private String matchingCover(List<Listen> recent, TrackMetadata wanted) {
@@ -415,7 +415,7 @@ public class ListenBrainzService implements MusicSource {
 
             Mono<List<Listen>> recent = listens(listener, null, properties.coverLookupListens())
                     .map(ListenBrainzService::listensOf)
-                    .onErrorReturn(List.of())
+                    .onErrorReturn(UsageGuard::notSkipped, List.of())
                     .cache();
             List<CoverImageLoader.AlbumPick> albumPicks = groups.subList(0, Math.min(TOP_ITEMS, groups.size())).stream()
                     .map(group -> new CoverImageLoader.AlbumPick(group.releaseGroupName(), group.artistName(),
