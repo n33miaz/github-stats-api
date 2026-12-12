@@ -1,5 +1,6 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.config.ListenBrainzProperties;
 import com.n33miaz.stats.config.StatusProperties;
 import com.n33miaz.stats.limit.AllowedUsers;
@@ -28,7 +29,19 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /** ListenBrainz answers recorded in the shape of the public API (fictional listener and music). */
 class ListenBrainzServiceTest {
@@ -219,5 +232,143 @@ class ListenBrainzServiceTest {
 
         assertThat(data.currentTrack().name()).isEqualTo("No Track");
         assertThat(health.report().sources().get("lastfm").lastError()).startsWith("HTTP 429");
+    }
+
+    private static ListenBrainzProperties pagedProperties(int pageSize, int maxPages) {
+        return new ListenBrainzProperties("https://api.listenbrainz.example.test", LISTENER,
+                "github-stats-api/1.0", pageSize, maxPages, 100,
+                "https://coverartarchive.example.test", 250,
+                List.of("coverartarchive.example.test"), 3, 100,
+                Duration.ofSeconds(10), Duration.ofSeconds(30),
+                500, 220, 64, 0.85f, 8);
+    }
+
+    private static List<String> maxTsRequested(List<URI> requests) {
+        return requests.stream()
+                .filter(url -> url.getPath().endsWith("/listens"))
+                .map(url -> url.getQuery() == null ? "" : url.getQuery())
+                .map(query -> query.contains("max_ts=") ? query.substring(query.indexOf("max_ts=") + 7).split("&")[0] : "none")
+                .toList();
+    }
+
+    /**
+     * ListenBrainz treats max_ts as exclusive. The next page is requested with oldest + 1 so a listen
+     * sharing the boundary second is not skipped; the overlapping listen is returned only once.
+     */
+    @Test
+    void pageBoundaryWithSharedTimestampDoesNotMissListens() {
+        ListenBrainzService service = service(LISTENER, url -> {
+            String path = url.getPath();
+            String query = url.getQuery() != null ? url.getQuery() : "";
+            if (path.endsWith("/playing-now")) {
+                return MusicFixtures.json(recorded("playing-now-empty.json"));
+            } else if (path.endsWith("/listens")) {
+                if (query.contains("max_ts=1764989401")) {
+                    return MusicFixtures.json(recorded("listens-page2-shared-ts.json"));
+                } else if (query.contains("max_ts=")) {
+                    return MusicFixtures.json("{\"payload\":{\"count\":0,\"listens\":[],\"user_id\":\"fixture-listener\"}}");
+                }
+                return MusicFixtures.json(recorded("listens-page1-shared-ts.json"));
+            }
+            throw new AssertionError("Unexpected request: " + url);
+        });
+        ReflectionTestUtils.setField(service, "properties", pagedProperties(2, 5));
+
+        MusicDashboardData data = service.getDashboardData(LISTENER, "7day").block();
+
+        assertThat(data.topArtists()).extracting(SimpleItem::title)
+                .containsExactlyInAnyOrder("Artist One", "Artist Two", "Artist Three");
+        assertThat(data.topArtists()).extracting(SimpleItem::subtitle).doesNotContain("2 plays");
+    }
+
+    /** A full page on a single second cannot advance with oldest + 1; the cursor must still move forward. */
+    @Test
+    void singleSecondPageMovesTheCursorForward() {
+        ListenBrainzService service = service(LISTENER, url -> {
+            String path = url.getPath();
+            String query = url.getQuery() != null ? url.getQuery() : "";
+            if (path.endsWith("/playing-now")) {
+                return MusicFixtures.json(recorded("playing-now-empty.json"));
+            } else if (path.endsWith("/listens")) {
+                if (query.contains("max_ts=1764989401")) {
+                    return MusicFixtures.json(recorded("listens-page2-shared-ts.json"));
+                } else if (query.contains("max_ts=")) {
+                    return MusicFixtures.json("{\"payload\":{\"count\":0,\"listens\":[],\"user_id\":\"fixture-listener\"}}");
+                }
+                return MusicFixtures.json(recorded("listens-page1-shared-ts.json"));
+            }
+            throw new AssertionError("Unexpected request: " + url);
+        });
+        ReflectionTestUtils.setField(service, "properties", pagedProperties(2, 10));
+
+        service.getDashboardData(LISTENER, "7day").block();
+
+        // first page, then oldest + 1, then the single-second page falls back to oldest (exclusive);
+        // the extra unbounded request is the recent-listens lookup used for covers
+        assertThat(maxTsRequested(requests)).containsSubsequence("none", "1764989401", "1764989400")
+                .hasSize(4);
+    }
+
+    /** Reaching maxPages with more data available is reported in the log. */
+    @Test
+    void pageLimitLogsWarningWhenReached() {
+        Logger logger = (Logger) LoggerFactory.getLogger(ListenBrainzService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            ListenBrainzService service = service(LISTENER, url -> {
+                String path = url.getPath();
+                if (path.endsWith("/playing-now")) {
+                    return MusicFixtures.json(recorded("playing-now-empty.json"));
+                } else if (path.endsWith("/listens")) {
+                    return MusicFixtures.json(recorded("listens-page1-limit.json"));
+                }
+                throw new AssertionError("Unexpected request: " + url);
+            });
+            ReflectionTestUtils.setField(service, "properties", pagedProperties(2, 1));
+
+            service.getDashboardData(LISTENER, "7day").block();
+
+            assertThat(appender.list)
+                    .filteredOn(event -> event.getLevel() == Level.WARN)
+                    .extracting(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.contains("maxPages limit (1)"));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    /**
+     * Regression test for: Cold 7-day summary can time out.
+     * The summaryTimeout is 20s by default but fetching listens + covers can exceed this.
+     * The fix increases the default summaryTimeout.
+     */
+    @Test
+    void summaryTimeoutIsConfigurableAndDefaultsToHigherValue() {
+        // Verify the default summaryTimeout is at least 30s to accommodate
+        // multiple page fetches + cover loads
+        ListenBrainzProperties defaults = ListenBrainzProperties.defaults();
+        assertThat(defaults.summaryTimeout().getSeconds()).isGreaterThanOrEqualTo(30);
+    }
+
+    /**
+     * Regression test for: Unset LISTENBRAINZ_USER not reported to health tracker.
+     * When listener is empty, the health tracker should record a failure.
+     */
+    @Test
+    void emptyListenerRecordsHealthFailure() {
+        SourceHealthTracker health = mock(SourceHealthTracker.class);
+        when(health.isOwner("github-user")).thenReturn(true);
+        when(health.report()).thenReturn(new SourceHealthTracker.Report("ok", Map.of()));
+
+        ListenBrainzService service = service("  ", url -> {
+            throw new AssertionError("No request expected when listener is empty: " + url);
+        }, health);
+
+        service.getDashboardData("github-user", "7day").block();
+
+        // Should have recorded a failure for the missing listener configuration
+        verify(health).failure(eq(CacheConfig.LASTFM_RECENT), eq("github-user"), any(Throwable.class));
     }
 }
