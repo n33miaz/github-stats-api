@@ -244,7 +244,7 @@ public class WakaTimeService {
                         .doOnError(WebClientResponseException.Unauthorized.class,
                                 e -> tokenProvider.invalidate(token)))
                 .timeout(tokenProvider.attemptTimeout())
-                .onErrorResume(e -> {
+                .onErrorResume(UsageGuard::notSkipped, e -> {
                     log.warn("WakaTime OAuth request failed ({}); using the API key path",
                             WakaTimeTokenProvider.describe(e));
                     return Mono.empty();
