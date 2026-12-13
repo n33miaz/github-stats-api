@@ -637,11 +637,19 @@ public class GithubService {
 
   /** Per-repository and per-commit statuses that only mean "nothing to read here". */
   private static boolean isSkippableRepoError(Throwable err) {
+    // Check cause chain for DataBufferLimitException (wrapped in WebClientResponseException by WebClient)
+    Throwable cause = err;
+    while (cause != null) {
+      if (cause instanceof org.springframework.core.io.buffer.DataBufferLimitException) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
     if (err instanceof org.springframework.web.reactive.function.client.WebClientResponseException ex) {
       int status = ex.getStatusCode().value();
       return status == 404 || status == 409 || status == 422;
     }
-    return err instanceof org.springframework.core.io.buffer.DataBufferLimitException;
+    return false;
   }
 
   private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username) {
@@ -659,7 +667,7 @@ public class GithubService {
             .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha)
                 .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())))
         .collect(HashMap<String, Long>::new, (acc, e) -> acc.merge(e.getKey(), e.getValue(), Long::sum))
-        .map(acc -> (Map<String, Long>) acc);
+        .map(Map::copyOf);
   }
 
   private reactor.core.publisher.Flux<String> commitShas(String username, String repo, String since) {
@@ -671,6 +679,12 @@ public class GithubService {
         .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
         .flatMapMany(commits -> reactor.core.publisher.Flux.fromIterable(commits))
         .filter(commit -> commit.hasNonNull("sha"))
+        // Exclude merge commits (parents.size() > 1) to avoid double-counting diffs.
+        // Missing parents field means it's not a merge commit (GitHub always includes it for merges).
+        .filter(commit -> {
+          var parents = commit.path("parents");
+          return !parents.isArray() || parents.size() <= 1;
+        })
         .take(WEEKLY_CODE_MAX_COMMITS)
         .map(commit -> commit.get("sha").asText());
   }

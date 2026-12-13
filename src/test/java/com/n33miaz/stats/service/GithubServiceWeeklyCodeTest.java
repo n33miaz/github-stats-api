@@ -2,6 +2,9 @@ package com.n33miaz.stats.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse.Data;
@@ -183,5 +186,135 @@ class GithubServiceWeeklyCodeTest {
         Item md = code.stream().filter(i -> i.name().equals("Markdown")).findFirst().orElseThrow();
         assertEquals(73.0, java.percent(), 0.11);
         assertEquals(27.0, md.percent(), 0.11);
+    }
+
+    // ==================== REGRESSION TESTS FOR DEFECTS ====================
+
+    /**
+     * Reproduces: DataBufferLimitException wrapped in WebClientResponseException is not recognized
+     * by isSkippableRepoError. The test configures a small maxInMemorySize so the first commit
+     * exceeds the buffer limit, while the second commit is small and valid. Without the fix, the
+     * entire fetch returns empty map instead of skipping the oversized commit and processing the
+     * valid one.
+     */
+    @Test
+    void oversizedCommitIsSkippedAndValidCommitsAreProcessed() {
+        List<String> paths = new ArrayList<>();
+        // Create service with tiny buffer limit (64 bytes) to force DataBufferLimitException
+        WebClient.Builder builder = WebClient.builder()
+                .codecs(c -> c.defaultCodecs().maxInMemorySize(64))
+                .exchangeFunction(request -> {
+                    String path = request.url().getPath();
+                    paths.add(path);
+                    if (path.equals("/users/demo/repos")) {
+                        return json("[{\"name\":\"engine\",\"fork\":false}]");
+                    }
+                    if (path.equals("/repos/demo/engine/commits")) {
+                        return json("[{\"sha\":\"big\"},{\"sha\":\"small\"}]");
+                    }
+                    if (path.equals("/repos/demo/engine/commits/big")) {
+                        // Large JSON body > 64 bytes - will trigger DataBufferLimitException
+                        String largePatch = "x".repeat(200);
+                        return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + largePatch + "\"}]}");
+                    }
+                    if (path.equals("/repos/demo/engine/commits/small")) {
+                        // Small valid commit
+                        return json("{\"files\":[{\"filename\":\"src/main.rs\",\"patch\":\"+fn main() {}\"}]}");
+                    }
+                    return json("{}");
+                });
+        GithubService service = new GithubService(builder, "test-token", Clock.systemUTC());
+        ReflectionTestUtils.setField(service, "cacheManager",
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+
+        Map<String, Long> bytes = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+
+        // Should skip the oversized commit and process the valid one
+        assertNotNull(bytes);
+        assertFalse(bytes.isEmpty(), "Valid commit should be processed despite oversized commit");
+        // "+fn main() {}" = 12 bytes (without + prefix)
+        assertEquals(Map.of("Rust", 12L), bytes);
+    }
+
+    /**
+     * Reproduces: Merge commits (with parents.size() > 1) are not filtered, causing double
+     * counting of diffs. The merge commit's diff against its first parent re-counts lines from
+     * individual commits already in the 8-commit window.
+     */
+    @Test
+    void mergeCommitsAreFilteredOut() {
+        List<String> paths = new ArrayList<>();
+        WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
+            String path = request.url().getPath();
+            paths.add(path);
+            if (path.equals("/users/demo/repos")) {
+                return json("[{\"name\":\"engine\",\"fork\":false}]");
+            }
+            if (path.equals("/repos/demo/engine/commits")) {
+                // Return 3 commits: 2 regular + 1 merge commit (parents.size() = 2)
+                return json("[" +
+                        "{\"sha\":\"regular1\",\"parents\":[{\"sha\":\"base\"}]}," +
+                        "{\"sha\":\"merge\",\"parents\":[{\"sha\":\"regular1\"},{\"sha\":\"regular2\"}]}," +
+                        "{\"sha\":\"regular2\",\"parents\":[{\"sha\":\"base\"}]}" +
+                        "]");
+            }
+            if (path.equals("/repos/demo/engine/commits/regular1")) {
+                return json("{\"files\":[{\"filename\":\"src/a.rs\",\"patch\":\"+line1\\n+line2\"}]}");
+            }
+            if (path.equals("/repos/demo/engine/commits/merge")) {
+                // Merge commit diff - would double count if not filtered
+                return json("{\"files\":[{\"filename\":\"src/b.rs\",\"patch\":\"+merged\"}]}");
+            }
+            if (path.equals("/repos/demo/engine/commits/regular2")) {
+                return json("{\"files\":[{\"filename\":\"src/c.rs\",\"patch\":\"+line3\"}]}");
+            }
+            return json("{}");
+        });
+        GithubService service = new GithubService(builder, "test-token", Clock.systemUTC());
+        ReflectionTestUtils.setField(service, "cacheManager",
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+
+        Map<String, Long> bytes = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+
+        // Should only count regular1 and regular2, NOT the merge commit
+        // regular1: "+line1\n+line2" -> "line1" (5) + "line2" (5) = 10 bytes
+        // regular2: "+line3" -> "line3" (5) = 5 bytes
+        // Total: 15 bytes (merge commit's "+merged" -> "merged" (6) should be excluded)
+        assertEquals(Map.of("Rust", 15L), bytes);
+    }
+
+    /**
+     * Reproduces: fetchWeeklyCodeBytes returns a mutable HashMap that is stored directly in
+     * the cache. External mutation of the returned map corrupts the shared cache entry.
+     */
+    @Test
+    void returnedMapIsImmutableAndDoesNotCorruptCache() {
+        List<String> paths = new ArrayList<>();
+        WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
+            String path = request.url().getPath();
+            paths.add(path);
+            if (path.equals("/users/demo/repos")) {
+                return json("[{\"name\":\"engine\",\"fork\":false}]");
+            }
+            if (path.equals("/repos/demo/engine/commits")) {
+                return json("[{\"sha\":\"abc\"}]");
+            }
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + PATCH + "\"}]}");
+        });
+        GithubService service = new GithubService(builder, "test-token", Clock.systemUTC());
+        ReflectionTestUtils.setField(service, "cacheManager",
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+
+        Map<String, Long> firstCall = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+        assertNotNull(firstCall);
+        assertEquals(Map.of("Rust", 15L), firstCall);
+
+        // Attempt to mutate the returned map - should fail for immutable map
+        assertThrows(UnsupportedOperationException.class, () -> firstCall.put("Java", 999L));
+
+        // Second call should return original data, not corrupted
+        Map<String, Long> secondCall = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+        assertNotNull(secondCall);
+        assertEquals(Map.of("Rust", 15L), secondCall, "Cache should not be corrupted by external mutation");
     }
 }
