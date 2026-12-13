@@ -593,6 +593,115 @@ public class GithubService {
         .toList();
   }
 
+  // --- Weekly code changes per language ---
+  static final int WEEKLY_CODE_MAX_REPOS = 5;
+  /** Repositories listed before forks are dropped, so forks cannot crowd out owned repositories. */
+  static final int WEEKLY_CODE_REPO_PAGE = 30;
+  private final java.util.concurrent.ConcurrentHashMap<String, Mono<Map<String, Long>>> weeklyCodeInFlight =
+      new java.util.concurrent.ConcurrentHashMap<>();
+  static final int WEEKLY_CODE_MAX_COMMITS = 8;
+  private static final Duration WEEKLY_CODE_WINDOW = Duration.ofDays(7);
+
+  /**
+   * Bytes of code changed in the last seven days per language. GitHub exposes no per-language
+   * figure for a period (the language sizes are repository-wide and all-time), so this adds up the
+   * added and removed lines of the patches of the user's own recent commits, mapped to a language by
+   * file extension. It is bounded to {@value #WEEKLY_CODE_MAX_REPOS} recently pushed repositories and
+   * {@value #WEEKLY_CODE_MAX_COMMITS} commits each, goes through the usage guard and the upstream
+   * budget, and is cached. Any failure yields an empty map so the card keeps the time split.
+   */
+  @SuppressWarnings("unchecked")
+  public Mono<Map<String, Long>> fetchWeeklyCodeBytes(String username) {
+    String key = username == null ? "" : username.toLowerCase(java.util.Locale.ROOT);
+    Cache fresh = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE);
+    if (fresh != null) {
+      var wrapper = fresh.get(key);
+      if (wrapper != null && wrapper.get() instanceof Map) {
+        return Mono.just((Map<String, Long>) wrapper.get());
+      }
+    }
+    // Concurrent misses for the same user share one upstream fetch.
+    return weeklyCodeInFlight.computeIfAbsent(key, k ->
+        UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchWeeklyCodeBytesFromApi(username))
+            .timeout(Duration.ofSeconds(25))
+            .doOnNext(bytes -> {
+              if (fresh != null) fresh.put(k, bytes);
+            })
+            .onErrorResume(err -> {
+              log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
+              return Mono.just(Map.<String, Long>of());
+            })
+            .doFinally(signal -> weeklyCodeInFlight.remove(k))
+            .cache());
+  }
+
+  /** Per-repository and per-commit statuses that only mean "nothing to read here". */
+  private static boolean isSkippableRepoError(Throwable err) {
+    if (err instanceof org.springframework.web.reactive.function.client.WebClientResponseException ex) {
+      int status = ex.getStatusCode().value();
+      return status == 404 || status == 409 || status == 422;
+    }
+    return err instanceof org.springframework.core.io.buffer.DataBufferLimitException;
+  }
+
+  private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username) {
+    String since = clock.instant().minus(WEEKLY_CODE_WINDOW).toString();
+    return restWebClient.get()
+        .uri("/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_REPO_PAGE)
+        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+        .retrieve()
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+        .flatMapMany(repos -> reactor.core.publisher.Flux.fromIterable(repos))
+        .filter(repo -> !repo.path("fork").asBoolean(false) && repo.hasNonNull("name"))
+        .take(WEEKLY_CODE_MAX_REPOS)
+        .concatMap(repo -> commitShas(username, repo.get("name").asText(), since)
+            .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())
+            .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha)
+                .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())))
+        .collect(HashMap<String, Long>::new, (acc, e) -> acc.merge(e.getKey(), e.getValue(), Long::sum))
+        .map(acc -> (Map<String, Long>) acc);
+  }
+
+  private reactor.core.publisher.Flux<String> commitShas(String username, String repo, String since) {
+    return restWebClient.get()
+        .uri("/repos/{owner}/{repo}/commits?author={user}&since={since}&per_page={n}",
+            username, repo, username, since, WEEKLY_CODE_MAX_COMMITS)
+        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+        .retrieve()
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+        .flatMapMany(commits -> reactor.core.publisher.Flux.fromIterable(commits))
+        .filter(commit -> commit.hasNonNull("sha"))
+        .take(WEEKLY_CODE_MAX_COMMITS)
+        .map(commit -> commit.get("sha").asText());
+  }
+
+  private reactor.core.publisher.Flux<Map.Entry<String, Long>> commitFileBytes(String username, String repo,
+      String sha) {
+    return restWebClient.get()
+        .uri("/repos/{owner}/{repo}/commits/{sha}", username, repo, sha)
+        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+        .retrieve()
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+        .flatMapMany(commit -> reactor.core.publisher.Flux.fromIterable(commit.path("files")))
+        .flatMapIterable(file -> {
+          String language = CodeLanguages.of(file.path("filename").asText(null));
+          long bytes = changedBytes(file.path("patch").asText(""));
+          return language == null || bytes <= 0 ? List.<Map.Entry<String, Long>>of()
+              : List.of(Map.entry(language, bytes));
+        });
+  }
+
+  /** Bytes of the added and removed lines of a unified diff, without the markers. */
+  static long changedBytes(String patch) {
+    long bytes = 0;
+    for (String line : patch.split("\n")) {
+      if (line.length() > 1 && (line.charAt(0) == '+' || line.charAt(0) == '-')) {
+        bytes += line.substring(1).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+      }
+    }
+    return bytes;
+  }
+
   // --- MÉTODOS REFRESH ---
 
   public Mono<Void> refreshUserStats(String username) {
