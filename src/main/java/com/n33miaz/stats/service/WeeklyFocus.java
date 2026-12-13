@@ -253,31 +253,30 @@ public final class WeeklyFocus {
         if (codeBytes == null || codeBytes.isEmpty()) {
             return time;
         }
-        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
-        Map<String, Double> bytes = new LinkedHashMap<>();
+        Map<String, Long> merged = new LinkedHashMap<>();
         for (var e : codeBytes.entrySet()) {
             if (e.getKey() == null || e.getValue() == null || e.getValue() <= 0) {
                 continue;
             }
             String name = aliasOf(e.getKey());
-            if (handedOverKeys.contains(matchKey(name)) || REDISTRIBUTE_FULL.contains(name)
-                    || OTHER.equalsIgnoreCase(name)) {
+            if (OTHER.equalsIgnoreCase(name)) {
                 continue;
             }
-            double weight = e.getValue() * REDISTRIBUTE_PARTIAL.getOrDefault(name, 1.0);
-            bytes.merge(name, weight, Double::sum);
+            merged.merge(name, e.getValue(), Long::sum);
         }
-        double total = bytes.values().stream().mapToDouble(Double::doubleValue).sum();
+        double total = merged.values().stream().mapToDouble(Long::doubleValue).sum();
         if (total <= 0) {
             return time;
         }
         double totalSeconds = time.values().stream().mapToDouble(Accum::seconds).sum();
-        Map<String, Accum> out = new LinkedHashMap<>();
-        for (var e : bytes.entrySet()) {
+        Map<String, Accum> bucket = new LinkedHashMap<>();
+        for (var e : merged.entrySet()) {
             double share = e.getValue() / total;
-            out.put(e.getKey(), new Accum(e.getKey(), share * 100.0, share * totalSeconds));
+            bucket.put(e.getKey(), new Accum(e.getKey(), share * 100.0, share * totalSeconds));
         }
-        return out;
+        // Same hand-over as the time split, so both modes treat partial languages alike.
+        Map<String, Accum> out = redistributeBucket(bucket, handedOver);
+        return out.isEmpty() ? time : out;
     }
 
     private static Map<String, Accum> codeOnly(Map<String, Accum> time, Map<String, Long> codeBytes,
@@ -325,14 +324,17 @@ public final class WeeklyFocus {
 
     /** Alias merge and hand-over of the pooled entries to the full-share languages. */
     private static Map<String, Accum> redistribute(List<Item> languages, Set<String> handedOver) {
-        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
         Map<String, Accum> bucket = new LinkedHashMap<>();
         for (Item raw : languages) {
             String name = aliasOf(raw.name());
             Accum acc = new Accum(name, raw.percent(), parseDurationToSeconds(raw.text()));
             bucket.merge(name, acc, Accum::plus);
         }
+        return redistributeBucket(bucket, handedOver);
+    }
 
+    private static Map<String, Accum> redistributeBucket(Map<String, Accum> bucket, Set<String> handedOver) {
+        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
         double poolPercent = 0;
         double poolSeconds = 0;
         Map<String, Accum> partial = new LinkedHashMap<>();

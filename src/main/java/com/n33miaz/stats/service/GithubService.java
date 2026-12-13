@@ -595,6 +595,10 @@ public class GithubService {
 
   // --- Weekly code changes per language ---
   static final int WEEKLY_CODE_MAX_REPOS = 5;
+  /** Repositories listed before forks are dropped, so forks cannot crowd out owned repositories. */
+  static final int WEEKLY_CODE_REPO_PAGE = 30;
+  private final java.util.concurrent.ConcurrentHashMap<String, Mono<Map<String, Long>>> weeklyCodeInFlight =
+      new java.util.concurrent.ConcurrentHashMap<>();
   static final int WEEKLY_CODE_MAX_COMMITS = 8;
   private static final Duration WEEKLY_CODE_WINDOW = Duration.ofDays(7);
 
@@ -608,28 +612,42 @@ public class GithubService {
    */
   @SuppressWarnings("unchecked")
   public Mono<Map<String, Long>> fetchWeeklyCodeBytes(String username) {
+    String key = username == null ? "" : username.toLowerCase(java.util.Locale.ROOT);
     Cache fresh = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE);
     if (fresh != null) {
-      var wrapper = fresh.get(username);
+      var wrapper = fresh.get(key);
       if (wrapper != null && wrapper.get() instanceof Map) {
         return Mono.just((Map<String, Long>) wrapper.get());
       }
     }
-    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchWeeklyCodeBytesFromApi(username))
-        .timeout(Duration.ofSeconds(25))
-        .doOnNext(bytes -> {
-          if (fresh != null) fresh.put(username, bytes);
-        })
-        .onErrorResume(err -> {
-          log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
-          return Mono.just(Map.<String, Long>of());
-        });
+    // Concurrent misses for the same user share one upstream fetch.
+    return weeklyCodeInFlight.computeIfAbsent(key, k ->
+        UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchWeeklyCodeBytesFromApi(username))
+            .timeout(Duration.ofSeconds(25))
+            .doOnNext(bytes -> {
+              if (fresh != null) fresh.put(k, bytes);
+            })
+            .onErrorResume(err -> {
+              log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
+              return Mono.just(Map.<String, Long>of());
+            })
+            .doFinally(signal -> weeklyCodeInFlight.remove(k))
+            .cache());
+  }
+
+  /** Per-repository and per-commit statuses that only mean "nothing to read here". */
+  private static boolean isSkippableRepoError(Throwable err) {
+    if (err instanceof org.springframework.web.reactive.function.client.WebClientResponseException ex) {
+      int status = ex.getStatusCode().value();
+      return status == 404 || status == 409 || status == 422;
+    }
+    return err instanceof org.springframework.core.io.buffer.DataBufferLimitException;
   }
 
   private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username) {
     String since = clock.instant().minus(WEEKLY_CODE_WINDOW).toString();
     return restWebClient.get()
-        .uri("/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_MAX_REPOS)
+        .uri("/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_REPO_PAGE)
         .accept(org.springframework.http.MediaType.APPLICATION_JSON)
         .retrieve()
         .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
@@ -637,7 +655,9 @@ public class GithubService {
         .filter(repo -> !repo.path("fork").asBoolean(false) && repo.hasNonNull("name"))
         .take(WEEKLY_CODE_MAX_REPOS)
         .concatMap(repo -> commitShas(username, repo.get("name").asText(), since)
-            .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha)))
+            .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())
+            .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha)
+                .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())))
         .collect(HashMap<String, Long>::new, (acc, e) -> acc.merge(e.getKey(), e.getValue(), Long::sum))
         .map(acc -> (Map<String, Long>) acc);
   }

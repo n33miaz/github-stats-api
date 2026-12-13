@@ -100,4 +100,88 @@ class GithubServiceWeeklyCodeTest {
         assertEquals(List.of("Rust"), code.stream().map(Item::name).toList());
         assertEquals(Set.of("Rust", "Java"), Set.copyOf(hybrid.stream().map(Item::name).toList()));
     }
+
+    private static GithubService customService(List<String> paths, java.util.function.Function<String, Mono<ClientResponse>> route) {
+        WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
+            paths.add(request.url().getPath() + (request.url().getQuery() == null ? "" : "?" + request.url().getQuery()));
+            return route.apply(request.url().getPath());
+        });
+        GithubService service = new GithubService(builder, "test-token", Clock.systemUTC());
+        ReflectionTestUtils.setField(service, "cacheManager",
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+        return service;
+    }
+
+    @Test
+    void caseVariantsShareOneCacheEntry() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = service(paths, false);
+        service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+        int calls = paths.size();
+
+        service.fetchWeeklyCodeBytes("DEMO").block(Duration.ofSeconds(5));
+
+        assertEquals(calls, paths.size());
+    }
+
+    @Test
+    void emptyRepositoryDoesNotAbortTheFetch() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> {
+            if (path.equals("/users/demo/repos")) {
+                return json("[{\"name\":\"empty\",\"fork\":false},{\"name\":\"engine\",\"fork\":false}]");
+            }
+            if (path.equals("/repos/demo/empty/commits")) {
+                return Mono.just(ClientResponse.create(HttpStatus.CONFLICT).build());
+            }
+            if (path.equals("/repos/demo/engine/commits")) {
+                return json("[{\"sha\":\"abc\"}]");
+            }
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + PATCH + "\"}]}");
+        });
+
+        Map<String, Long> bytes = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+
+        assertEquals(Map.of("Rust", 15L), bytes);
+    }
+
+    @Test
+    void forksDoNotCrowdOutOwnedRepositories() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> {
+            if (path.equals("/users/demo/repos")) {
+                return json("[{\"name\":\"engine\",\"fork\":false}]");
+            }
+            return json("[]");
+        });
+
+        service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+
+        assertTrue(paths.get(0).contains("per_page=" + GithubService.WEEKLY_CODE_REPO_PAGE), paths.get(0));
+        assertTrue(GithubService.WEEKLY_CODE_REPO_PAGE > GithubService.WEEKLY_CODE_MAX_REPOS);
+    }
+
+    @Test
+    void concurrentMissesShareOneUpstreamFetch() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = service(paths, false);
+
+        Mono<Map<String, Long>> a = service.fetchWeeklyCodeBytes("demo");
+        Mono<Map<String, Long>> b = service.fetchWeeklyCodeBytes("DEMO");
+        Mono.zip(a, b).block(Duration.ofSeconds(5));
+
+        assertEquals(1, paths.stream().filter(p -> p.equals("/users/demo/repos")).count());
+    }
+
+    @Test
+    void partialLanguageKeepsOnlyItsShareInCodeMode() {
+        Data waka = new Data(List.of(new Item("Java", 100, "10 hrs")), List.of(), null);
+
+        List<Item> code = WeeklyFocus.compute(waka, Set.of(), Mode.CODE, 5, Map.of("Java", 100L, "Markdown", 900L));
+
+        Item java = code.stream().filter(i -> i.name().equals("Java")).findFirst().orElseThrow();
+        Item md = code.stream().filter(i -> i.name().equals("Markdown")).findFirst().orElseThrow();
+        assertEquals(73.0, java.percent(), 0.11);
+        assertEquals(27.0, md.percent(), 0.11);
+    }
 }
