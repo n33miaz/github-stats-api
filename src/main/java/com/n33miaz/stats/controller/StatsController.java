@@ -697,19 +697,23 @@ public class StatsController {
 
         String linkUrl = "https://wakatime.com/@" + finalWakaUser;
 
+        boolean usesCode = focusMode == WeeklyFocus.Mode.CODE || focusMode == WeeklyFocus.Mode.HYBRID;
+        Mono<Map<String, Long>> codeBytes = usesCode ? weeklyCodeBytes(username) : Mono.just(Map.of());
+
         return Mono.zip(
                 githubService.fetchTopLanguages(username),
                 wakaTimeService.getWeeklyStats(finalWakaUser)
                         .map(timed -> new WakaValue<>(timed.data().data(), timed))
                         .defaultIfEmpty(new WakaValue<>(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
-                                Collections.emptyList(), Collections.emptyList(), null), null)))
+                                Collections.emptyList(), Collections.emptyList(), null), null)),
+                codeBytes)
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
                     var waka = tuple.getT2();
                     var notice = wakaNotice(waka.timed());
                     String svg = svgService.withFootnote(
                             svgService.generateLanguageCard(ghLangs, waka.value(), colors, noBorder, linkUrl, focusMode,
-                                    handedOver, focusTop),
+                                    handedOver, focusTop, tuple.getT3()),
                             notice.text(), colors);
                     return createStatsResponse(svg, notice);
                 })
@@ -723,6 +727,14 @@ public class StatsController {
                     String errorSvg = svgService.generateTestSvg("Lang Error: " + e.getMessage());
                     return Mono.just(new ResponseEntity<>(errorSvg, HttpStatus.BAD_REQUEST));
                 });
+    }
+
+    /** Code changed this week per language; never fails, an empty map keeps the time split. */
+    private Mono<Map<String, Long>> weeklyCodeBytes(String username) {
+        Mono<Map<String, Long>> bytes = githubService.fetchWeeklyCodeBytes(username);
+        return (bytes == null ? Mono.<Map<String, Long>>empty() : bytes)
+                .onErrorResume(e -> Mono.empty())
+                .defaultIfEmpty(Map.of());
     }
 
     @Operation(summary = "Gráfico de Contribuição", description = "Gráfico de área mostrando commits e tempo de código nos últimos 7 dias.")

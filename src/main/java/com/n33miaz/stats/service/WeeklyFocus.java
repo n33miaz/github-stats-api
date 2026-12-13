@@ -30,7 +30,7 @@ public final class WeeklyFocus {
         REAL,
         /** WakaTime time per language, hidden and ignored time handed to the remaining languages. */
         TIME,
-        /** Share of the week's commits/lines per language. */
+        /** Share of the bytes of code changed in the week per language. */
         CODE,
         /** Time split with related languages merged into groups. */
         GROUPED,
@@ -177,6 +177,15 @@ public final class WeeklyFocus {
      *            the other modes keep their own cut
      */
     public static List<Item> compute(Data wakaData, Set<String> handedOver, Mode mode, int top) {
+        return compute(wakaData, handedOver, mode, top, Map.of());
+    }
+
+    /**
+     * @param codeBytes bytes of code changed in the week per language, from GitHub; used by
+     *                  {@link Mode#CODE} and {@link Mode#HYBRID}. When empty both modes use the time split.
+     */
+    public static List<Item> compute(Data wakaData, Set<String> handedOver, Mode mode, int top,
+            Map<String, Long> codeBytes) {
         if (wakaData == null || wakaData.languages() == null) {
             return List.of();
         }
@@ -189,10 +198,8 @@ public final class WeeklyFocus {
         Map<String, Accum> shares = switch (effective) {
             case REAL, TIME -> time;
             case GROUPED -> group(time);
-            // The app only holds all-time GitHub language sizes, no per-language data for the
-            // week, so the code share equals the time share and hybrid averages identical values.
-            case CODE -> codeShares(time);
-            case HYBRID -> average(time, codeShares(time));
+            case CODE -> codeOnly(time, codeBytes, handedOver);
+            case HYBRID -> average(time, codeShares(time, codeBytes, handedOver));
         };
         return finish(shares);
     }
@@ -236,20 +243,72 @@ public final class WeeklyFocus {
         return normalise(new ArrayList<>(rows.values()), other);
     }
 
-    private static Map<String, Accum> codeShares(Map<String, Accum> time) {
-        return time;
+    /**
+     * Code share per language: bytes changed in the week with aliases merged, hidden and ignored
+     * languages removed and partial languages scaled like their time, so the remaining languages
+     * take the whole share. Falls back to the time split when there are no usable bytes.
+     */
+    private static Map<String, Accum> codeShares(Map<String, Accum> time, Map<String, Long> codeBytes,
+            Set<String> handedOver) {
+        if (codeBytes == null || codeBytes.isEmpty()) {
+            return time;
+        }
+        Set<String> handedOverKeys = handedOver.stream().map(WeeklyFocus::matchKey).collect(Collectors.toSet());
+        Map<String, Double> bytes = new LinkedHashMap<>();
+        for (var e : codeBytes.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null || e.getValue() <= 0) {
+                continue;
+            }
+            String name = aliasOf(e.getKey());
+            if (handedOverKeys.contains(matchKey(name)) || REDISTRIBUTE_FULL.contains(name)
+                    || OTHER.equalsIgnoreCase(name)) {
+                continue;
+            }
+            double weight = e.getValue() * REDISTRIBUTE_PARTIAL.getOrDefault(name, 1.0);
+            bytes.merge(name, weight, Double::sum);
+        }
+        double total = bytes.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (total <= 0) {
+            return time;
+        }
+        double totalSeconds = time.values().stream().mapToDouble(Accum::seconds).sum();
+        Map<String, Accum> out = new LinkedHashMap<>();
+        for (var e : bytes.entrySet()) {
+            double share = e.getValue() / total;
+            out.put(e.getKey(), new Accum(e.getKey(), share * 100.0, share * totalSeconds));
+        }
+        return out;
     }
 
+    private static Map<String, Accum> codeOnly(Map<String, Accum> time, Map<String, Long> codeBytes,
+            Set<String> handedOver) {
+        return codeShares(time, codeBytes, handedOver);
+    }
+
+    /** Mean of two splits over the union of their languages; time is shared out by the mixed percent. */
     private static Map<String, Accum> average(Map<String, Accum> a, Map<String, Accum> b) {
         double sumA = a.values().stream().mapToDouble(Accum::percent).sum();
         double sumB = b.values().stream().mapToDouble(Accum::percent).sum();
+        double totalSeconds = a.values().stream().mapToDouble(Accum::seconds).sum();
+        Map<String, Double> mixed = new LinkedHashMap<>();
+        for (String name : a.keySet()) {
+            mixed.put(name, 0.0);
+        }
+        for (String name : b.keySet()) {
+            mixed.put(name, 0.0);
+        }
+        mixed.replaceAll((name, v) -> {
+            Accum x = a.get(name);
+            Accum y = b.get(name);
+            double shareA = x == null || sumA <= 0 ? 0 : x.percent / sumA;
+            double shareB = y == null || sumB <= 0 ? 0 : y.percent / sumB;
+            return (shareA + shareB) / 2.0;
+        });
+        double sum = mixed.values().stream().mapToDouble(Double::doubleValue).sum();
         Map<String, Accum> out = new LinkedHashMap<>();
-        for (var e : a.entrySet()) {
-            Accum x = e.getValue();
-            Accum y = b.get(e.getKey());
-            double shareA = sumA > 0 ? x.percent / sumA : 0;
-            double shareB = y == null || sumB <= 0 ? shareA : y.percent / sumB;
-            out.put(e.getKey(), new Accum(x.name, (shareA + shareB) / 2.0 * 100.0, x.seconds));
+        for (var e : mixed.entrySet()) {
+            double share = sum > 0 ? e.getValue() / sum : 0;
+            out.put(e.getKey(), new Accum(e.getKey(), share * 100.0, share * totalSeconds));
         }
         return out;
     }

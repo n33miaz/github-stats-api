@@ -1081,6 +1081,20 @@ public class SvgService {
             WeeklyFocus.Mode focus,
             java.util.Set<String> handedOver,
             int focusTop) {
+        return generateLanguageCard(ghLangs, wakaData, colors, hideBorder, linkUrl, focus, handedOver, focusTop,
+                Map.of());
+    }
+
+    public String generateLanguageCard(
+            List<com.n33miaz.stats.service.GithubService.LanguageStat> ghLangs,
+            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String linkUrl,
+            WeeklyFocus.Mode focus,
+            java.util.Set<String> handedOver,
+            int focusTop,
+            Map<String, Long> codeBytes) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -1149,7 +1163,7 @@ public class SvgService {
 
         // WakaTime: aliases, redistribution and focus mode
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                WeeklyFocus.compute(wakaData, handedOver, focus, focusTop);
+                WeeklyFocus.compute(wakaData, handedOver, focus, focusTop, codeBytes);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 

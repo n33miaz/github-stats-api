@@ -31,6 +31,7 @@ public class CacheConfig {
     public static final String GITHUB_STREAK = "github_streak";
     public static final String GITHUB_CONTRIB = "github_contrib";
     public static final String GITHUB_LANGS = "github_langs";
+    public static final String GITHUB_WEEKLY_CODE = "github_weekly_code";
     public static final String WAKATIME_SUMMARY = "wakatime_summary";
     public static final String WAKATIME_STATS = "wakatime_stats";
     public static final String WAKATIME_ALL_TIME = "wakatime_all_time";
@@ -63,6 +64,7 @@ public class CacheConfig {
                 build(GITHUB_STREAK, Duration.ofMinutes(30), 100),
                 build(GITHUB_CONTRIB, Duration.ofMinutes(30), 100),
                 build(GITHUB_LANGS, Duration.ofHours(6), 100),
+                build(GITHUB_WEEKLY_CODE, Duration.ofHours(1), 100),
 
                 // WakaTime: API tem rate-limit; mantemos 30min de cache
                 build(WAKATIME_SUMMARY, Duration.ofMinutes(30), 100),
