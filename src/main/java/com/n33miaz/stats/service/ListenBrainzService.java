@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -128,6 +129,10 @@ public class ListenBrainzService implements MusicSource {
         String period = normalizePeriod(rawPeriod);
         String listener = listener();
         if (listener.isEmpty()) {
+            if (sourceHealth.isOwner(username)) {
+                sourceHealth.failure(CacheConfig.LASTFM_RECENT, username,
+                        new IllegalStateException("LISTENBRAINZ_USER not configured"));
+            }
             return Mono.just(new MusicDashboardData(new TrackInfo("No Track", "Unknown", "",
                     CoverImageLoader.FALLBACK_BASE64, false, "—", 0), List.of(), List.of()));
         }
@@ -140,7 +145,13 @@ public class ListenBrainzService implements MusicSource {
     public Mono<Void> refreshDashboardData(String username, String rawPeriod) {
         String period = normalizePeriod(rawPeriod);
         String listener = listener();
-        if (listener.isEmpty()) return Mono.empty();
+        if (listener.isEmpty()) {
+            if (sourceHealth.isOwner(username)) {
+                sourceHealth.failure(CacheConfig.LASTFM_RECENT, username,
+                        new IllegalStateException("LISTENBRAINZ_USER not configured"));
+            }
+            return Mono.empty();
+        }
         return fetchSummary(listener, period)
                 .doOnNext(summary -> storeSummary(username, listener, period, summary))
                 .doOnError(e -> recordSummaryFailure(username, period, e))
@@ -326,21 +337,73 @@ public class ListenBrainzService implements MusicSource {
         return windowListens(listener, from.getEpochSecond()).flatMap(this::summarize);
     }
 
-    /** Pages back from now until the window starts, with at most {@code maxPages} calls. */
+    /**
+     * Pages back from now until the window starts, with at most {@code maxPages} calls.
+     * ListenBrainz treats {@code max_ts} as exclusive, so the next page is requested with
+     * {@code oldest + 1} to keep listens that share the boundary second; the overlap is
+     * removed afterwards. A page made of a single timestamp cannot move the cursor that way,
+     * so it falls back to {@code oldest} (listens left on that second are not reachable).
+     */
     private Mono<List<Listen>> windowListens(String listener, long fromTs) {
         int pageSize = properties.pageSize();
+        int maxPages = Math.max(1, properties.maxPages());
         return listens(listener, null, pageSize)
                 .expand(page -> {
                     List<Listen> found = listensOf(page);
                     if (found.size() < pageSize) return Mono.empty();
                     Long oldest = found.get(found.size() - 1).listenedAt();
                     if (oldest == null || oldest < fromTs) return Mono.empty();
-                    return listens(listener, oldest, pageSize);
+                    boolean singleSecond = oldest.equals(found.get(0).listenedAt());
+                    if (singleSecond) {
+                        log.warn("ListenBrainz page of {} listens shares one timestamp ({}); "
+                                + "listens beyond it on that second cannot be fetched", pageSize, oldest);
+                    }
+                    return listens(listener, singleSecond ? oldest : oldest + 1, pageSize);
                 })
-                .take(Math.max(1, properties.maxPages()))
-                .concatMapIterable(ListenBrainzService::listensOf)
-                .filter(listen -> listen.listenedAt() != null && listen.listenedAt() >= fromTs)
-                .collectList();
+                .take(maxPages)
+                .collectList()
+                .map(pages -> mergePages(pages, pageSize, maxPages, fromTs))
+                .map(all -> all.stream()
+                        .filter(listen -> listen.listenedAt() != null && listen.listenedAt() >= fromTs)
+                        .toList());
+    }
+
+    private List<Listen> mergePages(List<ListenBrainzResponse> pages, int pageSize, int maxPages, long fromTs) {
+        List<Listen> merged = new ArrayList<>();
+        Set<String> boundary = new HashSet<>();
+        Long boundaryTs = null;
+        for (ListenBrainzResponse page : pages) {
+            List<Listen> found = listensOf(page);
+            for (Listen listen : found) {
+                if (boundaryTs != null && boundaryTs.equals(listen.listenedAt())
+                        && boundary.contains(listenKey(listen))) {
+                    continue;
+                }
+                merged.add(listen);
+            }
+            if (!found.isEmpty()) {
+                boundaryTs = found.get(found.size() - 1).listenedAt();
+                boundary = new HashSet<>();
+                for (Listen listen : found) {
+                    if (boundaryTs != null && boundaryTs.equals(listen.listenedAt())) boundary.add(listenKey(listen));
+                }
+            }
+        }
+        if (pages.size() >= maxPages) {
+            List<Listen> last = listensOf(pages.get(pages.size() - 1));
+            Long oldest = last.isEmpty() ? null : last.get(last.size() - 1).listenedAt();
+            if (last.size() >= pageSize && oldest != null && oldest >= fromTs) {
+                log.warn("ListenBrainz 7-day window reached the maxPages limit ({}); "
+                        + "results may be incomplete for heavy listeners", maxPages);
+            }
+        }
+        return merged;
+    }
+
+    private static String listenKey(Listen listen) {
+        TrackMetadata meta = listen.trackMetadata();
+        return meta == null ? "" : orDefault(meta.artistName(), "") + "\u0000" + orDefault(meta.trackName(), "")
+                + "\u0000" + orDefault(meta.releaseName(), "");
     }
 
     private static final class Tally {
