@@ -156,6 +156,26 @@ class UsageGuardTest {
     }
 
     @Test
+    void bracketedUserParametersCountLikeTheNamesTheControllerReceives() {
+        UsageLimitProperties properties = limits(30, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+        exhaust(budget, properties);
+
+        bind(null, "10.0.0.1").addParameter("username[]", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind("owner-demo", "10.0.0.1").addParameter("waka_user[]", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind(null, "10.0.0.1").addParameter("username[]", "owner-demo", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind(null, "10.0.0.1").addParameter("username[]", "owner-demo");
+        assertThat(guard.admit(GITHUB)).isTrue();
+    }
+
+    @Test
     void wakaTimeKeyOwnerCountsAsTheOwnerOnlyAsWakaUser() {
         UsageLimitProperties properties = limits(30, 60, Map.of());
         UpstreamBudget budget = budget(properties);

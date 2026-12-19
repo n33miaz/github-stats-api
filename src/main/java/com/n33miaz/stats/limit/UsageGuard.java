@@ -10,6 +10,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -138,13 +139,13 @@ public class UsageGuard {
     /** The first user this request names that is not the owner, or null for an owner request. */
     private String guest(HttpServletRequest request) {
         for (String param : AllowedUsers.USER_PARAMS) {
-            String[] values = request.getParameterValues(param);
-            if (values == null) {
+            List<String> values = AllowedUsers.requestValues(request, param);
+            if (values.isEmpty()) {
                 continue;
             }
             // a repeated parameter reaches the controller joined, which is not the owner's name
-            if (values.length > 1 || !users.isOwner(param, values[0])) {
-                return values[0].toLowerCase(Locale.ROOT);
+            if (values.size() > 1 || !users.isOwner(param, values.get(0))) {
+                return values.get(0).toLowerCase(Locale.ROOT);
             }
         }
         return null;

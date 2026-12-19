@@ -7,9 +7,7 @@ import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Locale;
-import java.util.Objects;
 
 @Component
 public class UserRestrictionFilter implements Filter {
@@ -37,9 +35,7 @@ public class UserRestrictionFilter implements Filter {
 
         // every value counts: the controllers receive repeated parameters joined together
         boolean isRestricted = AllowedUsers.USER_PARAMS.stream()
-                .map(req::getParameterValues)
-                .filter(Objects::nonNull)
-                .flatMap(Arrays::stream)
+                .flatMap(param -> AllowedUsers.requestValues(req, param).stream())
                 .anyMatch(value -> !allowedUsers.isAllowed(value));
 
         if (isRestricted) {
