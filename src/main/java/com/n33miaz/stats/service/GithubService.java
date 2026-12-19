@@ -597,7 +597,9 @@ public class GithubService {
   static final int WEEKLY_CODE_MAX_REPOS = 5;
   /** Repositories listed before forks are dropped, so forks cannot crowd out owned repositories. */
   static final int WEEKLY_CODE_REPO_PAGE = 30;
-  private final java.util.concurrent.ConcurrentHashMap<String, Mono<Map<String, Long>>> weeklyCodeInFlight =
+  private record WeeklyCodeRequest(String username, boolean guest) {}
+
+  private final java.util.concurrent.ConcurrentHashMap<WeeklyCodeRequest, Mono<Map<String, Long>>> weeklyCodeInFlight =
       new java.util.concurrent.ConcurrentHashMap<>();
   static final int WEEKLY_CODE_MAX_COMMITS = 8;
   private static final Duration WEEKLY_CODE_WINDOW = Duration.ofDays(7);
@@ -610,34 +612,41 @@ public class GithubService {
    * {@value #WEEKLY_CODE_MAX_COMMITS} commits each, goes through the usage guard and the upstream
    * budget, and is cached. Any failure yields an empty map so the card keeps the time split.
    */
-  @SuppressWarnings("unchecked")
   public Mono<Map<String, Long>> fetchWeeklyCodeBytes(String username) {
     String key = username == null ? "" : username.toLowerCase(java.util.Locale.ROOT);
     Cache fresh = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE);
-    if (fresh != null) {
-      var wrapper = fresh.get(key);
-      if (wrapper != null && wrapper.get() instanceof Map) {
-        return Mono.just((Map<String, Long>) wrapper.get());
-      }
-    }
-    // Concurrent misses for the same user share one upstream fetch.
-    return weeklyCodeInFlight.computeIfAbsent(key, k ->
-        UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchWeeklyCodeBytesFromApi(username))
+    Map<String, Long> cached = cachedWeeklyCode(fresh, key);
+    if (cached != null) return Mono.just(cached);
+
+    // Admit each request on the servlet thread, then share only subscribed, equally budgeted calls.
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, Mono.deferContextual(context -> {
+      WeeklyCodeRequest request = new WeeklyCodeRequest(key, UpstreamBudget.isGuestCall(context));
+      return weeklyCodeInFlight.computeIfAbsent(request, k -> Mono.defer(() -> {
+        // A fetch may have completed between assembly and subscription.
+        Map<String, Long> latest = cachedWeeklyCode(fresh, key);
+        if (latest != null) return Mono.just(latest);
+        return fetchWeeklyCodeBytesFromApi(username)
             .timeout(Duration.ofSeconds(25))
             .doOnNext(bytes -> {
-              if (fresh != null) fresh.put(k, bytes);
-            })
-            .onErrorResume(err -> {
-              log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
-              return Mono.just(Map.<String, Long>of());
-            })
-            .doFinally(signal -> weeklyCodeInFlight.remove(k))
-            .cache());
+              if (fresh != null) fresh.put(key, bytes);
+            });
+      }).doOnTerminate(() -> weeklyCodeInFlight.remove(k)).cache());
+    })).onErrorResume(err -> {
+      log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
+      return Mono.just(Map.<String, Long>of());
+    });
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Long> cachedWeeklyCode(Cache fresh, String key) {
+    if (fresh == null) return null;
+    var wrapper = fresh.get(key);
+    return wrapper != null && wrapper.get() instanceof Map ? (Map<String, Long>) wrapper.get() : null;
   }
 
   /** Per-repository and per-commit statuses that only mean "nothing to read here". */
   private static boolean isSkippableRepoError(Throwable err) {
-    // Check cause chain for DataBufferLimitException (wrapped in WebClientResponseException by WebClient)
+    // WebClient wraps decoding failures in a response exception, even for a successful status.
     Throwable cause = err;
     while (cause != null) {
       if (cause instanceof org.springframework.core.io.buffer.DataBufferLimitException) {

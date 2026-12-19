@@ -9,29 +9,121 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse.Data;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse.Item;
+import com.n33miaz.stats.limit.AllowedUsers;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
+import com.n33miaz.stats.limit.UsageLimitProperties;
 import com.n33miaz.stats.service.WeeklyFocus.Mode;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 class GithubServiceWeeklyCodeTest {
 
     private static final String PATCH = "@@ -1,2 +1,2 @@\\n context\\n-old\\n+new line\\n+more";
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T10:00:00Z"), ZoneOffset.UTC);
 
     private static Mono<ClientResponse> json(String body) {
         return Mono.just(ClientResponse.create(HttpStatus.OK)
                 .header("Content-Type", "application/json").body(body).build());
+    }
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static void bindRequest(boolean guest) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/langs");
+        request.addParameter("username", "demo");
+        if (guest) {
+            request.addParameter("waka_user", "guest-demo");
+        }
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @Test
+    void unsubscribedRejectedGuestDoesNotBlockOwnerFetch() {
+        Clock clock = CLOCK;
+        UsageLimitProperties limits = new UsageLimitProperties(30, 60, 0.5,
+                Map.of(UpstreamBudget.Provider.GITHUB, 2), "X-Forwarded-For", 100, false);
+        UpstreamBudget budget = new UpstreamBudget(limits, clock);
+        UsageGuard guard = new UsageGuard(new AllowedUsers("demo,guest-demo", "", 10), budget, limits, clock);
+        GithubService service = guardedService(budget, guard, clock, Mono.defer(() -> json("[{\"name\":\"engine\"}]")));
+        budget.record(UpstreamBudget.Provider.GITHUB);
+
+        bindRequest(true);
+        Mono<Map<String, Long>> rejected = service.fetchWeeklyCodeBytes("demo");
+
+        bindRequest(false);
+        assertEquals(Map.of("Rust", 15L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(Map.of(), rejected.block(Duration.ofSeconds(5)));
+    }
+
+    @Test
+    void ownerDoesNotJoinGuestFetchAfterReserveIsReached() throws Exception {
+        Clock clock = CLOCK;
+        UsageLimitProperties limits = new UsageLimitProperties(30, 60, 0.5,
+                Map.of(UpstreamBudget.Provider.GITHUB, 2), "X-Forwarded-For", 100, false);
+        UpstreamBudget budget = new UpstreamBudget(limits, clock);
+        UsageGuard guard = new UsageGuard(new AllowedUsers("demo,guest-demo", "", 10), budget, limits, clock);
+        Sinks.One<ClientResponse> pendingGuest = Sinks.one();
+        AtomicInteger repositoryCalls = new AtomicInteger();
+        Mono<ClientResponse> repositories = Mono.defer(() -> repositoryCalls.getAndIncrement() == 0
+                ? pendingGuest.asMono() : json("[{\"name\":\"engine\"}]"));
+        GithubService service = guardedService(budget, guard, clock, repositories);
+
+        bindRequest(true);
+        var guest = service.fetchWeeklyCodeBytes("demo").toFuture();
+        assertTrue(budget.reservedForOwner(UpstreamBudget.Provider.GITHUB));
+
+        bindRequest(false);
+        var owner = service.fetchWeeklyCodeBytes("demo").toFuture();
+        pendingGuest.tryEmitValue(ClientResponse.create(HttpStatus.OK)
+                .header("Content-Type", "application/json").body("[{\"name\":\"engine\"}]").build());
+
+        assertEquals(Map.of("Rust", 15L), owner.get(5, TimeUnit.SECONDS));
+        assertEquals(Map.of(), guest.get(5, TimeUnit.SECONDS));
+        assertEquals(2, repositoryCalls.get());
+        assertEquals(Map.of("Rust", 15L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+    }
+
+    private static GithubService guardedService(UpstreamBudget budget, UsageGuard guard, Clock clock,
+            Mono<ClientResponse> repositories) {
+        WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
+            String path = request.url().getPath();
+            if (path.equals("/users/demo/repos")) {
+                return repositories;
+            }
+            if (path.equals("/repos/demo/engine/commits")) {
+                return json("[{\"sha\":\"abc\"}]");
+            }
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + PATCH + "\"}]}");
+        });
+        GithubService service = new GithubService(builder, "test-token", GithubService.DEFAULT_REST_URL, clock, budget, guard);
+        ReflectionTestUtils.setField(service, "cacheManager",
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+        return service;
     }
 
     private static GithubService service(List<String> paths, boolean failCommits) {
@@ -200,9 +292,10 @@ class GithubServiceWeeklyCodeTest {
     @Test
     void oversizedCommitIsSkippedAndValidCommitsAreProcessed() {
         List<String> paths = new ArrayList<>();
-        // Create service with tiny buffer limit (64 bytes) to force DataBufferLimitException
+        ExchangeStrategies strategies = ExchangeStrategies.builder()
+                .codecs(c -> c.defaultCodecs().maxInMemorySize(64)).build();
         WebClient.Builder builder = WebClient.builder()
-                .codecs(c -> c.defaultCodecs().maxInMemorySize(64))
+                .exchangeStrategies(strategies)
                 .exchangeFunction(request -> {
                     String path = request.url().getPath();
                     paths.add(path);
@@ -214,8 +307,10 @@ class GithubServiceWeeklyCodeTest {
                     }
                     if (path.equals("/repos/demo/engine/commits/big")) {
                         // Large JSON body > 64 bytes - will trigger DataBufferLimitException
-                        String largePatch = "x".repeat(200);
-                        return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + largePatch + "\"}]}");
+                        String largePatch = "+" + "x".repeat(200);
+                        String body = "{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + largePatch + "\"}]}";
+                        return Mono.just(ClientResponse.create(HttpStatus.OK, strategies)
+                                .header("Content-Type", "application/json").body(body).build());
                     }
                     if (path.equals("/repos/demo/engine/commits/small")) {
                         // Small valid commit
