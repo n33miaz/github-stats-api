@@ -677,16 +677,37 @@ public class GithubService {
 
   private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username, UsageGuard.FetchBudget calls) {
     String since = clock.instant().minus(WEEKLY_CODE_WINDOW).toString();
-    return pages(calls, "/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_REPO_PAGE)
-        .flatMapIterable(repos -> repos)
-        .filter(repo -> !repo.path("fork").asBoolean(false) && repo.hasNonNull("name"))
-        .take(WEEKLY_CODE_MAX_REPOS)
-        .concatMap(repo -> commitShas(username, repo.get("name").asText(), since, calls)
-            .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())
-            .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha, calls)
-                .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())))
+    return ownedRepoBytes(username, since, calls, 1, WEEKLY_CODE_MAX_REPOS)
         .collect(HashMap<String, Long>::new, (acc, e) -> acc.merge(e.getKey(), e.getValue(), Long::sum))
         .map(Map::copyOf);
+  }
+
+  /**
+   * Reads the commits of the owned repositories of one listing page before requesting the next one,
+   * so further pages never spend the call allowance ahead of repositories already found.
+   */
+  private reactor.core.publisher.Flux<Map.Entry<String, Long>> ownedRepoBytes(String username, String since,
+      UsageGuard.FetchBudget calls, int number, int remaining) {
+    return page(calls, number, "/users/{user}/repos?type=owner&sort=pushed&per_page={n}",
+        new Object[] {username, WEEKLY_CODE_REPO_PAGE})
+        .flatMapMany(page -> {
+          List<String> owned = new ArrayList<>();
+          for (var repo : page.body()) {
+            if (owned.size() < remaining && !repo.path("fork").asBoolean(false) && repo.hasNonNull("name")) {
+              owned.add(repo.get("name").asText());
+            }
+          }
+          var bytes = reactor.core.publisher.Flux.fromIterable(owned)
+              .concatMap(repo -> commitShas(username, repo, since, calls)
+                  .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())
+                  .concatMap(sha -> commitFileBytes(username, repo, sha, calls)
+                      .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())));
+          int left = remaining - owned.size();
+          return left > 0 && page.next() != 0
+              ? bytes.concatWith(reactor.core.publisher.Flux.defer(
+                  () -> ownedRepoBytes(username, since, calls, page.next(), left)))
+              : bytes;
+        });
   }
 
   private reactor.core.publisher.Flux<String> commitShas(String username, String repo, String since,

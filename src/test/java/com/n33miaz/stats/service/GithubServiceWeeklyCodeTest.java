@@ -492,6 +492,26 @@ class GithubServiceWeeklyCodeTest {
     }
 
     @Test
+    void forkPagesDoNotSpendCallsBeforeDiscoveredRepositoryCommits() {
+        List<String> paths = java.util.Collections.synchronizedList(new ArrayList<>());
+        GithubService service = customService(paths, path -> {
+            if (path.equals("/users/demo/repos")) {
+                return paths.size() == 1 ? jsonWithNext("[{\"name\":\"engine\",\"fork\":false}]")
+                        : jsonWithNext("[{\"name\":\"copy\",\"fork\":true}]");
+            }
+            if (path.endsWith("/commits")) {
+                return Mono.delay(Duration.ofMillis(100)).then(json("[{\"sha\":\"a\"},{\"sha\":\"b\"},{\"sha\":\"c\"}]"));
+            }
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"+code\"}]}");
+        });
+
+        assertEquals(Map.of("Rust", 12L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(3, paths.stream().filter(p -> p.startsWith("/repos/demo/engine/commits/")).count(),
+                paths.toString());
+        assertTrue(paths.size() <= 12, paths.toString());
+    }
+
+    @Test
     void repositoryListingStopsOnceEnoughOwnedRepositoriesAreFound() {
         List<String> paths = new ArrayList<>();
         GithubService service = customService(paths, path -> path.equals("/users/demo/repos")
