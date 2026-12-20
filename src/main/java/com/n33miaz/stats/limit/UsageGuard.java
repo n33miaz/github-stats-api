@@ -138,17 +138,20 @@ public class UsageGuard {
 
     /** The first user this request names that is not the owner, or null for an owner request. */
     private String guest(HttpServletRequest request) {
+        String joined = null;
         for (String param : AllowedUsers.USER_PARAMS) {
             List<String> values = AllowedUsers.requestValues(request, param);
-            if (values.isEmpty()) {
-                continue;
+            for (String value : values) {
+                if (!users.isOwner(param, value)) {
+                    return value.toLowerCase(Locale.ROOT);
+                }
             }
             // a repeated parameter reaches the controller joined, which is not the owner's name
-            if (values.size() > 1 || !users.isOwner(param, values.get(0))) {
-                return values.get(0).toLowerCase(Locale.ROOT);
+            if (joined == null && values.size() > 1) {
+                joined = String.join(",", values).toLowerCase(Locale.ROOT);
             }
         }
-        return null;
+        return joined;
     }
 
     private String clientAddress(HttpServletRequest request) {
