@@ -146,9 +146,14 @@ public class UsageGuard {
                     return value.toLowerCase(Locale.ROOT);
                 }
             }
-            // a repeated parameter reaches the controller joined, which is not the owner's name
-            if (joined == null && values.size() > 1) {
-                joined = String.join(",", values).toLowerCase(Locale.ROOT);
+            // a repeated parameter reaches the controller joined, which is not the owner's name;
+            // MVC binds the plain spelling when present and the bracketed one only otherwise
+            String[] bound = request.getParameterValues(param);
+            if (bound == null) {
+                bound = request.getParameterValues(param + AllowedUsers.ARRAY_SUFFIX);
+            }
+            if (joined == null && bound != null && bound.length > 1) {
+                joined = String.join(",", bound).toLowerCase(Locale.ROOT);
             }
         }
         return joined;

@@ -34,7 +34,7 @@ public class AllowedUsers {
      * Suffix of the second name MVC binds to a request parameter: {@code @RequestParam} reads
      * {@code name[]} when {@code name} is absent.
      */
-    private static final String ARRAY_SUFFIX = "[]";
+    static final String ARRAY_SUFFIX = "[]";
 
     /** WakaTime alias for the owner of the API key, never accepted from a caller. */
     private static final String RESERVED_USER = "current";
