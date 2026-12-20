@@ -641,7 +641,10 @@ public class GithubService {
             .doOnError(UsageGuard::notSkipped, err -> {
               if (failure != null) failure.put(key, Boolean.TRUE);
             });
-      }).doOnTerminate(() -> weeklyCodeInFlight.remove(k)).cache());
+      }).doOnTerminate(() -> weeklyCodeInFlight.remove(k))
+          // The shared fetch keeps running after its last subscriber cancels, without their context.
+          .transform(fetch -> UpstreamBudget.attribute(fetch, k.guest()))
+          .cache());
     })).onErrorResume(err -> {
       log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
       return Mono.just(Map.<String, Long>of());

@@ -70,7 +70,7 @@ public class CacheConfig {
                 build(GITHUB_CONTRIB, Duration.ofMinutes(30), 100),
                 build(GITHUB_LANGS, Duration.ofHours(6), 100),
                 build(GITHUB_WEEKLY_CODE, Duration.ofHours(1), 100),
-                build(GITHUB_WEEKLY_CODE_FAILURE, Duration.ofMinutes(weeklyCodeFailureMinutes), 100),
+                build(GITHUB_WEEKLY_CODE_FAILURE, Duration.ofMinutes(Math.max(0, weeklyCodeFailureMinutes)), 100),
 
                 // WakaTime: API tem rate-limit; mantemos 30min de cache
                 build(WAKATIME_SUMMARY, Duration.ofMinutes(30), 100),

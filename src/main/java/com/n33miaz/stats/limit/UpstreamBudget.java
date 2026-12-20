@@ -39,6 +39,14 @@ public class UpstreamBudget {
     }
 
     /**
+     * Marks the calls of {@code fetch} as guest calls when {@code guest} is set. Apply it inside a
+     * cached or shared publisher, whose upstream may outlive its subscribers and their context.
+     */
+    public static <T> Mono<T> attribute(Mono<T> fetch, boolean guest) {
+        return guest ? fetch.contextWrite(context -> context.put(GUEST_CALL, true)) : fetch;
+    }
+
+    /**
      * Counts every request of the client whose URL starts with {@code baseUrl}, and skips those
      * of a guest once only the owner's reserve is left.
      */

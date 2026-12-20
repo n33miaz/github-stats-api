@@ -92,8 +92,7 @@ public class UsageGuard {
         if (!guard.admit(provider)) {
             return Mono.error(skippedCall());
         }
-        return guard.guestRequest() ? fetch.contextWrite(context -> context.put(UpstreamBudget.GUEST_CALL, true))
-                : fetch;
+        return UpstreamBudget.attribute(fetch, guard.guestRequest());
     }
 
     /** An independent call allowance for a single multi-call upstream fetch. */

@@ -111,6 +111,49 @@ class GithubServiceWeeklyCodeTest {
         assertEquals(Map.of("Rust", 15L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
     }
 
+    @Test
+    void cancelledGuestFetchKeepsGuestBudgetForLaterCalls() throws Exception {
+        UsageLimitProperties limits = new UsageLimitProperties(30, 60, 0.5,
+                Map.of(UpstreamBudget.Provider.GITHUB, 2), "X-Forwarded-For", 100, false);
+        UpstreamBudget budget = new UpstreamBudget(limits, CLOCK);
+        UsageGuard guard = new UsageGuard(new AllowedUsers("demo,guest-demo", "", 10), budget, limits, CLOCK);
+        Sinks.One<ClientResponse> pendingRepos = Sinks.one();
+        GithubService service = guardedService(budget, guard, CLOCK, pendingRepos.asMono());
+
+        bindRequest(true);
+        var subscription = service.fetchWeeklyCodeBytes("demo").subscribe();
+        assertEquals(1, budget.used(UpstreamBudget.Provider.GITHUB));
+        assertTrue(budget.reservedForOwner(UpstreamBudget.Provider.GITHUB));
+
+        subscription.dispose();
+        pendingRepos.tryEmitValue(ClientResponse.create(HttpStatus.OK)
+                .header("Content-Type", "application/json").body("[{\"name\":\"engine\"}]").build());
+
+        assertEquals(1, budget.used(UpstreamBudget.Provider.GITHUB),
+                "calls of a cancelled guest fetch must stay guest calls and respect the owner reserve");
+    }
+
+    @Test
+    void cancelledGuestFetchDoesNotTagConcurrentOwnerCalls() throws Exception {
+        UsageLimitProperties limits = new UsageLimitProperties(30, 60, 0.5,
+                Map.of(UpstreamBudget.Provider.GITHUB, 2), "X-Forwarded-For", 100, false);
+        UpstreamBudget budget = new UpstreamBudget(limits, CLOCK);
+        UsageGuard guard = new UsageGuard(new AllowedUsers("demo,guest-demo", "", 10), budget, limits, CLOCK);
+        Sinks.One<ClientResponse> pendingGuest = Sinks.one();
+        AtomicInteger repositoryCalls = new AtomicInteger();
+        Mono<ClientResponse> repositories = Mono.defer(() -> repositoryCalls.getAndIncrement() == 0
+                ? pendingGuest.asMono() : json("[{\"name\":\"engine\"}]"));
+        GithubService service = guardedService(budget, guard, CLOCK, repositories);
+
+        bindRequest(true);
+        var guest = service.fetchWeeklyCodeBytes("demo").subscribe();
+        guest.dispose();
+
+        bindRequest(false);
+        assertEquals(Map.of("Rust", 15L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(4, budget.used(UpstreamBudget.Provider.GITHUB));
+    }
+
     private static GithubService guardedService(UpstreamBudget budget, UsageGuard guard, Clock clock,
             Mono<ClientResponse> repositories) {
         WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
@@ -225,6 +268,17 @@ class GithubServiceWeeklyCodeTest {
     }
 
     @Test
+    void negativeFailureCacheMinutesAreClamped() {
+        CacheConfig config = new CacheConfig();
+        ReflectionTestUtils.setField(config, "weeklyCodeFailureMinutes", -1L);
+        SimpleCacheManager manager = (SimpleCacheManager) config.cacheManager();
+        manager.initializeCaches();
+        CaffeineCache failure = (CaffeineCache) manager.getCache(CacheConfig.GITHUB_WEEKLY_CODE_FAILURE);
+        assertEquals(Duration.ZERO,
+                failure.getNativeCache().policy().expireAfterWrite().orElseThrow().getExpiresAfter());
+    }
+
+    @Test
     void guestBudgetRefusalDoesNotCacheFailureForOwner() {
         UsageLimitProperties limits = new UsageLimitProperties(30, 60, 0.5,
                 Map.of(UpstreamBudget.Provider.GITHUB, 2), "X-Forwarded-For", 100, false);
@@ -282,6 +336,23 @@ class GithubServiceWeeklyCodeTest {
         assertEquals(Map.of("TypeScript", 4L, "JSON", 6L), bytes);
         List<Item> code = WeeklyFocus.compute(new Data(List.of(), List.of(), null), Set.of(), Mode.CODE, 5, bytes);
         assertEquals(Set.of("TypeScript", "JSON"), Set.copyOf(code.stream().map(Item::name).toList()));
+    }
+
+    @Test
+    void sourceFilesNamedLockKeepTheirLanguage() {
+        assertEquals("Rust", CodeLanguages.of("src/lock.rs"));
+        assertEquals("Java", CodeLanguages.of("com/example/Lock.java"));
+        assertEquals("Go", CodeLanguages.of("pkg/mutex_lock.go"));
+        assertEquals("TypeScript", CodeLanguages.of("src/file-lock.ts"));
+        assertEquals("Python", CodeLanguages.of("app/lock_manager.py"));
+        assertEquals("Rust", CodeLanguages.of("src/lockfile.rs"));
+        assertEquals(null, CodeLanguages.of("package-lock.json"));
+        assertEquals(null, CodeLanguages.of("nested/PNPM-LOCK.YAML"));
+        assertEquals(null, CodeLanguages.of("lockfile.json"));
+        assertEquals(null, CodeLanguages.of("packages.lock.json"));
+        assertEquals(null, CodeLanguages.of("npm-shrinkwrap.json"));
+        assertEquals(null, CodeLanguages.of("Cargo.lock"));
+        assertEquals("JSON", CodeLanguages.of("config.json"));
     }
 
     @Test

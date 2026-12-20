@@ -2,6 +2,7 @@ package com.n33miaz.stats.service;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Maps a changed file to a language by its name or extension; unknown files return null. */
@@ -25,6 +26,8 @@ final class CodeLanguages {
 
     private static final Map<String, String> BY_NAME = Map.of("dockerfile", "Dockerfile", "npm-shrinkwrap.json", "Lock");
     private static final Pattern LOCK_FILE = Pattern.compile("(?:^|[._-])lock(?:file)?(?:[._-]|$)");
+    /** Data formats lockfiles use; other mapped extensions are source code. */
+    private static final Set<String> LOCKFILE_EXTENSIONS = Set.of("json", "yaml", "yml", "toml", "xml");
 
     private CodeLanguages() {
     }
@@ -34,10 +37,13 @@ final class CodeLanguages {
             return null;
         }
         String file = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
-        String language = LOCK_FILE.matcher(file).find() ? "Lock" : BY_NAME.get(file);
+        int dot = file.lastIndexOf('.');
+        String extension = dot < 0 ? "" : file.substring(dot + 1);
+        // Lockfiles are generated data; a source file named after a lock is still code.
+        boolean lockfile = LOCKFILE_EXTENSIONS.contains(extension) && LOCK_FILE.matcher(file).find();
+        String language = lockfile ? "Lock" : BY_NAME.get(file);
         if (language == null) {
-            int dot = file.lastIndexOf('.');
-            language = dot < 0 ? null : BY_EXTENSION.get(file.substring(dot + 1));
+            language = BY_EXTENSION.get(extension);
         }
         return language == null || WeeklyFocus.REDISTRIBUTE_FULL.contains(language) ? null : language;
     }
