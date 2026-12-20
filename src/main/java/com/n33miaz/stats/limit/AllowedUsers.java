@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.logging.Logger;
@@ -92,7 +91,7 @@ public class AllowedUsers {
     }
 
     public boolean isAllowed(String user) {
-        return user != null && users.contains(user.toLowerCase(Locale.ROOT));
+        return user != null && users.contains(fold(user));
     }
 
     /** True when {@code value} of the user parameter {@code param} names the owner. */
@@ -100,7 +99,7 @@ public class AllowedUsers {
         if (value == null) {
             return false;
         }
-        String name = value.toLowerCase(Locale.ROOT);
+        String name = fold(value);
         return owner().equals(name) || WAKA_PARAM.equals(param) && wakaOwner.equals(name);
     }
 
@@ -119,7 +118,25 @@ public class AllowedUsers {
         return values;
     }
 
+    /**
+     * Lower-cases ASCII letters only. Full Unicode lower-casing would map look-alikes such as the
+     * Kelvin sign to ASCII names that the upstream APIs treat as other users.
+     */
+    public static String fold(String user) {
+        StringBuilder folded = null;
+        for (int i = 0; i < user.length(); i++) {
+            char c = user.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                if (folded == null) {
+                    folded = new StringBuilder(user);
+                }
+                folded.setCharAt(i, (char) (c + ('a' - 'A')));
+            }
+        }
+        return folded == null ? user : folded.toString();
+    }
+
     private static String normalize(String user) {
-        return user == null ? "" : user.strip().toLowerCase(Locale.ROOT);
+        return user == null ? "" : fold(user.strip());
     }
 }
