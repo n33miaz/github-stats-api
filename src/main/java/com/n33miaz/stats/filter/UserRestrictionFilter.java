@@ -33,10 +33,11 @@ public class UserRestrictionFilter implements Filter {
             return;
         }
 
-        // every value counts: the controllers receive repeated parameters joined together
+        // the controllers receive repeated values joined together ("a,a"), which names no user
         boolean isRestricted = AllowedUsers.USER_PARAMS.stream()
-                .flatMap(param -> AllowedUsers.requestValues(req, param).stream())
-                .anyMatch(value -> !allowedUsers.isAllowed(value));
+                .map(param -> AllowedUsers.requestValues(req, param))
+                .anyMatch(values -> values.size() > 1
+                        || values.stream().anyMatch(value -> !allowedUsers.isAllowed(value)));
 
         if (isRestricted) {
             writeAccessDeniedSvg(res);
