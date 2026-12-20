@@ -610,13 +610,16 @@ public class GithubService {
    * added and removed lines of the patches of the user's own recent commits, mapped to a language by
    * file extension. It is bounded to {@value #WEEKLY_CODE_MAX_REPOS} recently pushed repositories and
    * {@value #WEEKLY_CODE_MAX_COMMITS} commits each, goes through the usage guard and the upstream
-   * budget, and is cached. Any failure yields an empty map so the card keeps the time split.
+   * budget, and is cached. A per-fetch call allowance also bounds the sample. Failures and timeouts
+   * temporarily cache the empty result so the card keeps the time split.
    */
   public Mono<Map<String, Long>> fetchWeeklyCodeBytes(String username) {
     String key = username == null ? "" : username.toLowerCase(java.util.Locale.ROOT);
     Cache fresh = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE);
+    Cache failure = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE_FAILURE);
     Map<String, Long> cached = cachedWeeklyCode(fresh, key);
     if (cached != null) return Mono.just(cached);
+    if (failure != null && failure.get(key) != null) return Mono.just(Map.of());
 
     // Admit each request on the servlet thread, then share only subscribed, equally budgeted calls.
     return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, Mono.deferContextual(context -> {
@@ -625,10 +628,15 @@ public class GithubService {
         // A fetch may have completed between assembly and subscription.
         Map<String, Long> latest = cachedWeeklyCode(fresh, key);
         if (latest != null) return Mono.just(latest);
-        return fetchWeeklyCodeBytesFromApi(username)
+        if (failure != null && failure.get(key) != null) return Mono.just(Map.<String, Long>of());
+        return fetchWeeklyCodeBytesFromApi(username, UsageGuard.newFetch(guard))
             .timeout(Duration.ofSeconds(25))
             .doOnNext(bytes -> {
               if (fresh != null) fresh.put(key, bytes);
+              if (failure != null) failure.evict(key);
+            })
+            .doOnError(UsageGuard::notSkipped, err -> {
+              if (failure != null) failure.put(key, Boolean.TRUE);
             });
       }).doOnTerminate(() -> weeklyCodeInFlight.remove(k)).cache());
     })).onErrorResume(err -> {
@@ -661,31 +669,32 @@ public class GithubService {
     return false;
   }
 
-  private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username) {
+  private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username, UsageGuard.FetchBudget calls) {
     String since = clock.instant().minus(WEEKLY_CODE_WINDOW).toString();
-    return restWebClient.get()
+    return calls.call(restWebClient.get()
         .uri("/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_REPO_PAGE)
         .accept(org.springframework.http.MediaType.APPLICATION_JSON)
         .retrieve()
-        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class))
         .flatMapMany(repos -> reactor.core.publisher.Flux.fromIterable(repos))
         .filter(repo -> !repo.path("fork").asBoolean(false) && repo.hasNonNull("name"))
         .take(WEEKLY_CODE_MAX_REPOS)
-        .concatMap(repo -> commitShas(username, repo.get("name").asText(), since)
+        .concatMap(repo -> commitShas(username, repo.get("name").asText(), since, calls)
             .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())
-            .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha)
+            .concatMap(sha -> commitFileBytes(username, repo.get("name").asText(), sha, calls)
                 .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())))
         .collect(HashMap<String, Long>::new, (acc, e) -> acc.merge(e.getKey(), e.getValue(), Long::sum))
         .map(Map::copyOf);
   }
 
-  private reactor.core.publisher.Flux<String> commitShas(String username, String repo, String since) {
-    return restWebClient.get()
+  private reactor.core.publisher.Flux<String> commitShas(String username, String repo, String since,
+      UsageGuard.FetchBudget calls) {
+    return calls.call(restWebClient.get()
         .uri("/repos/{owner}/{repo}/commits?author={user}&since={since}&per_page={n}",
             username, repo, username, since, WEEKLY_CODE_MAX_COMMITS)
         .accept(org.springframework.http.MediaType.APPLICATION_JSON)
         .retrieve()
-        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class))
         .flatMapMany(commits -> reactor.core.publisher.Flux.fromIterable(commits))
         .filter(commit -> commit.hasNonNull("sha"))
         // Exclude merge commits (parents.size() > 1) to avoid double-counting diffs.
@@ -699,12 +708,12 @@ public class GithubService {
   }
 
   private reactor.core.publisher.Flux<Map.Entry<String, Long>> commitFileBytes(String username, String repo,
-      String sha) {
-    return restWebClient.get()
+      String sha, UsageGuard.FetchBudget calls) {
+    return calls.call(restWebClient.get()
         .uri("/repos/{owner}/{repo}/commits/{sha}", username, repo, sha)
         .accept(org.springframework.http.MediaType.APPLICATION_JSON)
         .retrieve()
-        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class)
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class))
         .flatMapMany(commit -> reactor.core.publisher.Flux.fromIterable(commit.path("files")))
         .flatMapIterable(file -> {
           String language = CodeLanguages.of(file.path("filename").asText(null));

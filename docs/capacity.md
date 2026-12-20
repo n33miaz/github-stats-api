@@ -81,6 +81,19 @@ Cold calls per user: GitHub 8 GraphQL queries + 1 search (7 queries when the gra
 contribution cards do not miss at the same time), WakaTime 4, and with Last.fm 7 API calls + 7
 image downloads. With ListenBrainz the music calls do not grow with the number of users.
 
+The optional `/api/langs?focus=code` and `focus=hybrid` modes add at most 12 GitHub REST calls
+per uncached weekly code fetch with the default call allowance. This includes the repository
+list, commit lists and commit details. The fetch still considers up to five owned repositories
+and eight commits per repository, stopping upstream calls when the allowance is exhausted and
+retaining the collected sample. Successful samples are cached for one hour per GitHub user,
+shared by both modes and username case variants. Upstream failures and timeouts cache an empty
+result for ten minutes, so both modes serve the time split without retrying GitHub during that
+period. Usage-limit refusals do not populate the failure cache. At continuous demand, one fetch
+per cache miss adds up to 12 REST calls per hour per user on success, or up to 72 per hour during
+repeated failures. An overlapping owner and guest miss can start two fetches with separate
+allowances before either fills the shared cache. The capacity measurements above use the default
+language-card mode.
+
 Calls per hour follow from the cache lifetimes. Upper bound: every card requested again as
 soon as its cache entry expires. README traffic: cards fetched through GitHub's image proxy,
 which keeps them for their `Cache-Control` max-age (1 h for stats cards, 5 min for music).
@@ -141,6 +154,8 @@ Defaults come from the numbers above; each is a property. 0 disables a per-minut
 | `stats.limits.upstream-per-hour.{github,wakatime,lastfm,listenbrainz}` | 2500 / 18000 / 1800 / 1800 | half of each limit above |
 | `stats.limits.client-ip-header` | `X-Forwarded-For` | header the proxy in front sets; blank uses the peer address |
 | `stats.limits.tracked-clients` | 10000 | users and addresses counted at once |
+| `stats.limits.calls-per-fetch` | 12 | upstream calls allowed within one weekly code fetch (minimum 1) |
+| `stats.limits.weekly-code-failure-minutes` | 10 | cache lifetime for failed or timed-out weekly code fetches |
 | `stats.limits.reject-owner-over-limit` | `false` | anyone can name the owner in a URL, so over the limit the owner gets cached cards instead of `429` |
 
 Above the per-address limit the answer is `429` with `Retry-After`. Above the per-user limit, or

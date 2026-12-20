@@ -2,6 +2,7 @@ package com.n33miaz.stats.service;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Maps a changed file to a language by its name or extension; unknown files return null. */
 final class CodeLanguages {
@@ -22,7 +23,8 @@ final class CodeLanguages {
             Map.entry("yml", "YAML"), Map.entry("yaml", "YAML"), Map.entry("json", "JSON"),
             Map.entry("xml", "XML"), Map.entry("toml", "TOML"));
 
-    private static final Map<String, String> BY_NAME = Map.of("dockerfile", "Dockerfile");
+    private static final Map<String, String> BY_NAME = Map.of("dockerfile", "Dockerfile", "npm-shrinkwrap.json", "Lock");
+    private static final Pattern LOCK_FILE = Pattern.compile("(?:^|[._-])lock(?:file)?(?:[._-]|$)");
 
     private CodeLanguages() {
     }
@@ -32,11 +34,11 @@ final class CodeLanguages {
             return null;
         }
         String file = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
-        String byName = BY_NAME.get(file);
-        if (byName != null) {
-            return byName;
+        String language = LOCK_FILE.matcher(file).find() ? "Lock" : BY_NAME.get(file);
+        if (language == null) {
+            int dot = file.lastIndexOf('.');
+            language = dot < 0 ? null : BY_EXTENSION.get(file.substring(dot + 1));
         }
-        int dot = file.lastIndexOf('.');
-        return dot < 0 ? null : BY_EXTENSION.get(file.substring(dot + 1));
+        return language == null || WeeklyFocus.REDISTRIBUTE_FULL.contains(language) ? null : language;
     }
 }

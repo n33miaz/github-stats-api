@@ -3,6 +3,7 @@ package com.n33miaz.stats.limit;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -11,6 +12,7 @@ import reactor.core.publisher.Mono;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Decides, on a cache miss, whether the current request may call an upstream API. A request is
@@ -25,6 +27,10 @@ public class UsageGuard {
 
     static final String ADMITTED_ATTRIBUTE = UsageGuard.class.getName() + ".admitted";
     private static final long MINUTE_MILLIS = 60_000L;
+    private static final int DEFAULT_CALLS_PER_FETCH = 12;
+
+    @Value("${stats.limits.calls-per-fetch:12}")
+    private int callsPerFetch = DEFAULT_CALLS_PER_FETCH;
 
     private final AllowedUsers users;
     private final UpstreamBudget budget;
@@ -88,6 +94,25 @@ public class UsageGuard {
         }
         return guard.guestRequest() ? fetch.contextWrite(context -> context.put(UpstreamBudget.GUEST_CALL, true))
                 : fetch;
+    }
+
+    /** An independent call allowance for a single multi-call upstream fetch. */
+    public static FetchBudget newFetch(UsageGuard guard) {
+        return new FetchBudget(guard == null ? DEFAULT_CALLS_PER_FETCH : Math.max(1, guard.callsPerFetch));
+    }
+
+    public static final class FetchBudget {
+        private final int limit;
+        private final AtomicInteger calls = new AtomicInteger();
+
+        private FetchBudget(int limit) {
+            this.limit = limit;
+        }
+
+        /** Skip further calls when exhausted, keeping results already collected. */
+        public <T> Mono<T> call(Mono<T> fetch) {
+            return Mono.defer(() -> calls.getAndIncrement() < limit ? fetch : Mono.empty());
+        }
     }
 
     static RuntimeException skippedCall() {

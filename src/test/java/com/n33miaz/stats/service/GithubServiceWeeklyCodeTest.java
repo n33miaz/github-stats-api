@@ -27,6 +27,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.cache.caffeine.CaffeineCache;
+import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -37,6 +39,7 @@ import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.test.StepVerifier;
 
 class GithubServiceWeeklyCodeTest {
 
@@ -122,7 +125,7 @@ class GithubServiceWeeklyCodeTest {
         });
         GithubService service = new GithubService(builder, "test-token", GithubService.DEFAULT_REST_URL, clock, budget, guard);
         ReflectionTestUtils.setField(service, "cacheManager",
-                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE, CacheConfig.GITHUB_WEEKLY_CODE_FAILURE));
         return service;
     }
 
@@ -145,7 +148,7 @@ class GithubServiceWeeklyCodeTest {
         });
         GithubService service = new GithubService(builder, "test-token", Clock.systemUTC());
         ReflectionTestUtils.setField(service, "cacheManager",
-                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE, CacheConfig.GITHUB_WEEKLY_CODE_FAILURE));
         return service;
     }
 
@@ -172,15 +175,113 @@ class GithubServiceWeeklyCodeTest {
     }
 
     @Test
-    void upstreamFailureYieldsEmptyMapAndIsNotCached() {
+    void upstreamFailureYieldsEmptyMapAndIsCached() {
         List<String> paths = new ArrayList<>();
         GithubService service = service(paths, true);
 
         assertEquals(Map.of(), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
-        AtomicInteger before = new AtomicInteger(paths.size());
-        service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+        int before = paths.size();
+        assertEquals(Map.of(), service.fetchWeeklyCodeBytes("DEMO").block(Duration.ofSeconds(5)));
+        assertEquals(before, paths.size(), "a failed fetch must be cached");
+    }
 
-        assertTrue(paths.size() > before.get(), "a failed fetch is retried, not cached");
+    @Test
+    void timeoutYieldsEmptyMapAndIsCached() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> Mono.never());
+
+        StepVerifier.withVirtualTime(() -> service.fetchWeeklyCodeBytes("demo"))
+                .thenAwait(Duration.ofSeconds(25))
+                .expectNext(Map.of())
+                .verifyComplete();
+        int before = paths.size();
+        StepVerifier.withVirtualTime(() -> service.fetchWeeklyCodeBytes("DEMO"))
+                .thenAwait(Duration.ofSeconds(25))
+                .expectNext(Map.of())
+                .verifyComplete();
+        assertEquals(1, before);
+        assertEquals(before, paths.size(), "a timed-out fetch must be cached");
+    }
+
+    @Test
+    void failureCacheExpiresAndAllowsRetry() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path ->
+                Mono.just(ClientResponse.create(HttpStatus.INTERNAL_SERVER_ERROR).build()));
+        SimpleCacheManager manager = (SimpleCacheManager) new CacheConfig().cacheManager();
+        manager.initializeCaches();
+        ReflectionTestUtils.setField(service, "cacheManager", manager);
+        CaffeineCache failure = (CaffeineCache) manager.getCache(CacheConfig.GITHUB_WEEKLY_CODE_FAILURE);
+        var expiry = failure.getNativeCache().policy().expireAfterWrite().orElseThrow();
+        assertEquals(Duration.ofMinutes(10), expiry.getExpiresAfter());
+
+        assertEquals(Map.of(), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(Map.of(), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(1, paths.size());
+
+        expiry.setExpiresAfter(Duration.ZERO);
+        assertEquals(Map.of(), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(2, paths.size());
+    }
+
+    @Test
+    void guestBudgetRefusalDoesNotCacheFailureForOwner() {
+        UsageLimitProperties limits = new UsageLimitProperties(30, 60, 0.5,
+                Map.of(UpstreamBudget.Provider.GITHUB, 2), "X-Forwarded-For", 100, false);
+        UpstreamBudget budget = new UpstreamBudget(limits, CLOCK);
+        UsageGuard guard = new UsageGuard(new AllowedUsers("demo,guest-demo", "", 10), budget, limits, CLOCK);
+        GithubService service = guardedService(budget, guard, CLOCK, json("[{\"name\":\"engine\"}]"));
+
+        bindRequest(true);
+        assertEquals(Map.of(), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(1, budget.used(UpstreamBudget.Provider.GITHUB));
+        bindRequest(false);
+        assertEquals(Map.of("Rust", 15L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(4, budget.used(UpstreamBudget.Provider.GITHUB));
+    }
+
+    @Test
+    void weeklyFetchCapsUpstreamCallsAndCachesSample() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> {
+            if (path.equals("/users/demo/repos")) {
+                return json("[{\"name\":\"one\"},{\"name\":\"two\"},{\"name\":\"three\"},"
+                        + "{\"name\":\"four\"},{\"name\":\"five\"}]");
+            }
+            if (path.endsWith("/commits")) {
+                return json("[{\"sha\":\"a\"},{\"sha\":\"b\"},{\"sha\":\"c\"},{\"sha\":\"d\"},"
+                        + "{\"sha\":\"e\"},{\"sha\":\"f\"},{\"sha\":\"g\"},{\"sha\":\"h\"}]");
+            }
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"" + PATCH + "\"}]}");
+        });
+        UsageLimitProperties limits = UsageLimitProperties.defaults();
+        ReflectionTestUtils.setField(service, "guard", new UsageGuard(new AllowedUsers("demo", "", 10),
+                new UpstreamBudget(limits, CLOCK), limits, CLOCK));
+        bindRequest(false);
+
+        Map<String, Long> sample = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+        assertEquals(12, paths.size());
+        assertEquals(Map.of("Rust", 135L), sample);
+        assertEquals(sample, service.fetchWeeklyCodeBytes("DEMO").block(Duration.ofSeconds(5)));
+        assertEquals(12, paths.size());
+    }
+
+    @Test
+    void codeModeExcludesLockfilesFromLanguageTotals() {
+        GithubService service = customService(new ArrayList<>(), path -> {
+            if (path.equals("/users/demo/repos")) return json("[{\"name\":\"engine\"}]");
+            if (path.endsWith("/commits")) return json("[{\"sha\":\"abc\"}]");
+            return json("{\"files\":[{\"filename\":\"src/clock.ts\",\"patch\":\"+code\"},"
+                    + "{\"filename\":\"package-lock.json\",\"patch\":\"+generated\"},"
+                    + "{\"filename\":\"nested/PNPM-LOCK.YAML\",\"patch\":\"+generated\"},"
+                    + "{\"filename\":\"Cargo.lock\",\"patch\":\"+generated\"},"
+                    + "{\"filename\":\"lockfile.json\",\"patch\":\"+generated\"},"
+                    + "{\"filename\":\"config.json\",\"patch\":\"+config\"}]}");
+        });
+        Map<String, Long> bytes = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+        assertEquals(Map.of("TypeScript", 4L, "JSON", 6L), bytes);
+        List<Item> code = WeeklyFocus.compute(new Data(List.of(), List.of(), null), Set.of(), Mode.CODE, 5, bytes);
+        assertEquals(Set.of("TypeScript", "JSON"), Set.copyOf(code.stream().map(Item::name).toList()));
     }
 
     @Test
@@ -203,7 +304,7 @@ class GithubServiceWeeklyCodeTest {
         });
         GithubService service = new GithubService(builder, "test-token", Clock.systemUTC());
         ReflectionTestUtils.setField(service, "cacheManager",
-                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE));
+                new ConcurrentMapCacheManager(CacheConfig.GITHUB_WEEKLY_CODE, CacheConfig.GITHUB_WEEKLY_CODE_FAILURE));
         return service;
     }
 
