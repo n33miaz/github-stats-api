@@ -617,7 +617,7 @@ public class GithubService {
    * temporarily cache the empty result so the card keeps the time split.
    */
   public Mono<Map<String, Long>> fetchWeeklyCodeBytes(String username) {
-    String key = username == null ? "" : username.toLowerCase(java.util.Locale.ROOT);
+    String key = username == null ? "" : com.n33miaz.stats.limit.AllowedUsers.fold(username);
     Cache fresh = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE);
     Cache failure = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE_FAILURE);
     Map<String, Long> cached = cachedWeeklyCode(fresh, key);
