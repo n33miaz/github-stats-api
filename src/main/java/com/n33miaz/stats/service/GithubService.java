@@ -593,6 +593,190 @@ public class GithubService {
         .toList();
   }
 
+  // --- Weekly code changes per language ---
+  static final int WEEKLY_CODE_MAX_REPOS = 5;
+  /** Repositories listed before forks are dropped, so forks cannot crowd out owned repositories. */
+  static final int WEEKLY_CODE_REPO_PAGE = 30;
+  /** Ten pages of 300 files reach GitHub's limit of 3000 files per commit. */
+  private static final int WEEKLY_CODE_MAX_PAGES = 10;
+  private record Page(com.fasterxml.jackson.databind.JsonNode body, int next) {}
+  private record WeeklyCodeRequest(String username, boolean guest) {}
+
+  private final java.util.concurrent.ConcurrentHashMap<WeeklyCodeRequest, Mono<Map<String, Long>>> weeklyCodeInFlight =
+      new java.util.concurrent.ConcurrentHashMap<>();
+  static final int WEEKLY_CODE_MAX_COMMITS = 8;
+  private static final Duration WEEKLY_CODE_WINDOW = Duration.ofDays(7);
+
+  /**
+   * Bytes of code changed in the last seven days per language. GitHub exposes no per-language
+   * figure for a period (the language sizes are repository-wide and all-time), so this adds up the
+   * added and removed lines of the patches of the user's own recent commits, mapped to a language by
+   * file extension. It is bounded to {@value #WEEKLY_CODE_MAX_REPOS} recently pushed repositories and
+   * {@value #WEEKLY_CODE_MAX_COMMITS} commits each, goes through the usage guard and the upstream
+   * budget, and is cached. A per-fetch call allowance also bounds the sample. Failures and timeouts
+   * temporarily cache the empty result so the card keeps the time split.
+   */
+  public Mono<Map<String, Long>> fetchWeeklyCodeBytes(String username) {
+    String key = username == null ? "" : username.toLowerCase(java.util.Locale.ROOT);
+    Cache fresh = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE);
+    Cache failure = cacheManager == null ? null : cacheManager.getCache(CacheConfig.GITHUB_WEEKLY_CODE_FAILURE);
+    Map<String, Long> cached = cachedWeeklyCode(fresh, key);
+    if (cached != null) return Mono.just(cached);
+    if (failure != null && failure.get(key) != null) return Mono.just(Map.of());
+
+    // Admit each request on the servlet thread, then share only subscribed, equally budgeted calls.
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, Mono.deferContextual(context -> {
+      WeeklyCodeRequest request = new WeeklyCodeRequest(key, UpstreamBudget.isGuestCall(context));
+      return weeklyCodeInFlight.computeIfAbsent(request, k -> Mono.defer(() -> {
+        // A fetch may have completed between assembly and subscription.
+        Map<String, Long> latest = cachedWeeklyCode(fresh, key);
+        if (latest != null) return Mono.just(latest);
+        if (failure != null && failure.get(key) != null) return Mono.just(Map.<String, Long>of());
+        return fetchWeeklyCodeBytesFromApi(username, UsageGuard.newFetch(guard))
+            .timeout(Duration.ofSeconds(25))
+            .doOnNext(bytes -> {
+              if (fresh != null) fresh.put(key, bytes);
+              if (failure != null) failure.evict(key);
+            })
+            .doOnError(UsageGuard::notSkipped, err -> {
+              if (failure != null) failure.put(key, Boolean.TRUE);
+            });
+      }).doOnTerminate(() -> weeklyCodeInFlight.remove(k))
+          // The shared fetch keeps running after its last subscriber cancels, without their context.
+          .transform(fetch -> UpstreamBudget.attribute(fetch, k.guest()))
+          .cache());
+    })).onErrorResume(err -> {
+      log.warn("GitHub weekly code fetch failed: {} — using the time split", err.getMessage());
+      return Mono.just(Map.<String, Long>of());
+    });
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Long> cachedWeeklyCode(Cache fresh, String key) {
+    if (fresh == null) return null;
+    var wrapper = fresh.get(key);
+    return wrapper != null && wrapper.get() instanceof Map ? (Map<String, Long>) wrapper.get() : null;
+  }
+
+  /** Per-repository and per-commit statuses that only mean "nothing to read here". */
+  private static boolean isSkippableRepoError(Throwable err) {
+    // WebClient wraps decoding failures in a response exception, even for a successful status.
+    Throwable cause = err;
+    while (cause != null) {
+      if (cause instanceof org.springframework.core.io.buffer.DataBufferLimitException) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
+    if (err instanceof org.springframework.web.reactive.function.client.WebClientResponseException ex) {
+      int status = ex.getStatusCode().value();
+      return status == 404 || status == 409 || status == 422;
+    }
+    return false;
+  }
+
+  private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username, UsageGuard.FetchBudget calls) {
+    String since = clock.instant().minus(WEEKLY_CODE_WINDOW).toString();
+    return ownedRepoBytes(username, since, calls, 1, WEEKLY_CODE_MAX_REPOS)
+        .collect(HashMap<String, Long>::new, (acc, e) -> acc.merge(e.getKey(), e.getValue(), Long::sum))
+        .map(Map::copyOf);
+  }
+
+  /**
+   * Reads the commits of the owned repositories of one listing page before requesting the next one,
+   * so further pages never spend the call allowance ahead of repositories already found.
+   */
+  private reactor.core.publisher.Flux<Map.Entry<String, Long>> ownedRepoBytes(String username, String since,
+      UsageGuard.FetchBudget calls, int number, int remaining) {
+    return page(calls, number, "/users/{user}/repos?type=owner&sort=pushed&per_page={n}",
+        new Object[] {username, WEEKLY_CODE_REPO_PAGE})
+        .flatMapMany(page -> {
+          List<String> owned = new ArrayList<>();
+          for (var repo : page.body()) {
+            if (owned.size() < remaining && !repo.path("fork").asBoolean(false) && repo.hasNonNull("name")) {
+              owned.add(repo.get("name").asText());
+            }
+          }
+          var bytes = reactor.core.publisher.Flux.fromIterable(owned)
+              .concatMap(repo -> commitShas(username, repo, since, calls)
+                  .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())
+                  .concatMap(sha -> commitFileBytes(username, repo, sha, calls)
+                      .onErrorResume(GithubService::isSkippableRepoError, err -> reactor.core.publisher.Flux.empty())));
+          int left = remaining - owned.size();
+          return left > 0 && page.next() != 0
+              ? bytes.concatWith(reactor.core.publisher.Flux.defer(
+                  () -> ownedRepoBytes(username, since, calls, page.next(), left)))
+              : bytes;
+        });
+  }
+
+  private reactor.core.publisher.Flux<String> commitShas(String username, String repo, String since,
+      UsageGuard.FetchBudget calls) {
+    return calls.call(restWebClient.get()
+        .uri("/repos/{owner}/{repo}/commits?author={user}&since={since}&per_page={n}",
+            username, repo, username, since, WEEKLY_CODE_MAX_COMMITS)
+        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+        .retrieve()
+        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class))
+        .flatMapMany(commits -> reactor.core.publisher.Flux.fromIterable(commits))
+        .filter(commit -> commit.hasNonNull("sha"))
+        // Exclude merge commits (parents.size() > 1) to avoid double-counting diffs.
+        // Missing parents field means it's not a merge commit (GitHub always includes it for merges).
+        .filter(commit -> {
+          var parents = commit.path("parents");
+          return !parents.isArray() || parents.size() <= 1;
+        })
+        .take(WEEKLY_CODE_MAX_COMMITS)
+        .map(commit -> commit.get("sha").asText());
+  }
+
+  private reactor.core.publisher.Flux<Map.Entry<String, Long>> commitFileBytes(String username, String repo,
+      String sha, UsageGuard.FetchBudget calls) {
+    return pages(calls, "/repos/{owner}/{repo}/commits/{sha}", username, repo, sha)
+        .flatMapIterable(commit -> commit.path("files"))
+        .flatMapIterable(file -> {
+          String language = CodeLanguages.of(file.path("filename").asText(null));
+          long bytes = changedBytes(file.path("patch").asText(""));
+          return language == null || bytes <= 0 ? List.<Map.Entry<String, Long>>of()
+              : List.of(Map.entry(language, bytes));
+        });
+  }
+
+  /** Follows the next-page links while the call allowance of the fetch lasts. */
+  private reactor.core.publisher.Flux<com.fasterxml.jackson.databind.JsonNode> pages(
+      UsageGuard.FetchBudget calls, String uri, Object... variables) {
+    return page(calls, 1, uri, variables)
+        .expand(page -> page.next() == 0 ? Mono.empty() : page(calls, page.next(), uri, variables))
+        .map(Page::body);
+  }
+
+  private Mono<Page> page(UsageGuard.FetchBudget calls, int number, String uri, Object[] variables) {
+    String paged = number == 1 ? uri : uri + (uri.contains("?") ? "&" : "?") + "page=" + number;
+    return calls.call(restWebClient.get()
+        .uri(paged, variables)
+        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+        .retrieve()
+        .toEntity(com.fasterxml.jackson.databind.JsonNode.class))
+        .map(response -> {
+          boolean more = response.getHeaders().getOrEmpty(org.springframework.http.HttpHeaders.LINK).stream()
+              .anyMatch(link -> link.contains("rel=\"next\""));
+          var body = response.getBody();
+          return new Page(body != null ? body : com.fasterxml.jackson.databind.node.MissingNode.getInstance(),
+              more && number < WEEKLY_CODE_MAX_PAGES ? number + 1 : 0);
+        });
+  }
+
+  /** Bytes of the added and removed lines of a unified diff, without the markers. */
+  static long changedBytes(String patch) {
+    long bytes = 0;
+    for (String line : patch.split("\n")) {
+      if (line.length() > 1 && (line.charAt(0) == '+' || line.charAt(0) == '-')) {
+        bytes += line.substring(1).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+      }
+    }
+    return bytes;
+  }
+
   // --- MÉTODOS REFRESH ---
 
   public Mono<Void> refreshUserStats(String username) {

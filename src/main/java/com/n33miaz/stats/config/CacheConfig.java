@@ -1,6 +1,7 @@
 package com.n33miaz.stats.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCache;
@@ -31,6 +32,8 @@ public class CacheConfig {
     public static final String GITHUB_STREAK = "github_streak";
     public static final String GITHUB_CONTRIB = "github_contrib";
     public static final String GITHUB_LANGS = "github_langs";
+    public static final String GITHUB_WEEKLY_CODE = "github_weekly_code";
+    public static final String GITHUB_WEEKLY_CODE_FAILURE = "github_weekly_code_failure";
     public static final String WAKATIME_SUMMARY = "wakatime_summary";
     public static final String WAKATIME_STATS = "wakatime_stats";
     public static final String WAKATIME_ALL_TIME = "wakatime_all_time";
@@ -53,6 +56,9 @@ public class CacheConfig {
     public static final String LASTFM_STATIC_FALLBACK = "lastfm_static_fallback";
     public static final String LASTFM_RECENT_FALLBACK = "lastfm_recent_fallback";
 
+    @Value("${stats.limits.weekly-code-failure-minutes:10}")
+    private long weeklyCodeFailureMinutes = 10;
+
     @Bean
     public CacheManager cacheManager() {
         SimpleCacheManager manager = new SimpleCacheManager();
@@ -63,6 +69,8 @@ public class CacheConfig {
                 build(GITHUB_STREAK, Duration.ofMinutes(30), 100),
                 build(GITHUB_CONTRIB, Duration.ofMinutes(30), 100),
                 build(GITHUB_LANGS, Duration.ofHours(6), 100),
+                build(GITHUB_WEEKLY_CODE, Duration.ofHours(1), 100),
+                build(GITHUB_WEEKLY_CODE_FAILURE, Duration.ofMinutes(Math.max(0, weeklyCodeFailureMinutes)), 100),
 
                 // WakaTime: API tem rate-limit; mantemos 30min de cache
                 build(WAKATIME_SUMMARY, Duration.ofMinutes(30), 100),
