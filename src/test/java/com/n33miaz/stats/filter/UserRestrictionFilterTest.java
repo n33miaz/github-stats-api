@@ -86,6 +86,37 @@ class UserRestrictionFilterTest {
         });
     }
 
+    @Test
+    void repeatedAllowedValuesAreRejected() {
+        runner.run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            for (String param : new String[] { "username", "user", "login", "waka_user",
+                    "username[]", "user[]" }) {
+                assertRejected(filter, param, DEFAULT_ALLOWED_USER, DEFAULT_ALLOWED_USER);
+            }
+            MockHttpServletRequest mixed = request("username", DEFAULT_ALLOWED_USER);
+            mixed.addParameter("username[]", DEFAULT_ALLOWED_USER);
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(mixed, new MockHttpServletResponse(), chain);
+            assertThat(chain.getRequest()).isNull();
+        });
+    }
+
+    @Test
+    void bracketedFormsOfTheUserParametersAreChecked() {
+        runner.run(context -> {
+            UserRestrictionFilter filter = context.getBean(UserRestrictionFilter.class);
+
+            for (String param : new String[] { "username[]", "user[]", "login[]", "waka_user[]" }) {
+                assertAccepted(filter, param, DEFAULT_ALLOWED_USER);
+                assertRejected(filter, param, "someone-else");
+                assertRejected(filter, param, "current");
+                assertRejected(filter, param, DEFAULT_ALLOWED_USER, "someone-else");
+            }
+        });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "", "  ", " , ," })
     void listWithoutUsernamesKeepsTheDefault(String configured) {

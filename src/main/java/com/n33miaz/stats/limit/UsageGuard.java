@@ -10,6 +10,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -137,17 +138,25 @@ public class UsageGuard {
 
     /** The first user this request names that is not the owner, or null for an owner request. */
     private String guest(HttpServletRequest request) {
+        String joined = null;
         for (String param : AllowedUsers.USER_PARAMS) {
-            String[] values = request.getParameterValues(param);
-            if (values == null) {
-                continue;
+            List<String> values = AllowedUsers.requestValues(request, param);
+            for (String value : values) {
+                if (!users.isOwner(param, value)) {
+                    return value.toLowerCase(Locale.ROOT);
+                }
             }
-            // a repeated parameter reaches the controller joined, which is not the owner's name
-            if (values.length > 1 || !users.isOwner(param, values[0])) {
-                return values[0].toLowerCase(Locale.ROOT);
+            // a repeated parameter reaches the controller joined, which is not the owner's name;
+            // MVC binds the plain spelling when present and the bracketed one only otherwise
+            String[] bound = request.getParameterValues(param);
+            if (bound == null) {
+                bound = request.getParameterValues(param + AllowedUsers.ARRAY_SUFFIX);
+            }
+            if (joined == null && bound != null && bound.length > 1) {
+                joined = String.join(",", bound).toLowerCase(Locale.ROOT);
             }
         }
-        return null;
+        return joined;
     }
 
     private String clientAddress(HttpServletRequest request) {

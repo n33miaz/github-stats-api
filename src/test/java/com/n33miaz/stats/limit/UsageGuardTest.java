@@ -156,6 +156,63 @@ class UsageGuardTest {
     }
 
     @Test
+    void bracketedUserParametersCountLikeTheNamesTheControllerReceives() {
+        UsageLimitProperties properties = limits(30, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+        exhaust(budget, properties);
+
+        bind(null, "10.0.0.1").addParameter("username[]", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind("owner-demo", "10.0.0.1").addParameter("waka_user[]", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind(null, "10.0.0.1").addParameter("username[]", "owner-demo", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind(null, "10.0.0.1").addParameter("username[]", "owner-demo");
+        assertThat(guard.admit(GITHUB)).isTrue();
+    }
+
+    @Test
+    void ownerValuesAheadOfAGuestStillChargeTheGuest() {
+        UsageLimitProperties properties = limits(1, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-a,guest-b", properties, budget(properties));
+        assertThat(admit(guard, "guest-a", "10.0.0.1")).isTrue();
+        assertThat(admit(guard, "guest-b", "10.0.0.1")).isTrue();
+
+        MockHttpServletRequest request = bind("owner-demo", "10.0.0.2");
+        request.addParameter("username[]", "owner-demo");
+        request.addParameter("waka_user", "guest-a");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind(null, "10.0.0.3").addParameter("username[]", "owner-demo", "guest-b");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind("owner-demo", "10.0.0.4").addParameter("username", "owner-demo");
+        assertThat(guard.admit(GITHUB)).isTrue();
+        assertThat(admit(guard, "owner-demo", "10.0.0.5")).as("owner bucket untouched").isTrue();
+    }
+
+    @Test
+    void ownerNamedUnderBothSpellingsStaysTheOwner() {
+        UsageLimitProperties properties = limits(30, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget);
+        exhaust(budget, properties);
+
+        bind("owner-demo", "10.0.0.1").addParameter("username[]", "owner-demo");
+        assertThat(guard.admit(GITHUB)).isTrue();
+
+        bind("owner-demo", "10.0.0.2").addParameter("username[]", "guest-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+
+        bind(null, "10.0.0.3").addParameter("username", "owner-demo", "owner-demo");
+        assertThat(guard.admit(GITHUB)).isFalse();
+    }
+
+    @Test
     void wakaTimeKeyOwnerCountsAsTheOwnerOnlyAsWakaUser() {
         UsageLimitProperties properties = limits(30, 60, Map.of());
         UpstreamBudget budget = budget(properties);
