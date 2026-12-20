@@ -597,6 +597,9 @@ public class GithubService {
   static final int WEEKLY_CODE_MAX_REPOS = 5;
   /** Repositories listed before forks are dropped, so forks cannot crowd out owned repositories. */
   static final int WEEKLY_CODE_REPO_PAGE = 30;
+  /** Ten pages of 300 files reach GitHub's limit of 3000 files per commit. */
+  private static final int WEEKLY_CODE_MAX_PAGES = 10;
+  private record Page(com.fasterxml.jackson.databind.JsonNode body, int next) {}
   private record WeeklyCodeRequest(String username, boolean guest) {}
 
   private final java.util.concurrent.ConcurrentHashMap<WeeklyCodeRequest, Mono<Map<String, Long>>> weeklyCodeInFlight =
@@ -671,12 +674,8 @@ public class GithubService {
 
   private Mono<Map<String, Long>> fetchWeeklyCodeBytesFromApi(String username, UsageGuard.FetchBudget calls) {
     String since = clock.instant().minus(WEEKLY_CODE_WINDOW).toString();
-    return calls.call(restWebClient.get()
-        .uri("/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_REPO_PAGE)
-        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
-        .retrieve()
-        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class))
-        .flatMapMany(repos -> reactor.core.publisher.Flux.fromIterable(repos))
+    return pages(calls, "/users/{user}/repos?type=owner&sort=pushed&per_page={n}", username, WEEKLY_CODE_REPO_PAGE)
+        .flatMapIterable(repos -> repos)
         .filter(repo -> !repo.path("fork").asBoolean(false) && repo.hasNonNull("name"))
         .take(WEEKLY_CODE_MAX_REPOS)
         .concatMap(repo -> commitShas(username, repo.get("name").asText(), since, calls)
@@ -709,17 +708,37 @@ public class GithubService {
 
   private reactor.core.publisher.Flux<Map.Entry<String, Long>> commitFileBytes(String username, String repo,
       String sha, UsageGuard.FetchBudget calls) {
-    return calls.call(restWebClient.get()
-        .uri("/repos/{owner}/{repo}/commits/{sha}", username, repo, sha)
-        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
-        .retrieve()
-        .bodyToMono(com.fasterxml.jackson.databind.JsonNode.class))
-        .flatMapMany(commit -> reactor.core.publisher.Flux.fromIterable(commit.path("files")))
+    return pages(calls, "/repos/{owner}/{repo}/commits/{sha}", username, repo, sha)
+        .flatMapIterable(commit -> commit.path("files"))
         .flatMapIterable(file -> {
           String language = CodeLanguages.of(file.path("filename").asText(null));
           long bytes = changedBytes(file.path("patch").asText(""));
           return language == null || bytes <= 0 ? List.<Map.Entry<String, Long>>of()
               : List.of(Map.entry(language, bytes));
+        });
+  }
+
+  /** Follows the next-page links while the call allowance of the fetch lasts. */
+  private reactor.core.publisher.Flux<com.fasterxml.jackson.databind.JsonNode> pages(
+      UsageGuard.FetchBudget calls, String uri, Object... variables) {
+    return page(calls, 1, uri, variables)
+        .expand(page -> page.next() == 0 ? Mono.empty() : page(calls, page.next(), uri, variables))
+        .map(Page::body);
+  }
+
+  private Mono<Page> page(UsageGuard.FetchBudget calls, int number, String uri, Object[] variables) {
+    String paged = number == 1 ? uri : uri + (uri.contains("?") ? "&" : "?") + "page=" + number;
+    return calls.call(restWebClient.get()
+        .uri(paged, variables)
+        .accept(org.springframework.http.MediaType.APPLICATION_JSON)
+        .retrieve()
+        .toEntity(com.fasterxml.jackson.databind.JsonNode.class))
+        .map(response -> {
+          boolean more = response.getHeaders().getOrEmpty(org.springframework.http.HttpHeaders.LINK).stream()
+              .anyMatch(link -> link.contains("rel=\"next\""));
+          var body = response.getBody();
+          return new Page(body != null ? body : com.fasterxml.jackson.databind.node.MissingNode.getInstance(),
+              more && number < WEEKLY_CODE_MAX_PAGES ? number + 1 : 0);
         });
   }
 

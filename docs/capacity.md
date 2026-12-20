@@ -83,7 +83,8 @@ image downloads. With ListenBrainz the music calls do not grow with the number o
 
 The optional `/api/langs?focus=code` and `focus=hybrid` modes add at most 12 GitHub REST calls
 per uncached weekly code fetch with the default call allowance. This includes the repository
-list, commit lists and commit details. The fetch still considers up to five owned repositories
+list, commit lists and commit details, plus their further pages (repository listings full of
+forks, commits above 300 files). The fetch still considers up to five owned repositories
 and eight commits per repository, stopping upstream calls when the allowance is exhausted and
 retaining the collected sample. Successful samples are cached for one hour per GitHub user,
 shared by both modes and username case variants. Upstream failures and timeouts cache an empty

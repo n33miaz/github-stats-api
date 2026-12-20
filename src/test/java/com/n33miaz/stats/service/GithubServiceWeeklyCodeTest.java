@@ -381,6 +381,74 @@ class GithubServiceWeeklyCodeTest {
         assertEquals(27.0, md.percent(), 0.11);
     }
 
+    private static Mono<ClientResponse> jsonWithNext(String body) {
+        return Mono.just(ClientResponse.create(HttpStatus.OK)
+                .header("Content-Type", "application/json")
+                .header("Link", "<https://api.github.com/next?page=2>; rel=\"next\"")
+                .body(body).build());
+    }
+
+    @Test
+    void bashScriptsFollowTheIgnoredBashName() {
+        GithubService service = customService(new ArrayList<>(), path -> {
+            if (path.equals("/users/demo/repos")) return json("[{\"name\":\"engine\"}]");
+            if (path.endsWith("/commits")) return json("[{\"sha\":\"abc\"}]");
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"+code\"},"
+                    + "{\"filename\":\"build.bash\",\"patch\":\"+make\"}]}");
+        });
+        Map<String, Long> bytes = service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+
+        List<Item> code = WeeklyFocus.compute(new Data(List.of(), List.of(), null),
+                WeeklyFocus.parseNames(WeeklyFocus.DEFAULT_IGNORED), Mode.CODE, 5, bytes);
+
+        assertEquals(List.of("Rust"), code.stream().map(Item::name).toList());
+    }
+
+    @Test
+    void repositoryListingContinuesPastAPageOfForks() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> {
+            if (path.equals("/users/demo/repos")) {
+                return paths.size() == 1 ? jsonWithNext("[{\"name\":\"copy\",\"fork\":true}]")
+                        : json("[{\"name\":\"engine\",\"fork\":false}]");
+            }
+            if (path.endsWith("/commits")) return json("[{\"sha\":\"abc\"}]");
+            return json("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"+code\"}]}");
+        });
+
+        assertEquals(Map.of("Rust", 4L), service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertTrue(paths.get(1).endsWith("&page=2"), paths.get(1));
+    }
+
+    @Test
+    void repositoryListingStopsOnceEnoughOwnedRepositoriesAreFound() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> path.equals("/users/demo/repos")
+                ? jsonWithNext("[{\"name\":\"one\"},{\"name\":\"two\"},{\"name\":\"three\"},"
+                        + "{\"name\":\"four\"},{\"name\":\"five\"}]")
+                : json("[]"));
+
+        service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5));
+
+        assertEquals(1, paths.stream().filter(p -> p.startsWith("/users/demo/repos")).count());
+    }
+
+    @Test
+    void commitFilesBeyondTheFirstPageAreCounted() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = customService(paths, path -> {
+            if (path.equals("/users/demo/repos")) return json("[{\"name\":\"engine\"}]");
+            if (path.endsWith("/commits")) return json("[{\"sha\":\"abc\"}]");
+            return paths.size() == 3
+                    ? jsonWithNext("{\"files\":[{\"filename\":\"src/lib.rs\",\"patch\":\"+code\"}]}")
+                    : json("{\"files\":[{\"filename\":\"src/main.py\",\"patch\":\"+more\"}]}");
+        });
+
+        assertEquals(Map.of("Rust", 4L, "Python", 4L),
+                service.fetchWeeklyCodeBytes("demo").block(Duration.ofSeconds(5)));
+        assertEquals(4, paths.size());
+    }
+
     // ==================== REGRESSION TESTS FOR DEFECTS ====================
 
     /**

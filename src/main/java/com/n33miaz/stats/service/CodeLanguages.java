@@ -15,7 +15,7 @@ final class CodeLanguages {
             Map.entry("c", "C"), Map.entry("h", "C"), Map.entry("cpp", "C++"), Map.entry("cc", "C++"),
             Map.entry("hpp", "C++"), Map.entry("cs", "C#"), Map.entry("rb", "Ruby"), Map.entry("php", "PHP"),
             Map.entry("swift", "Swift"), Map.entry("dart", "Dart"), Map.entry("lua", "Lua"),
-            Map.entry("sh", "Shell"), Map.entry("bash", "Shell"), Map.entry("zsh", "Shell"),
+            Map.entry("sh", "Shell"), Map.entry("bash", "Bash"), Map.entry("zsh", "Shell"),
             Map.entry("ps1", "PowerShell"), Map.entry("psm1", "PowerShell"),
             Map.entry("html", "HTML"), Map.entry("htm", "HTML"), Map.entry("css", "CSS"),
             Map.entry("scss", "SCSS"), Map.entry("sass", "SCSS"), Map.entry("vue", "Vue"),
