@@ -642,6 +642,18 @@ class WakaTimeServiceTests {
     }
 
     @Test
+    void kelvinSignDoesNotMatchTheKeyOwner() {
+        WakaTimeService service = newService();
+        ReflectionTestUtils.setField(service, "keyOwner", "kevin-demo");
+        apiExchange = this::wakaTimeLikeApi;
+
+        service.getWeeklyStats("\u212Aevin-demo").block();
+
+        assertThat(apiPaths()).hasSize(1);
+        assertThat(apiPaths().get(0)).doesNotContain("/users/current/");
+    }
+
+    @Test
     void configuredKeyOwnerIsReadThroughCurrentUser() {
         WakaTimeService service = newService();
         ReflectionTestUtils.setField(service, "keyOwner", "other-owner");

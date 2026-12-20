@@ -226,6 +226,23 @@ class UsageGuardTest {
     }
 
     @Test
+    void aNameThatOnlyFoldsToTheOwnerIsNeitherAllowedNorTheOwner() {
+        UsageLimitProperties properties = limits(30, 60, Map.of());
+        UpstreamBudget budget = budget(properties);
+        AllowedUsers users = new AllowedUsers("kevin-demo", "", 10);
+        UsageGuard guard = new UsageGuard(users, budget, properties, clock);
+        exhaust(budget, properties);
+
+        // U+212A (Kelvin sign) lower-cases to an ASCII k but is another GitHub name
+        String lookalike = "\u212Aevin-demo";
+        assertThat(users.isAllowed(lookalike)).isFalse();
+        assertThat(users.isOwner("username", lookalike)).isFalse();
+        assertThat(users.isAllowed("KEVIN-demo")).isTrue();
+        assertThat(admit(guard, lookalike, "10.0.0.1")).isFalse();
+        assertThat(admit(guard, "kevin-demo", "10.0.0.1")).isTrue();
+    }
+
+    @Test
     void theWakaTimeAliasIsNeverAnAllowedUser() {
         AllowedUsers users = new AllowedUsers("current,owner-demo", "current", 10);
 

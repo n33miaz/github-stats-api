@@ -12,7 +12,6 @@ import reactor.core.publisher.Mono;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -167,7 +166,7 @@ public class UsageGuard {
             List<String> values = AllowedUsers.requestValues(request, param);
             for (String value : values) {
                 if (!users.isOwner(param, value)) {
-                    return value.toLowerCase(Locale.ROOT);
+                    return AllowedUsers.fold(value);
                 }
             }
             // a repeated parameter reaches the controller joined, which is not the owner's name;
@@ -177,7 +176,7 @@ public class UsageGuard {
                 bound = request.getParameterValues(param + AllowedUsers.ARRAY_SUFFIX);
             }
             if (joined == null && bound != null && bound.length > 1) {
-                joined = String.join(",", bound).toLowerCase(Locale.ROOT);
+                joined = AllowedUsers.fold(String.join(",", bound));
             }
         }
         return joined;

@@ -392,6 +392,18 @@ class GithubServiceWeeklyCodeTest {
     }
 
     @Test
+    void lookAlikeNameDoesNotShareCacheEntryWithAsciiName() {
+        List<String> paths = new ArrayList<>();
+        GithubService service = service(paths, false);
+        service.fetchWeeklyCodeBytes("\u212Aevin").block(Duration.ofSeconds(5));
+        int calls = paths.size();
+
+        service.fetchWeeklyCodeBytes("kevin").block(Duration.ofSeconds(5));
+
+        assertTrue(paths.size() > calls);
+    }
+
+    @Test
     void emptyRepositoryDoesNotAbortTheFetch() {
         List<String> paths = new ArrayList<>();
         GithubService service = customService(paths, path -> {
