@@ -54,6 +54,11 @@ jobs:
             echo "Every commit already has the co-author."
             exit 0
           fi
+          # Dependabot can commit files with CRLF that .gitattributes would normalize (mvnw.cmd): git then reports them as
+          # modified and the rebase refuses to start. Ignore text attributes here and re-sync the work tree to the blobs.
+          printf '* -text\n' >> "$(git rev-parse --git-path info/attributes)"
+          git reset --hard --quiet "$HEAD_SHA"
+          git diff --quiet || { echo "Work tree still dirty after reset"; git status --short; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Rewrites only the messages: author, dates and content stay the same.

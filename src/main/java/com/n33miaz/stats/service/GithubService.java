@@ -2,6 +2,10 @@ package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.*;
+import com.n33miaz.stats.limit.UpstreamBudget;
+import com.n33miaz.stats.limit.UsageGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -9,8 +13,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,9 +25,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 @Service
 public class GithubService {
+
+  private static final Logger log = LoggerFactory.getLogger(GithubService.class);
 
   @Autowired
   private WebClient webClient;
@@ -28,37 +38,70 @@ public class GithubService {
   @Autowired
   private CacheManager cacheManager;
 
-  private final WebClient restWebClient;
+  @Autowired
+  private SourceHealthTracker sourceHealth = SourceHealthTracker.detached();
 
-  public GithubService(WebClient.Builder webClientBuilder,
-      @org.springframework.beans.factory.annotation.Value("${github.token}") String token) {
-    this.restWebClient = webClientBuilder
-        .baseUrl("https://api.github.com")
-        .defaultHeader("Authorization", "Bearer " + token)
-        .defaultHeader("Accept", "application/vnd.github.cloak-preview")
-        .build();
+  private final WebClient restWebClient;
+  private final Clock clock;
+
+  static final String DEFAULT_REST_URL = "https://api.github.com";
+
+  private final UsageGuard guard;
+
+  public GithubService(WebClient.Builder webClientBuilder, String token, Clock clock) {
+    this(webClientBuilder, token, DEFAULT_REST_URL, clock, null, null);
   }
+
+  @Autowired
+  public GithubService(WebClient.Builder webClientBuilder,
+      @org.springframework.beans.factory.annotation.Value("${github.token}") String token,
+      @org.springframework.beans.factory.annotation.Value("${github.rest-url:" + DEFAULT_REST_URL + "}") String restUrl,
+      Clock clock, UpstreamBudget budget, UsageGuard guard) {
+    this.clock = clock;
+    this.guard = guard;
+    WebClient.Builder builder = webClientBuilder.clone()
+        .baseUrl(restUrl)
+        .defaultHeader("Authorization", "Bearer " + token)
+        .defaultHeader("Accept", "application/vnd.github.cloak-preview");
+    if (budget != null) {
+      builder.filter(budget.meter(UpstreamBudget.Provider.GITHUB, restUrl));
+    }
+    this.restWebClient = builder.build();
+  }
+
 
   // =========================================================
   // Read-through helper: fresh hit → fetch → shadow fallback
   // =========================================================
   private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
                                   Class<T> type, Mono<T> fetcher) {
+    return readThrough(freshName, shadowName, key, type, fetcher, value -> true);
+  }
+
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key,
+                                  Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
+    return readThrough(freshName, shadowName, key, key, type, fetcher, usable);
+  }
+
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key, String shadowKey,
+                                  Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
     Cache fresh = cacheManager.getCache(freshName);
     if (fresh != null) {
       T cached = fresh.get(key, type);
-      if (cached != null) return Mono.just(cached);
+      if (cached != null && usable.test(cached)) return Mono.just(cached);
     }
-    return fetcher
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetcher)
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
-          System.err.println("GitHub fetch failed (" + freshName + "/" + key + "): "
-              + err.getMessage() + " — tentando shadow cache");
+          log.warn("GitHub fetch failed ({}/{}): {} — tentando shadow cache",
+              freshName, key, err.getMessage());
+          // Repository keys never match: any visitor can choose which repository is requested.
+          if (isOwnerKey(key) && !UsageGuard.skipped(err)) sourceHealth.failure(freshName);
           Cache shadow = cacheManager.getCache(shadowName);
           if (shadow != null) {
-            T stale = shadow.get(key, type);
-            if (stale != null) {
-              System.out.println("    ↳ servindo dado stale de " + shadowName);
+            T stale = shadow.get(shadowKey, type);
+            if (stale != null && usable.test(stale)) {
+              log.info("    ↳ servindo dado stale de {}", shadowName);
               return Mono.just(stale);
             }
           }
@@ -67,10 +110,27 @@ public class GithubService {
   }
 
   private void storeBoth(String freshName, String shadowName, String key, Object value) {
+    storeBoth(freshName, shadowName, key, key, value);
+  }
+
+  private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value) {
     Cache fresh = cacheManager.getCache(freshName);
     Cache shadow = cacheManager.getCache(shadowName);
     if (fresh != null) fresh.put(key, value);
-    if (shadow != null) shadow.put(key, value);
+    if (shadow != null) shadow.put(shadowKey, value);
+    if (CacheConfig.GITHUB_REPO.equals(freshName) || isOwnerKey(key)) {
+      sourceHealth.success(freshName);
+    }
+  }
+
+  private void recordRefreshFailure(String cacheName, String username) {
+    if (sourceHealth.isOwner(username)) sourceHealth.failure(cacheName);
+  }
+
+  // Cache keys are "user" or "user:suffix"; repository keys ("owner/name") never match.
+  private boolean isOwnerKey(String key) {
+    int separator = key.indexOf(':');
+    return sourceHealth.isOwner(separator < 0 ? key : key.substring(0, separator));
   }
 
   // --- Fetch Repository (Pins) ---
@@ -105,8 +165,11 @@ public class GithubService {
         .retrieve()
         .bodyToMono(GithubResponse.class)
         .map(response -> {
-          if (response.data() == null || response.data().repository() == null) {
+          if (response.data() == null) {
             throw new RuntimeException("Repositório não encontrado");
+          }
+          if (response.data().repository() == null) {
+            throw new RepositoryNotFoundException();
           }
           return response.data().repository();
         })
@@ -116,6 +179,13 @@ public class GithubService {
             cacheKey, repo));
   }
 
+  /** GitHub answered, but has no such repository. */
+  private static final class RepositoryNotFoundException extends RuntimeException {
+    RepositoryNotFoundException() {
+      super("Repositório não encontrado");
+    }
+  }
+
   // --- Fetch Contributions ---
   public Mono<GithubContributionResponse> fetchContributions(String username) {
     return readThrough(
@@ -123,7 +193,12 @@ public class GithubService {
         CacheConfig.GITHUB_CONTRIB_FALLBACK,
         username,
         GithubContributionResponse.class,
-        fetchContributionsFromApi(username));
+        fetchContributionsFromApi(username),
+        GithubService::hasContributionCalendar);
+  }
+
+  private static boolean hasContributionCalendar(GithubContributionResponse response) {
+    return response.calendarWeeks() != null;
   }
 
   private Mono<GithubContributionResponse> fetchContributionsFromApi(String username) {
@@ -145,6 +220,8 @@ public class GithubService {
         .bodyValue(Map.of("query", query, "variables", Map.of("username", username)))
         .retrieve()
         .bodyToMono(GithubContributionResponse.class)
+        .filter(GithubService::hasContributionCalendar)
+        .switchIfEmpty(Mono.error(() -> new IllegalStateException("GitHub contribution calendar unavailable")))
         .doOnNext(response -> storeBoth(
             CacheConfig.GITHUB_CONTRIB,
             CacheConfig.GITHUB_CONTRIB_FALLBACK,
@@ -169,13 +246,14 @@ public class GithubService {
         .map(tuple -> {
           var user = tuple.getT1().data().user();
           int totalCommits = tuple.getT2();
+          int totalContributions = user.contributionsCollection().contributionCalendar().totalContributions();
           int totalStars = user.repositories().nodes().stream().mapToInt(n -> n.stargazers().totalCount()).sum();
 
           Rank rank = calculateRank(true, totalCommits, user.pullRequests().totalCount(),
               user.issues().totalCount(), 0, user.repositories().nodes().size(),
               totalStars, user.followers().totalCount());
 
-          return new StatsData(totalCommits, user.repositoriesContributedTo().totalCount(),
+          return new StatsData(totalCommits, totalContributions, user.repositoriesContributedTo().totalCount(),
               user.pullRequests().totalCount(), user.issues().totalCount(), rank);
         })
         .doOnNext(stats -> storeBoth(
@@ -192,6 +270,7 @@ public class GithubService {
             issues { totalCount }
             repositoriesContributedTo { totalCount }
             followers { totalCount }
+            contributionsCollection { contributionCalendar { totalContributions } }
             repositories(first: 100, ownerAffiliations: OWNER, orderBy: {direction: DESC, field: STARGAZERS}) {
               nodes { stargazers { totalCount } }
             }
@@ -210,11 +289,18 @@ public class GithubService {
         .retrieve()
         .bodyToMono(TotalCommitsDto.class)
         .map(TotalCommitsDto::totalCount)
-        .onErrorReturn(0);
+        .doOnNext(count -> {
+          if (sourceHealth.isOwner(username)) sourceHealth.success(CacheConfig.GITHUB_STATS, "commits");
+        })
+        .onErrorResume(UsageGuard::notSkipped, err -> {
+          // The card keeps rendering with 0 commits, but the failure stays visible in the status.
+          if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_STATS, "commits");
+          return Mono.just(0);
+        });
   }
 
   // --- LÓGICA DE RANK E RECORDS ---
-  public record StatsData(int commits, int contributedTo, int prs, int issues, Rank rank) {
+  public record StatsData(int commits, int totalContributions, int contributedTo, int prs, int issues, Rank rank) {
   }
 
   public record Rank(String level, double percentile) {
@@ -281,24 +367,42 @@ public class GithubService {
 
   // --- Fetch Streak Stats ---
   public Mono<StreakStatsDto> fetchStreakStats(String username) {
+    return fetchStreakStats(username, ZonedDateTime.now(clock));
+  }
+
+  public Mono<StreakStatsDto> fetchStreakStats(String username, ZonedDateTime requestTime) {
     return readThrough(
         CacheConfig.GITHUB_STREAK,
         CacheConfig.GITHUB_STREAK_FALLBACK,
-        username,
+        streakKey(username, requestTime),
+        streakFallbackKey(username, requestTime),
         StreakStatsDto.class,
-        fetchStreakStatsFromApi(username));
+        fetchStreakStatsFromApi(username, requestTime),
+        value -> true);
   }
 
-  private Mono<StreakStatsDto> fetchStreakStatsFromApi(String username) {
+  // Without a date, so stale data stays available after the day changes.
+  private String streakFallbackKey(String username, ZonedDateTime requestTime) {
+    return username + ":" + requestTime.getZone();
+  }
+
+  private String streakKey(String username, ZonedDateTime requestTime) {
+    // The streak calculation also considers GitHub's latest UTC day.
+    return username + ":" + requestTime.getZone() + ":" + requestTime.toLocalDate()
+        + ":" + requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+  }
+
+  private Mono<StreakStatsDto> fetchStreakStatsFromApi(String username, ZonedDateTime requestTime) {
     return fetchContributionsFromApi(username)
-        .map(this::calculateStreak)
+        .map(response -> calculateStreak(response, requestTime))
         .doOnNext(stats -> storeBoth(
             CacheConfig.GITHUB_STREAK,
             CacheConfig.GITHUB_STREAK_FALLBACK,
-            username, stats));
+            streakKey(username, requestTime),
+            streakFallbackKey(username, requestTime), stats));
   }
 
-  private StreakStatsDto calculateStreak(GithubContributionResponse response) {
+  private StreakStatsDto calculateStreak(GithubContributionResponse response, ZonedDateTime requestTime) {
     List<GithubContributionResponse.ContributionDay> allDays = new ArrayList<>();
     if (response.data() != null && response.data().user() != null) {
       response.data().user().contributionsCollection().contributionCalendar().weeks()
@@ -306,7 +410,13 @@ public class GithubService {
     }
     allDays.sort(Comparator.comparing(GithubContributionResponse.ContributionDay::date));
 
-    LocalDate today = LocalDate.now();
+    LocalDate today = requestTime.toLocalDate();
+    LocalDate effectiveEnd = requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+    if (today.isAfter(effectiveEnd)) {
+      effectiveEnd = today;
+    }
+    LocalDate calendarEnd = effectiveEnd;
+    allDays.removeIf(d -> LocalDate.parse(d.date()).isAfter(calendarEnd));
     int currentYear = today.getYear();
     DateTimeFormatter rangeFmt = DateTimeFormatter.ofPattern("MMM dd", Locale.US);
 
@@ -340,15 +450,21 @@ public class GithubService {
     }
 
     boolean streakActive = false;
+    LocalDate streakDate = today;
     int size = allDays.size();
     if (size > 0) {
       var lastDay = allDays.get(size - 1);
       LocalDate lastDate = LocalDate.parse(lastDay.date());
-      if ((lastDate.isEqual(today) || lastDate.isEqual(today.minusDays(1))) && lastDay.contributionCount() > 0) {
+      LocalDate utcToday = requestTime.withZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+      if (utcToday.isAfter(today) && lastDate.isEqual(utcToday)) {
+        streakDate = utcToday;
+      }
+      LocalDate previousDate = streakDate.minusDays(1);
+      if ((lastDate.isEqual(streakDate) || lastDate.isEqual(previousDate)) && lastDay.contributionCount() > 0) {
         streakActive = true;
       } else if (size > 1) {
         var yesterday = allDays.get(size - 2);
-        if (LocalDate.parse(yesterday.date()).isEqual(today.minusDays(1)) && yesterday.contributionCount() > 0) {
+        if (LocalDate.parse(yesterday.date()).isEqual(previousDate) && yesterday.contributionCount() > 0) {
           streakActive = true;
         }
       }
@@ -363,7 +479,7 @@ public class GithubService {
           if (currentStreakEnd == null)
             currentStreakEnd = LocalDate.parse(day.date());
         } else {
-          if (!LocalDate.parse(day.date()).isEqual(today))
+          if (!LocalDate.parse(day.date()).isEqual(streakDate))
             break;
         }
       }
@@ -393,10 +509,13 @@ public class GithubService {
         return Mono.just((List<LanguageStat>) wrapper.get());
       }
     }
-    return fetchTopLanguagesFromApi(username)
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetchTopLanguagesFromApi(username))
         .timeout(Duration.ofSeconds(8))
         .onErrorResume(err -> {
-          System.err.println("GitHub langs fetch failed: " + err.getMessage() + " — tentando shadow cache");
+          log.warn("GitHub langs fetch failed: {} — tentando shadow cache", err.getMessage());
+          if (sourceHealth.isOwner(username) && !UsageGuard.skipped(err)) {
+            sourceHealth.failure(CacheConfig.GITHUB_LANGS);
+          }
           Cache shadow = cacheManager.getCache(CacheConfig.GITHUB_LANGS_FALLBACK);
           if (shadow != null) {
             var wrapper = shadow.get(username);
@@ -428,7 +547,12 @@ public class GithubService {
         .bodyValue(Map.of("query", query, "variables", Map.of("login", username)))
         .retrieve()
         .bodyToMono(com.n33miaz.stats.dto.TopLanguageResponse.class)
-        .map(this::aggregateLanguages)
+        .map(response -> {
+          if (response.data() == null) {
+            throw new IllegalStateException("GitHub returned no data for the languages query");
+          }
+          return aggregateLanguages(response);
+        })
         .doOnNext(stats -> storeBoth(
             CacheConfig.GITHUB_LANGS,
             CacheConfig.GITHUB_LANGS_FALLBACK,
@@ -473,36 +597,40 @@ public class GithubService {
 
   public Mono<Void> refreshUserStats(String username) {
     return fetchUserStatsFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_STATS, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Stats (mantendo cache antigo): " + e.getMessage());
+          log.warn("Erro ao atualizar Stats (mantendo cache antigo): {}", e.getMessage());
           return Mono.empty();
         });
   }
 
   public Mono<Void> refreshStreakStats(String username) {
-    return fetchStreakStatsFromApi(username)
+    return Mono.defer(() -> fetchStreakStatsFromApi(username, ZonedDateTime.now(clock)))
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_STREAK, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Streak: " + e.getMessage());
+          log.warn("Erro ao atualizar Streak: {}", e.getMessage());
           return Mono.empty();
         });
   }
 
   public Mono<Void> refreshContributions(String username) {
     return fetchContributionsFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_CONTRIB, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Contribuições: " + e.getMessage());
+          log.warn("Erro ao atualizar Contribuições: {}", e.getMessage());
           return Mono.empty();
         });
   }
 
   public Mono<Void> refreshTopLanguages(String username) {
     return fetchTopLanguagesFromApi(username)
+        .doOnError(e -> recordRefreshFailure(CacheConfig.GITHUB_LANGS, username))
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Linguagens: " + e.getMessage());
+          log.warn("Erro ao atualizar Linguagens: {}", e.getMessage());
           return Mono.empty();
         });
   }
@@ -510,9 +638,12 @@ public class GithubService {
   public Mono<Void> refreshRepository(String owner, String name) {
     String cacheKey = owner + "/" + name;
     return fetchRepositoryFromApi(owner, name, cacheKey)
+        .doOnError(e -> {
+          if (!(e instanceof RepositoryNotFoundException)) sourceHealth.failure(CacheConfig.GITHUB_REPO);
+        })
         .then()
         .onErrorResume(e -> {
-          System.err.println("Erro ao atualizar Repo " + name + ": " + e.getMessage());
+          log.warn("Erro ao atualizar Repo {}: {}", name, e.getMessage());
           return Mono.empty();
         });
   }

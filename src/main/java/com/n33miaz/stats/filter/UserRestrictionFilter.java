@@ -3,17 +3,24 @@ package com.n33miaz.stats.filter;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import com.n33miaz.stats.limit.AllowedUsers;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.List;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Objects;
 
 @Component
 public class UserRestrictionFilter implements Filter {
 
-    private static final String ALLOWED_USER = "n33miaz";
+    public static final String DEFAULT_ALLOWED_USER = AllowedUsers.DEFAULT_USER;
 
-    private static final List<String> USER_PARAMS = List.of("username", "user", "login");
+    private final AllowedUsers allowedUsers;
+
+    public UserRestrictionFilter(AllowedUsers allowedUsers) {
+        this.allowedUsers = allowedUsers;
+    }
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
@@ -28,15 +35,12 @@ public class UserRestrictionFilter implements Filter {
             return;
         }
 
-        boolean isRestricted = false;
-
-        for (String param : USER_PARAMS) {
-            String value = req.getParameter(param);
-            if (value != null && !value.equalsIgnoreCase(ALLOWED_USER)) {
-                isRestricted = true;
-                break;
-            }
-        }
+        // every value counts: the controllers receive repeated parameters joined together
+        boolean isRestricted = AllowedUsers.USER_PARAMS.stream()
+                .map(req::getParameterValues)
+                .filter(Objects::nonNull)
+                .flatMap(Arrays::stream)
+                .anyMatch(value -> !allowedUsers.isAllowed(value));
 
         if (isRestricted) {
             writeAccessDeniedSvg(res);

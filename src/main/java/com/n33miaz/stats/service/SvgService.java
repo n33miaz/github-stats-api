@@ -3,14 +3,61 @@ package com.n33miaz.stats.service;
 import com.n33miaz.stats.dto.GithubResponse;
 import com.n33miaz.stats.service.LastFmService.MusicDashboardData;
 import com.n33miaz.stats.service.LastFmService.SimpleItem;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class SvgService {
+
+    /** Default distance, in pixels, between two rows of the stats card. */
+    public static final int DEFAULT_STATS_ROW_SPACING = 28;
+    /** Default rank ring radius as a fraction of the rows block height. */
+    public static final double DEFAULT_STATS_RING_RATIO = 0.3;
+    /** Default height of the stats and streak cards, which always share it. */
+    public static final int DEFAULT_STATS_CARD_HEIGHT = 210;
+    // Lowest height that keeps the bottom badge clear of the streak card's date line.
+    static final int MIN_STATS_CARD_HEIGHT = 205;
+    /**
+     * Default height of the stats and streak cards when neither shows the coding time badge:
+     * the streak content spans 23..166, so 23 px stay below it as above it.
+     */
+    public static final int DEFAULT_STATS_CARD_COMPACT_HEIGHT = 189;
+    // Lowest compact height that still clears the streak card's date line and the last stats row.
+    static final int MIN_STATS_CARD_COMPACT_HEIGHT = 170;
+
+    private static final int STATS_FIRST_ROW_Y = 40;
+    private static final int STATS_ROW_COUNT = 5;
+    // Extent of a row around its y: the 16px icon starts 10px above it.
+    private static final int STATS_ROW_TOP = -10;
+    private static final int STATS_ROW_BOTTOM = 6;
+    private static final int STATS_BADGE_BOTTOM_OFFSET = 35;
+    private static final int STATS_RANK_COLUMN_WIDTH = 100;
+    private static final int STATS_RING_STROKE = 6;
+
+    @Value("${cards.stats.row-spacing:" + DEFAULT_STATS_ROW_SPACING + "}")
+    private int statsRowSpacing = DEFAULT_STATS_ROW_SPACING;
+
+    @Value("${cards.stats.ring-ratio:" + DEFAULT_STATS_RING_RATIO + "}")
+    private double statsRingRatio = DEFAULT_STATS_RING_RATIO;
+
+    @Value("${cards.stats.height:" + DEFAULT_STATS_CARD_HEIGHT + "}")
+    private int statsCardHeight = DEFAULT_STATS_CARD_HEIGHT;
+
+    @Value("${cards.stats.compact-height:" + DEFAULT_STATS_CARD_COMPACT_HEIGHT + "}")
+    private int statsCardCompactHeight = DEFAULT_STATS_CARD_COMPACT_HEIGHT;
+
+    private final Clock clock;
+
+    public SvgService(Clock clock) {
+        this.clock = clock;
+    }
 
     // --- TESTE ---
     public String generateTestSvg(String text) {
@@ -56,7 +103,22 @@ public class SvgService {
                         width, height, width, height,
                         titleColor,
                         width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                        message, textColor);
+                        escapeHtml(message), textColor);
+    }
+
+    /**
+     * Draws a rounded frame of the given colour over the whole image, for elements that have no
+     * background card of their own (the banner).
+     */
+    public String withFrame(String svg, String color, int radius) {
+        java.util.regex.Matcher root = java.util.regex.Pattern
+                .compile("<svg[^>]*?\\bwidth=\"(\\d+)\"[^>]*?\\bheight=\"(\\d+)\"").matcher(svg);
+        int end = svg.lastIndexOf("</svg>");
+        if (!root.find() || end < 0) return svg;
+        String frame = String.format(java.util.Locale.US,
+                "<rect x=\"0.5\" y=\"0.5\" width=\"%d\" height=\"%d\" rx=\"%d\" fill=\"none\" stroke=\"#%s\" stroke-width=\"1\" class=\"frame\"/>",
+                Integer.parseInt(root.group(1)) - 1, Integer.parseInt(root.group(2)) - 1, radius, escapeHtml(color));
+        return svg.substring(0, end) + frame + svg.substring(end);
     }
 
     // --- ESTILOS COMUNS ---
@@ -85,7 +147,9 @@ public class SvgService {
                         from { opacity: 0; transform: translateY(20px); }
                         to { opacity: 1; transform: translateY(0); }
                     }
-                """.formatted(titleColor, textColor, textColor, textColor, colors.getOrDefault("icon_color", "586069"));
+                """.formatted(titleColor, colors.getOrDefault("label_color", textColor),
+                        colors.getOrDefault("value_color", textColor), colors.getOrDefault("desc_color", textColor),
+                        colors.getOrDefault("icon_color", "586069"));
     }
 
     // --- JUNTAR CARDS ---
@@ -102,6 +166,7 @@ public class SvgService {
 
         java.util.regex.Pattern widthPat = java.util.regex.Pattern.compile("width=\"(\\d+)\"");
         java.util.regex.Pattern heightPat = java.util.regex.Pattern.compile("height=\"(\\d+)\"");
+        java.util.regex.Pattern viewBoxPat = java.util.regex.Pattern.compile("viewBox=\"([^\"]*)\"");
 
         for (SvgMergeItem item : items) {
             String svg = item.svgContent();
@@ -124,12 +189,18 @@ public class SvgService {
             if (headerEndIndex > 0 && footerStartIndex > headerEndIndex) {
                 String innerContent = svg.substring(headerEndIndex + 1, footerStartIndex);
 
-                String group = String.format("<g transform=\"translate(%d, 0)\">%s</g>", currentX, innerContent);
+                // A nested <svg> keeps percentage coordinates relative to the card, not the row.
+                java.util.regex.Matcher vM = viewBoxPat.matcher(svg.substring(0, headerEndIndex));
+                String viewBox = vM.find() ? vM.group(1) : "0 0 " + w + " " + h;
+                String card = String.format(java.util.Locale.US,
+                        "<svg x=\"%d\" y=\"0\" width=\"%d\" height=\"%d\" viewBox=\"%s\">%s</svg>",
+                        currentX, w, h, viewBox, innerContent);
 
                 if (item.linkUrl() != null && !item.linkUrl().isEmpty()) {
-                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>", item.linkUrl(), group));
+                    content.append(String.format("<a href=\"%s\" target=\"_blank\">%s</a>",
+                            escapeHtml(item.linkUrl()), card));
                 } else {
-                    content.append(group);
+                    content.append(card);
                 }
 
                 currentX += w + gap;
@@ -146,7 +217,50 @@ public class SvgService {
                 """, totalWidth, maxHeight, totalWidth, maxHeight, content.toString());
     }
 
+    /**
+     * Places the items in one row and scales the row down so that it is at most
+     * {@code maxWidth} wide. A row that already fits keeps its size.
+     */
+    public String mergeSvgsRowScaled(List<SvgMergeItem> items, int gap, int maxWidth) {
+        String merged = mergeSvgsHorizontal(items, gap);
+        java.util.regex.Matcher size = java.util.regex.Pattern
+                .compile("^\\s*<svg width=\"(\\d+)\" height=\"(\\d+)\"").matcher(merged);
+        if (!size.find()) {
+            return merged;
+        }
+        int width = Integer.parseInt(size.group(1));
+        int height = Integer.parseInt(size.group(2));
+        if (width <= 0 || width <= maxWidth) {
+            return merged;
+        }
+        double scale = (double) maxWidth / width;
+        int scaledHeight = (int) Math.ceil(height * scale);
+        int bodyStart = merged.indexOf('>') + 1;
+        int bodyEnd = merged.lastIndexOf("</svg>");
+        return String.format(java.util.Locale.US, """
+                <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">%s</svg>
+                """, maxWidth, scaledHeight, width, height, merged.substring(bodyStart, bodyEnd));
+    }
+
     public record BadgeItem(String label, String iconBase64) {
+    }
+
+    private static final java.util.regex.Pattern ROOT_SIZE = java.util.regex.Pattern
+            .compile("<svg[^>]*?width=\"(\\d+)\"[^>]*?height=\"(\\d+)\"");
+
+    /** Adds a small, low-contrast note in the bottom-right corner; no-op without note or size. */
+    public String withFootnote(String svg, String note, Map<String, String> colors) {
+        if (svg == null || note == null || note.isBlank()) return svg;
+        java.util.regex.Matcher m = ROOT_SIZE.matcher(svg);
+        int end = svg.lastIndexOf("</svg>");
+        if (!m.find() || end < 0) return svg;
+        int width = Integer.parseInt(m.group(1));
+        int height = Integer.parseInt(m.group(2));
+        String color = colors != null ? colors.getOrDefault("text_color", "8b949e") : "8b949e";
+        String text = String.format(java.util.Locale.US,
+                "<text class=\"data-age\" x=\"%d\" y=\"%d\" text-anchor=\"end\" font-family=\"'Segoe UI', Ubuntu, Sans-Serif\" font-size=\"9\" fill=\"#%s\" fill-opacity=\"0.55\">%s</text>",
+                width - 10, height - 6, color, escapeHtml(note));
+        return svg.substring(0, end) + text + svg.substring(end);
     }
 
     public String generateBadgesGrid(List<BadgeItem> badges, int maxWidth, int gap, Map<String, String> colors,
@@ -192,7 +306,8 @@ public class SvgService {
 
             for (BadgeItem badge : row) {
                 int w = calculateBadgeWidth(badge);
-                content.append(generateSingleBadgeGroup(currentX, currentY, w, 35, badge, bgColor, borderColor,
+                content.append(generateSingleBadgeGroup(currentX, currentY, w, 35, badge, bgColor,
+                        hideBorder ? null : borderColor,
                         textColor, delay));
                 currentX += w + gap;
                 delay += 100;
@@ -242,18 +357,23 @@ public class SvgService {
         return String.format(java.util.Locale.US,
                 """
                         <g class="fade-in" style="animation-delay: %dms">
-                            <rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="0.6" />
+                            <rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="%s" />
                             %s
                             <text x="%d" y="%d" dominant-baseline="middle" class="badge-text">%s</text>
                         </g>
                         """,
                 delay,
-                x, y, w, h, bg, border,
+                x, y, w, h, bg, border == null ? bg : border, border == null ? "0" : "0.6",
                 iconContent,
                 textX, textY, escapeHtml(item.label));
     }
 
     public String generateStandaloneBadge(String label, String iconBase64, Map<String, String> colors, String linkUrl) {
+        return generateStandaloneBadge(label, iconBase64, colors, linkUrl, false);
+    }
+
+    public String generateStandaloneBadge(String label, String iconBase64, Map<String, String> colors, String linkUrl,
+            boolean hideBorder) {
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "30363d");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -280,11 +400,11 @@ public class SvgService {
 
         String content = String.format(java.util.Locale.US,
                 """
-                            <rect x="0.5" y="0.5" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="0.6" />
+                            <rect x="0.5" y="0.5" width="%d" height="%d" rx="6" fill="#%s" stroke="#%s" stroke-width="1" stroke-opacity="%s" />
                             %s
                             <text x="%d" y="%d" dominant-baseline="middle" class="badge-text">%s</text>
                         """,
-                width - 1, height - 1, bgColor, borderColor,
+                width - 1, height - 1, bgColor, borderColor, hideBorder ? "0" : "0.6",
                 iconContent,
                 textX, textY, escapeHtml(label));
 
@@ -303,21 +423,7 @@ public class SvgService {
     }
 
     private int estimateTextWidthBold(String text) {
-        if (text == null)
-            return 0;
-        int width = 0;
-        for (char c : text.toCharArray()) {
-            if (Character.isUpperCase(c)) {
-                width += 9;
-            } else if (c == 'm' || c == 'w') {
-                width += 11;
-            } else if (c == 'i' || c == 'l' || c == 't' || c == ' ' || c == '.' || c == '-' || c == ',') {
-                width += 4;
-            } else {
-                width += 7;
-            }
-        }
-        return width;
+        return BadgeTextMetrics.textWidth(text);
     }
 
     private static final int REPO_MAX_DESC_LINES = 2;
@@ -336,7 +442,8 @@ public class SvgService {
         // Cores
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String langColor = repo.primaryLanguage() != null ? repo.primaryLanguage().color() : "#ccc";
+        String langColor = colors.containsKey("lang_color") ? "#" + colors.get("lang_color")
+                : repo.primaryLanguage() != null ? repo.primaryLanguage().color() : "#ccc";
 
         // Dados
         String langName = repo.primaryLanguage() != null ? repo.primaryLanguage().name() : "N/A";
@@ -449,25 +556,96 @@ public class SvgService {
                         totalHeight - 1, cardWidth - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                         centerX, headerY, escapeHtml(displayTitle),
                         descSvg.toString(),
-                        footerY - 5, langColor, footerY, escapeHtml(langName),
+                        footerY - 5, escapeHtml(langColor), footerY, escapeHtml(langName),
                         40 + estimateTextWidth(langName) + 10,
                         footerY,
                         commits,
                         cardWidth - 35, footerY, stars, forks);
     }
 
-    // --- PROJECT BANNER (LumiLivre Style) ---
+    // --- PROJECT BANNER ---
+    private String bannerIconMarkup(String icon, String title, String logoColor, double x, double y,
+            double size, double scale, String bookPaths) {
+        String kind = icon == null || icon.isBlank() ? BANNER_ICON_BOOK : icon.trim();
+        if (kind.equalsIgnoreCase(BANNER_ICON_BOOK)) {
+            return String.format(java.util.Locale.US, "<g transform=\"translate(%.1f, %.1f) scale(%.1f)\">%s</g>",
+                    x, y, scale, bookPaths);
+        }
+        if (kind.equalsIgnoreCase(BANNER_ICON_MONOGRAM)) {
+            String initials = monogramInitials(title);
+            if (initials.isEmpty()) {
+                return "";
+            }
+            return String.format(java.util.Locale.US, """
+                    <g class="banner-monogram">
+                                        <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="24" fill="#%s" fill-opacity="0.15" stroke="#%s" stroke-opacity="0.5" stroke-width="2" />
+                                        <text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="central" style="font: 700 44px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s;">%s</text>
+                                    </g>""",
+                    x, y, size, size, logoColor, logoColor,
+                    x + size / 2, y + size / 2, logoColor, escapeHtml(initials));
+        }
+        if (kind.startsWith(SVG_DATA_URI_PREFIX)) {
+            return String.format(java.util.Locale.US,
+                    "<image x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\" href=\"%s\" />",
+                    x, y, size, size, escapeHtml(kind));
+        }
+        return "";
+    }
+
+    private static String monogramInitials(String title) {
+        if (title == null) {
+            return "";
+        }
+        String[] words = title.trim().split("[^\\p{L}\\p{N}]+");
+        StringBuilder out = new StringBuilder();
+        for (String w : words) {
+            if (!w.isEmpty() && out.codePointCount(0, out.length()) < 2) {
+                out.appendCodePoint(w.codePointAt(0));
+            }
+        }
+        if (out.codePointCount(0, out.length()) == 1) {
+            String first = java.util.Arrays.stream(words).filter(w -> !w.isEmpty()).findFirst().orElse("");
+            if (first.codePointCount(0, first.length()) > 1) {
+                out.appendCodePoint(first.codePointAt(first.offsetByCodePoints(0, 1)));
+            }
+        }
+        return out.toString().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    public static final String BANNER_ICON_NONE = "none";
+    public static final String BANNER_ICON_BOOK = "book";
+    public static final String BANNER_ICON_MONOGRAM = "monogram";
+
+    private static final String SVG_DATA_URI_PREFIX = "data:image/svg+xml;base64,";
+
     public String generateProjectBanner(
             String title,
             String subtitle,
             String tag,
             Map<String, String> colors,
             String linkUrl) {
+        return generateProjectBanner(title, subtitle, tag, colors, linkUrl, BANNER_ICON_BOOK);
+    }
+
+    /**
+     * {@code icon} is {@code none}, {@code book}, {@code monogram} or an SVG data URI
+     * (a resolved badge icon). A missing value keeps the book; anything else draws no icon.
+     */
+    public String generateProjectBanner(
+            String title,
+            String subtitle,
+            String tag,
+            Map<String, String> colors,
+            String linkUrl,
+            String icon) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
-        String iconColor = titleColor;
-        String arrowColor = "39d353";
+        String logoColor = colors.getOrDefault("logo_color", titleColor);
+        String arrowColor = colors.getOrDefault("arrow_color", "39d353");
+        String tagColor = colors.getOrDefault("tag_color", titleColor);
+        String tagBgColor = colors.getOrDefault("tag_bg_color", titleColor);
+        String tagBorderColor = colors.getOrDefault("tag_border_color", titleColor);
 
         int width = 800;
         int height = 280;
@@ -484,9 +662,12 @@ public class SvgService {
                         <path d="M4.4 53.2c-1.2.5-2.7 2.1-3.3 3.4C.3 58.4 0 77.9 0 121.9c0 62 0 62.9 2.1 65.5 2.5 3.2 4.4 3.3 19.7.4 9.8-1.9 15.3-2.2 33.7-2.3 14.9 0 23.9.4 27.8 1.3 3.2.8 6.1 1.2 6.3.9.3-.3-2.9-2.7-7.1-5.5-12-7.9-30.8-13.2-47.3-13.2-10-.1-18.8-6.2-21.1-14.7-.7-2.4-1.1-21.8-1.1-53.1V52l-3.2.1c-1.8 0-4.3.5-5.4 1.1m198.6 48c0 31.3-.4 50.7-1.1 53.1-2.3 8.5-11.1 14.6-21.1 14.7-16.5 0-35.3 5.3-47.3 13.2-4.2 2.8-7.4 5.2-7.1 5.5.2.3 3.1-.1 6.3-.9 3.9-.9 12.9-1.3 27.8-1.3 18.4.1 23.9.4 33.7 2.3 15.3 2.9 17.2 2.8 19.7-.4 2.1-2.6 2.1-3.5 2.1-65.5 0-43.9-.3-63.5-1.1-65.2-1.3-2.9-4.8-4.7-8.9-4.7h-3z"/>
                     </g>
                 """
-                .formatted(iconColor);
+                .formatted(logoColor);
 
-        int titleY = (int) (iconY + iconSize + 40);
+        String iconMarkup = bannerIconMarkup(icon, title, logoColor, iconX, iconY, iconSize, scale, iconPaths);
+        boolean hasIcon = !iconMarkup.isEmpty();
+
+        int titleY = hasIcon ? (int) (iconY + iconSize + 40) : 109;
         int subY = titleY + 25;
         int tagY = subY + 35;
         int tagWidth = estimateTextWidthBold(tag) + 40;
@@ -509,7 +690,7 @@ public class SvgService {
         String content = String.format(java.util.Locale.US,
                 """
                             <g class="fade-in">
-                                <g transform="translate(%.1f, %.1f) scale(%.1f)">%s</g>
+                                %s
                                 <text x="50%%" y="%d" text-anchor="middle" class="banner-title">%s</text>
                                 <text x="50%%" y="%d" text-anchor="middle" class="banner-sub">%s</text>
                                 <rect x="%d" y="%d" width="%d" height="26" rx="13" fill="#%s" fill-opacity="0.1" stroke="#%s" stroke-opacity="0.3" />
@@ -526,10 +707,10 @@ public class SvgService {
                                 </g>
                             </g>
                         """,
-                iconX, iconY, scale, iconPaths,
+                iconMarkup,
                 titleY, escapeHtml(title),
                 subY, escapeHtml(subtitle),
-                tagX, tagY, tagWidth, titleColor, titleColor,
+                tagX, tagY, tagWidth, tagBgColor, tagBorderColor,
                 tagY + 14, escapeHtml(tag),
                 leftArrowX, arrowsY, arrowGroup,
                 rightArrowX, arrowsY, arrowGroup);
@@ -566,8 +747,25 @@ public class SvgService {
                         </svg>
                         """,
                 width, height, width, height,
-                titleColor, textColor, titleColor, arrowColor,
+                titleColor, textColor, tagColor, arrowColor,
                 wrapWithLink(content, linkUrl));
+    }
+
+    private int statsCardHeight() {
+        return Math.max(MIN_STATS_CARD_HEIGHT, statsCardHeight);
+    }
+
+    /**
+     * Height shared by the stats and streak cards: the full height when at least one of them shows
+     * the coding time badge, the compact one otherwise. Nothing inside the cards moves between the two.
+     */
+    public int statsCardHeight(boolean withBadge) {
+        if (withBadge) return statsCardHeight();
+        return Math.clamp(statsCardCompactHeight, MIN_STATS_CARD_COMPACT_HEIGHT, statsCardHeight());
+    }
+
+    private static boolean hasBadge(String text) {
+        return text != null && !text.isEmpty();
     }
 
     // --- CARD DE ESTATÍSTICAS ---
@@ -576,6 +774,15 @@ public class SvgService {
             Map<String, String> colors,
             boolean hideBorder,
             String timeText) {
+        return generateStatsCard(stats, colors, hideBorder, timeText, statsCardHeight(hasBadge(timeText)));
+    }
+
+    public String generateStatsCard(
+            com.n33miaz.stats.service.GithubService.StatsData stats,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String timeText,
+            int height) {
 
         String titleColor = colors.getOrDefault("title_color", "2f80ed");
         String iconColor = colors.getOrDefault("icon_color", "4c71f2");
@@ -584,24 +791,32 @@ public class SvgService {
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
         int width = 450;
-        int height = 220;
         int paddingX = 25;
-        int lineHeight = 33;
+        int badgeY = height - STATS_BADGE_BOTTOM_OFFSET;
+        // Bounded so that rows never overlap each other or reach the coding time badge; always measured
+        // against the full height, so the rows keep their place when the card is compact.
+        int fullBadgeY = statsCardHeight() - STATS_BADGE_BOTTOM_OFFSET;
+        int maxRowSpacing = (fullBadgeY - 1 - STATS_ROW_BOTTOM - STATS_FIRST_ROW_Y) / (STATS_ROW_COUNT - 1);
+        int lineHeight = Math.clamp(statsRowSpacing, STATS_ROW_BOTTOM - STATS_ROW_TOP, maxRowSpacing);
 
         // Ícones
         String iconCommits = "M1.643 3.143L.427 1.927A.25.25 0 000 2.104V5.75c0 .138.112.25.25.25h3.646a.25.25 0 00.177-.427L2.715 4.215a6.5 6.5 0 11-1.18 4.458.75.75 0 10-1.493.154 8.001 8.001 0 101.6-5.684zM7.75 4a.75.75 0 01.75.75v2.992l2.028.812a.75.75 0 01-.557 1.392l-2.5-1A.75.75 0 017 8.25v-3.5A.75.75 0 017.75 4z";
         String iconPRs = "M7.177 3.073L9.573.677A.25.25 0 0110 .854v4.792a.25.25 0 01-.427.177L7.177 3.427a.25.25 0 010-.354zM3.75 2.5a.75.75 0 100 1.5.75.75 0 000-1.5zm-2.25.75a2.25 2.25 0 113 2.122v5.256a2.251 2.251 0 11-1.5 0V5.372A2.25 2.25 0 011.5 3.25zM11 2.5h-1V4h1a1 1 0 011 1v5.628a2.251 2.251 0 101.5 0V5A2.5 2.5 0 0011 2.5zm1 10.25a.75.75 0 111.5 0 .75.75 0 01-1.5 0zM3.75 12a.75.75 0 100 1.5.75.75 0 000-1.5z";
         String iconIssues = "M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm9 3a1 1 0 11-2 0 1 1 0 012 0zm-.25-6.25a.75.75 0 00-1.5 0v3.5a.75.75 0 001.5 0v-3.5z";
+        String iconContributedTo = "M2 2.5A2.5 2.5 0 014.5 0h8.75a.75.75 0 01.75.75v12.5a.75.75 0 01-.75.75h-2.5a.75.75 0 110-1.5h1.75v-2h-8a1 1 0 00-.714 1.7.75.75 0 01-1.072 1.05A2.495 2.495 0 012 11.5v-9zm10.5-1V9h-8c-.356 0-.694.074-1 .208V2.5a1 1 0 011-1h8z";
         String iconContribs = "M2 2.5A2.5 2.5 0 014.5 0h8.75a.75.75 0 01.75.75v12.5a.75.75 0 01-.75.75h-2.5a.75.75 0 110-1.5h1.75v-2h-8a1 1 0 00-.714 1.7.75.75 0 01-1.072 1.05A2.495 2.495 0 012 11.5v-9zm10.5-1V9h-8c-.356 0-.694.074-1 .208V2.5a1 1 0 011-1h8zM5 12.25v3.25a.25.25 0 00.4.2l1.45-1.087a.25.25 0 01.3 0L8.6 15.7a.25.25 0 00.4-.2v-3.25a.25.25 0 00-.25-.25h-3.5a.25.25 0 00-.25.25z";
 
         StringBuilder rowsSvg = new StringBuilder();
-        int currentY = 10;
+        int currentY = STATS_FIRST_ROW_Y;
 
         // Gera as linhas
         rowsSvg.append(createStatRow(0, currentY, iconCommits, "Total Commits", String.valueOf(stats.commits()),
                 iconColor, textColor));
         currentY += lineHeight;
         rowsSvg.append(createStatRow(0, currentY, iconContribs, "Total Contributions",
+                kFormatter(stats.totalContributions()), iconColor, textColor));
+        currentY += lineHeight;
+        rowsSvg.append(createStatRow(0, currentY, iconContributedTo, "Contributed to",
                 kFormatter(stats.contributedTo()), iconColor, textColor));
         currentY += lineHeight;
         rowsSvg.append(createStatRow(0, currentY, iconPRs, "Total Pull Requests", kFormatter(stats.prs()), iconColor,
@@ -611,11 +826,18 @@ public class SvgService {
                 textColor));
 
         // Rank
-        double radius = 40;
+        int blockTop = STATS_FIRST_ROW_Y + STATS_ROW_TOP;
+        int blockBottom = currentY + STATS_ROW_BOTTOM;
+        double ringX = width - paddingX - STATS_RANK_COLUMN_WIDTH / 2.0;
+        double ringY = (blockTop + blockBottom) / 2.0;
+        double radius = Math.clamp((blockBottom - blockTop) * statsRingRatio,
+                0.0, (STATS_RANK_COLUMN_WIDTH - STATS_RING_STROKE) / 2.0);
         double circumference = Math.PI * (radius * 2);
         double rankPercent = stats.rank().percentile();
         double strokeOffset = ((100 - rankPercent) / 100) * circumference;
-        String ringColor = titleColor;
+        String ringColor = colors.getOrDefault("ring", titleColor);
+        String rankColor = colors.getOrDefault("rank_color", textColor);
+        String badgeColor = colors.getOrDefault("badge_color", "39d353");
 
         // Badge de tempo
         String timeBadgeSvg = "";
@@ -623,42 +845,40 @@ public class SvgService {
             timeBadgeSvg = String.format(
                     """
                             <g transform="translate(%d, %d)">
-                                <rect x="-60" y="0" width="120" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
-                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
+                                <rect x="-60" y="0" width="120" height="22" rx="11" fill="#%s" fill-opacity="0.15"/>
+                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#%s">%s</text>
                             </g>
                             """,
-                    width / 2, height - 35, timeText);
+                    width / 2, badgeY, badgeColor, badgeColor, escapeHtml(timeText));
         }
 
         String commonCss = getCommonStyles(colors);
 
-        return """
+        return String.format(java.util.Locale.US, """
                 <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <style>
                         %s
                         .rank-text { font: 800 24px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; dominant-baseline: central; text-anchor: middle; }
                         .rank-circle {
-                            stroke-dasharray: 250;
-                            stroke-dashoffset: 250;
+                            stroke-dasharray: %.2f;
+                            stroke-dashoffset: %.2f;
                             animation: animateRank 1s ease-in-out forwards 0.5s;
                         }
-                        @keyframes animateRank { to { stroke-dashoffset: %f; } }
+                        @keyframes animateRank { to { stroke-dashoffset: %.2f; } }
                     </style>
 
                     <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
                     <!-- Stats -->
-                    <g transform="translate(%d, 45)">
+                    <g transform="translate(%d, 0)">
                         %s
                     </g>
 
                     <!-- Rank -->
-                    <g transform="translate(%d, %d)">
-                        <g class="fade-in d-4">
-                            <circle cx="40" cy="40" r="40" fill="none" stroke="#%s" stroke-width="6" opacity="0.2" />
-                            <circle cx="40" cy="40" r="40" fill="none" stroke="#%s" stroke-width="6" class="rank-circle" stroke-linecap="round" transform="rotate(-90 40 40)" />
-                            <text x="40" y="40" class="rank-text">%s</text>
-                        </g>
+                    <g class="fade-in d-4">
+                        <circle cx="%.2f" cy="%.2f" r="%.2f" fill="none" stroke="#%s" stroke-width="%d" opacity="0.2" />
+                        <circle cx="%.2f" cy="%.2f" r="%.2f" fill="none" stroke="#%s" stroke-width="%d" class="rank-circle" stroke-linecap="round" transform="rotate(-90 %.2f %.2f)" />
+                        <text x="%.2f" y="%.2f" class="rank-text">%s</text>
                     </g>
 
                     <!-- Tempo Total -->
@@ -666,16 +886,16 @@ public class SvgService {
                         %s
                     </g>
                 </svg>
-                """
-                .formatted(
-                        width, height, width, height,
-                        commonCss, textColor, strokeOffset,
-                        height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                        paddingX,
-                        rowsSvg.toString(),
-                        width - 100 - paddingX, (height / 2) - 50,
-                        ringColor, ringColor, stats.rank().level(),
-                        timeBadgeSvg);
+                """,
+                width, height, width, height,
+                commonCss, rankColor, circumference, circumference, strokeOffset,
+                height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
+                paddingX,
+                rowsSvg.toString(),
+                ringX, ringY, radius, ringColor, STATS_RING_STROKE,
+                ringX, ringY, radius, ringColor, STATS_RING_STROKE, ringX, ringY,
+                ringX, ringY, stats.rank().level(),
+                timeBadgeSvg);
     }
 
     private String createStatRow(int x, int y, String iconPath, String label, String valueStr, String iconColor,
@@ -701,7 +921,25 @@ public class SvgService {
             Map<String, String> colors,
             boolean hideBorder,
             String timeCoded) {
+        return generateStreakCard(stats, colors, hideBorder, timeCoded, LocalTime.now(clock));
+    }
 
+    public String generateStreakCard(
+            com.n33miaz.stats.dto.StreakStatsDto stats,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String timeCoded,
+            LocalTime localTime) {
+        return generateStreakCard(stats, colors, hideBorder, timeCoded, localTime, statsCardHeight(hasBadge(timeCoded)));
+    }
+
+    public String generateStreakCard(
+            com.n33miaz.stats.dto.StreakStatsDto stats,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String timeCoded,
+            LocalTime localTime,
+            int height) {
         String titleColor = colors.getOrDefault("title_color", "2f80ed");
         String ringColor = colors.getOrDefault("ring", titleColor);
         String fireColor = colors.getOrDefault("fire", titleColor);
@@ -713,14 +951,16 @@ public class SvgService {
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
 
+        String badgeColor = colors.getOrDefault("badge_color", "39d353");
+        String dividerColor = colors.getOrDefault("divider_color", textColor);
+        String fireBgColor = colors.getOrDefault("fire_bg_color", bgColor);
+
         int width = 450;
-        int height = 220;
         int col1X = 75, col2X = 225, col3X = 375;
         int centerY = 75, radius = 38;
 
         // Progresso do dia
-        java.time.LocalTime now = java.time.LocalTime.now();
-        int totalMinutes = now.getHour() * 60 + now.getMinute();
+        int totalMinutes = localTime.getHour() * 60 + localTime.getMinute();
         double dayProgress = (double) totalMinutes / 1440.0;
         double circumference = 2 * Math.PI * radius;
         double strokeDashOffset = circumference * (1 - dayProgress);
@@ -732,11 +972,11 @@ public class SvgService {
             timeBadgeSvg = String.format(
                     """
                             <g transform="translate(%d, %d)">
-                                <rect x="-50" y="0" width="100" height="22" rx="11" fill="#39d353" fill-opacity="0.15"/>
-                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#39d353">%s</text>
+                                <rect x="-50" y="0" width="100" height="22" rx="11" fill="#%s" fill-opacity="0.15"/>
+                                <text x="0" y="15" text-anchor="middle" font-size="11" font-weight="600" fill="#%s">%s</text>
                             </g>
                             """,
-                    col2X, height - 35, timeCoded);
+                    col2X, height - 35, badgeColor, badgeColor, escapeHtml(timeCoded));
         }
 
         String commonCss = getCommonStyles(colors);
@@ -805,14 +1045,14 @@ public class SvgService {
                 col1X, sideNumsColor, kFormatter(stats.currentYearCommits()),
                 col1X, sideLabelsColor,
                 col1X, datesColor,
-                textColor,
+                dividerColor,
                 col2X, centerY, radius, ringColor,
                 col2X, centerY, radius, ringColor,
                 col2X, centerY + 10, currStreakNumColor, stats.currentStreak(),
-                col2X, centerY - radius, bgColor, fireIcon, fireColor,
+                col2X, centerY - radius, fireBgColor, fireIcon, fireColor,
                 col2X, centerY + 68, sideLabelsColor,
                 col2X, centerY + 88, datesColor, stats.currentStreakRange(),
-                textColor,
+                dividerColor,
                 col3X, sideNumsColor, stats.longestStreak(),
                 col3X, sideLabelsColor,
                 col3X, datesColor, stats.longestStreakRange(),
@@ -825,12 +1065,33 @@ public class SvgService {
             com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
             Map<String, String> colors,
             boolean hideBorder,
-            String linkUrl) {
+            String linkUrl,
+            WeeklyFocus.Mode focus,
+            java.util.Set<String> handedOver) {
+        return generateLanguageCard(ghLangs, wakaData, colors, hideBorder, linkUrl, focus, handedOver,
+                WeeklyFocus.DEFAULT_TOP);
+    }
+
+    public String generateLanguageCard(
+            List<com.n33miaz.stats.service.GithubService.LanguageStat> ghLangs,
+            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String linkUrl,
+            WeeklyFocus.Mode focus,
+            java.util.Set<String> handedOver,
+            int focusTop) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
+
+        String centerColor = colors.getOrDefault("value_color", titleColor);
+        String centerLabelColor = colors.getOrDefault("label_color", textColor);
+        String dividerColor = colors.getOrDefault("divider_color", textColor);
+        String[] ghOverrides = colors.getOrDefault("lang_colors", "").split(",", -1);
+        String[] focusOverrides = colors.getOrDefault("focus_colors", "").split(",", -1);
 
         int width = 800;
         int height = 215;
@@ -848,9 +1109,6 @@ public class SvgService {
 
         // Filtros + normalização
         var ignoredGh = java.util.Set.of("Jupyter Notebook", "CSS", "HTML", "SCSS", "Makefile");
-        var ignoredWaka = java.util.Set.of(
-                "JSON", "Bash", "YAML", "XML", "Text", "Plain Text", "Other", "INI", "Git Config",
-                "TOML", "Properties", "Env File", "Log", "CSV", "TSV", "Diff", "Git", "GitHub Actions");
 
         // GitHub — aplica aliases (CSHTML/Razor → C#, TSX → TypeScript etc.) e agrega
         var ghAggregated = aggregateGhWithAliases(ghLangs, ignoredGh);
@@ -866,14 +1124,16 @@ public class SvgService {
         int delayGh = 0;
         int legendY_Gh = (int) (centerY - ((filteredGh.size() * 22) / 2)) + 5;
 
-        for (var lang : filteredGh) {
+        for (int i = 0; i < filteredGh.size(); i++) {
+            var lang = filteredGh.get(i);
+            String color = colorAt(ghOverrides, i, lang.color());
             double percent = (lang.size() * 100.0) / totalSizeGh;
             double segmentAngle = (percent / 100.0) * 360.0;
             if (segmentAngle > 0) {
                 String path = describeArc(leftDonutX, centerY, radius, startAngleGh, startAngleGh + segmentAngle);
                 ghDonutSvg.append(String.format(java.util.Locale.US,
                         "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' class='donut-segment' style='animation-delay: %dms;' />",
-                        path, lang.color(), strokeWidth, delayGh));
+                        path, escapeHtml(color), strokeWidth, delayGh));
                 startAngleGh += segmentAngle;
                 delayGh += 450;
             }
@@ -883,13 +1143,13 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="130" y="9" class="desc" text-anchor="end" style="font-size: 11px">%.1f%%</text>
                         </g>
-                    """, leftLegendX, legendY_Gh, lang.color(), truncate(lang.name(), 12), percent));
+                    """, leftLegendX, legendY_Gh, escapeHtml(color), escapeHtml(truncate(lang.name(), 12)), percent));
             legendY_Gh += 22;
         }
 
-        // WakaTime — aliases + ignorados + redistribuição (Binary, Image → 100%, Markdown → mantém 30%)
+        // WakaTime: aliases, redistribution and focus mode
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                processWakaLanguages(wakaData, ignoredWaka);
+                WeeklyFocus.compute(wakaData, handedOver, focus, focusTop);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
@@ -899,10 +1159,11 @@ public class SvgService {
         int delayWaka = 0;
         int legendY_Waka = (int) (centerY - ((filteredWaka.size() * 22) / 2)) + 5;
 
-        for (var item : filteredWaka) {
+        for (int i = 0; i < filteredWaka.size(); i++) {
+            var item = filteredWaka.get(i);
             double normalizedPercent = (item.percent() / totalPercentWaka) * 100.0;
             double segmentAngle = (normalizedPercent / 100.0) * 360.0;
-            String color = "#" + getLangColor(item.name());
+            String color = colorAt(focusOverrides, i, "#" + getLangColor(item.name()));
             if (segmentAngle > 0) {
                 String path = describeArc(rightDonutX, centerY, radius, startAngleWaka, startAngleWaka + segmentAngle);
                 wakaDonutSvg.append(String.format(java.util.Locale.US,
@@ -917,7 +1178,7 @@ public class SvgService {
                             <text x="18" y="9" class="stat-label" style="font-size: 12px">%s</text>
                             <text x="160" y="9" class="desc" text-anchor="end" style="font-size: 11px">%s</text>
                         </g>
-                    """, rightLegendX, legendY_Waka, color, truncate(item.name(), 12), item.text()));
+                    """, rightLegendX, legendY_Waka, color, escapeHtml(truncate(item.name(), 12)), escapeHtml(item.text())));
             legendY_Waka += 22;
         }
         if (filteredWaka.isEmpty()) {
@@ -958,7 +1219,7 @@ public class SvgService {
                         """,
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                 leftTitleX, rightTitleX,
-                halfWidth, halfWidth, height - 25, textColor,
+                halfWidth, halfWidth, height - 25, dividerColor,
                 ghDonutSvg.toString(),
                 leftDonutX, centerY - 5, filteredGh.size(),
                 leftDonutX, centerY + 12,
@@ -982,7 +1243,7 @@ public class SvgService {
                         </svg>
                         """,
                 width, height, width, height,
-                commonCss, titleColor, textColor,
+                commonCss, centerColor, centerLabelColor,
                 wrapWithLink(content, linkUrl));
     }
 
@@ -992,20 +1253,52 @@ public class SvgService {
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
             Map<String, String> colors,
             boolean hideBorder,
-            String username) {
+            String username,
+            int days) {
+        return generateContributionGraph(githubData, wakaData, colors, hideBorder, username, days, LocalDate.now(clock),
+                true);
+    }
 
+    /** With {@code showHours} off the coding hours line, points, axis and legend are left out. */
+    public String generateContributionGraph(
+            com.n33miaz.stats.dto.GithubContributionResponse githubData,
+            com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String username,
+            int days,
+            boolean showHours) {
+        return generateContributionGraph(githubData, wakaData, colors, hideBorder, username, days, LocalDate.now(clock),
+                showHours);
+    }
+
+    public String generateContributionGraph(
+            com.n33miaz.stats.dto.GithubContributionResponse githubData,
+            com.n33miaz.stats.dto.WakaTimeSummaryResponse wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String username,
+            int days,
+            LocalDate end,
+            boolean showHours) {
         // Cores e Estilos Comuns
         String commonCss = getCommonStyles(colors);
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
         String bgColor = colors.getOrDefault("bg_color", "0d1117");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String wakaColor = "39d353";
+        String wakaColor = colors.getOrDefault("hours_color", "39d353");
+        String commitsColor = colors.getOrDefault("commits_color", titleColor);
+        String gridColor = colors.getOrDefault("grid_color", titleColor);
+        String overlapColor = colors.getOrDefault("overlap_point_color", "ffffff");
 
         // Dados
-        List<DailyStat> stats = mergeData(githubData, wakaData, 7);
-        int maxCommits = Math.max(stats.stream().mapToInt(DailyStat::commits).max().orElse(5), 5);
-        double maxSeconds = Math.max(stats.stream().mapToDouble(DailyStat::seconds).max().orElse(3600.0), 3600.0);
+        List<DailyStat> stats = mergeData(githubData, wakaData, days, end);
+        int labelStep = axisLabelStep(stats.size());
+        String graphTitle = days == 7 ? "Weekly Activity" : "Last " + days + " Days Activity";
+        int steps = 4;
+        int maxCommits = niceCommitAxis(stats.stream().mapToInt(DailyStat::commits).max().orElse(0), steps);
+        double maxSeconds = niceHoursAxis(stats.stream().mapToDouble(DailyStat::seconds).max().orElse(0), steps);
 
         // Layout
         int width = 800;
@@ -1014,11 +1307,11 @@ public class SvgService {
         int graphHeight = height - padTop - padBottom;
         int graphWidth = width - padLeft - padRight;
         double stepX = (double) graphWidth / (stats.size() - 1);
+        double hitRadius = Math.min(15, stepX / 2);
 
         // Grid e Labels
         StringBuilder gridSvg = new StringBuilder();
         StringBuilder labelsSvg = new StringBuilder();
-        int steps = 4;
         for (int i = 0; i <= steps; i++) {
             double ratio = (double) i / steps;
             int y = padTop + graphHeight - (int) (graphHeight * ratio);
@@ -1027,9 +1320,11 @@ public class SvgService {
             labelsSvg.append(String.format(java.util.Locale.US,
                     "<text x='%d' y='%d' text-anchor='end' class='axis-text'>%d</text>", padLeft - 10, y + 4,
                     (int) (maxCommits * ratio)));
-            labelsSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10, y + 4,
-                    formatDurationShort((long) (maxSeconds * ratio))));
+            if (showHours) {
+                labelsSvg.append(String.format(java.util.Locale.US,
+                        "<text x='%d' y='%d' text-anchor='start' class='axis-text'>%s</text>", width - padRight + 10,
+                        y + 4, formatDurationShort((long) (maxSeconds * ratio))));
+            }
         }
 
         // Pontos e Tooltips
@@ -1052,15 +1347,19 @@ public class SvgService {
             wakaPoints.add(new Point(x, yWaka));
 
             // Grid Vertical
-            if (i > 0 && i < stats.size() - 1) {
+            boolean showLabel = i == stats.size() - 1
+                    || (i % labelStep == 0 && stats.size() - 1 - i >= labelStep);
+            if (showLabel && i > 0 && i < stats.size() - 1) {
                 gridSvg.append(String.format(java.util.Locale.US,
                         "<line x1='%.2f' y1='%d' x2='%.2f' y2='%d' class='grid' />", x, padTop, x, height - padBottom));
             }
             // Eixo X
-            String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
-            xAxisSvg.append(String.format(java.util.Locale.US,
-                    "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15, textAnchor,
-                    formatDateDDMM(stat.date)));
+            if (showLabel) {
+                String textAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
+                xAxisSvg.append(String.format(java.util.Locale.US,
+                        "<text x='%.2f' y='%d' text-anchor='%s' class='axis-text'>%s</text>", x, height - 15,
+                        textAnchor, formatDateDDMM(stat.date)));
+            }
 
             // Delay progressivo
             double pointDelay = delayOffset + ((double) i / (stats.size() - 1)) * totalAnimationDuration;
@@ -1070,24 +1369,38 @@ public class SvgService {
             String timeTooltip = formatDurationFull((long) stat.seconds);
             String tooltipAnchor = (i == 0) ? "start" : (i == stats.size() - 1) ? "end" : "middle";
             boolean overlap = Math.abs(yCommits - yWaka) < 12;
-            boolean hasWaka = stat.seconds > 0;
+            boolean hasWaka = showHours && stat.seconds > 0;
 
             if (overlap && hasWaka) {
-                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, "ffffff", bgColor, titleColor,
-                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay));
+                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, overlapColor, bgColor, titleColor,
+                        wakaColor, stat.commits, timeTooltip, dateFormatted, tooltipAnchor, true, pointDelay, hitRadius));
             } else {
                 if (hasWaka) {
                     pointsAndTooltipsSvg.append(generateInteractivePoint(x, yWaka, wakaColor, bgColor, null, wakaColor,
-                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay));
+                            -1, timeTooltip, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
                 }
-                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, titleColor, bgColor, titleColor, null,
-                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay));
+                pointsAndTooltipsSvg.append(generateInteractivePoint(x, yCommits, commitsColor, bgColor, titleColor, null,
+                        stat.commits, null, dateFormatted, tooltipAnchor, false, pointDelay, hitRadius));
             }
         }
 
         String commitsLinePath = buildSmoothPath(commitPoints, false, 0, 0, 0);
         String commitsAreaPath = buildSmoothPath(commitPoints, true, height - padBottom, padLeft, width - padRight);
-        String wakaLinePath = buildSmoothPath(wakaPoints, false, 0, 0, 0);
+        // The commits legend moves right when it is the only one
+        int legendX = showHours ? width - padRight - 170 : width - padRight - 75;
+        String hoursLegend = "";
+        String hoursLine = "";
+        if (showHours) {
+            // Leading line breaks and indentation continue the surrounding template
+            hoursLegend = String.format(java.util.Locale.US,
+                    "\n            <rect x=\"80\" y=\"-8\" width=\"10\" height=\"10\" rx=\"2\" fill=\"#%s\" />"
+                            + "\n            <text x=\"95\" y=\"1\" class=\"legend\" fill=\"#%s\">Coding Time</text>",
+                    wakaColor, textColor);
+            hoursLine = String.format(java.util.Locale.US,
+                    "\n    <path d=\"%s\" fill=\"none\" stroke=\"#%s\" stroke-width=\"2\" stroke-linecap=\"round\" "
+                            + "stroke-linejoin=\"round\" class=\"line-path\"/>",
+                    buildSmoothPath(wakaPoints, false, 0, 0, 0), wakaColor);
+        }
 
         return String.format(java.util.Locale.US,
                 """
@@ -1112,25 +1425,23 @@ public class SvgService {
                                 .tooltip-container { opacity: 0; transition: opacity 0.2s ease-in-out; pointer-events: none; }
                                 .point-group:hover .tooltip-container { opacity: 1; }
                                 .point-group:hover .visible-point { stroke-width: 4px; filter: drop-shadow(0 0 5px rgba(0,0,0,0.5)); }
-                                .tooltip-box { fill: #0d1117; stroke: #30363d; stroke-width: 1px; rx: 4; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
-                                .tooltip-header { font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #c9d1d9; }
-                                .tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #8b949e; }
+                                .tooltip-box { fill: #%s; stroke: #%s; stroke-width: 1px; rx: 4; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
+                                .tooltip-header { font: 600 11px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
+                                .tooltip-text { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
                             </style>
 
                             <rect x="0.5" y="0.5" rx="10" height="%d" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
 
                             <!-- EMPILHAMENTO -->
                             <g transform="translate(%d, 40)">
-                                <text x="0" y="0" class="header fade-in d-1">Weekly Activity</text>
+                                <text x="0" y="0" class="header fade-in d-1">%s</text>
                             </g>
 
                             <!-- LEGENDA -->
                             <g transform="translate(%d, 40)">
                                 <g class="fade-in d-1">
                                     <rect x="-55" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>
-                                    <rect x="80" y="-8" width="10" height="10" rx="2" fill="#%s" />
-                                    <text x="95" y="1" class="legend" fill="#%s">Coding Time</text>
+                                    <text x="-40" y="1" class="legend" fill="#%s">My Profile Commits</text>%s
                                 </g>
                             </g>
 
@@ -1145,23 +1456,48 @@ public class SvgService {
                                 </linearGradient>
                             </defs>
 
-                            <path d="%s" fill="url(#gradCommits)" class="area-path" />
-                            <path d="%s" fill="none" stroke="#%s" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
+                            <path d="%s" fill="url(#gradCommits)" class="area-path" />%s
                             <path d="%s" fill="none" stroke="#%s" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line-path"/>
 
                             %s
                         </svg>
                         """,
                 width, height, width, height,
-                commonCss, textColor, titleColor,
+                commonCss, textColor, gridColor,
                 totalAnimationDuration,
+                colors.getOrDefault("tooltip_bg_color", "0d1117"),
+                colors.getOrDefault("tooltip_border_color", "30363d"),
+                colors.getOrDefault("tooltip_date_color", "c9d1d9"),
+                colors.getOrDefault("tooltip_text_color", "8b949e"),
                 height - 1, width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
-                padLeft, width - padRight - 170,
-                titleColor, textColor, wakaColor, textColor,
+                padLeft, graphTitle, legendX,
+                commitsColor, textColor, hoursLegend,
                 gridSvg, labelsSvg, xAxisSvg,
-                titleColor, titleColor,
-                commitsAreaPath, wakaLinePath, wakaColor, commitsLinePath, titleColor,
+                commitsColor, commitsColor,
+                commitsAreaPath, hoursLine, commitsLinePath, commitsColor,
                 pointsAndTooltipsSvg);
+    }
+
+    /** Top of the commits axis: {@code steps} equal round steps (1, 2, 2.5 or 5 times a power of ten) above the peak. */
+    static int niceCommitAxis(int peak, int steps) {
+        double raw = Math.max(peak, 5) / (double) steps;
+        double magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+        double step = magnitude;
+        for (double factor : new double[] { 1, 2, 2.5, 5, 10 }) {
+            step = factor * magnitude;
+            if (step >= raw && (step == Math.rint(step))) break;
+        }
+        return (int) Math.max(steps, Math.round(Math.ceil(step) * steps));
+    }
+
+    /** Top of the coding time axis: {@code steps} equal steps of 15 or 30 minutes or whole hours above the peak. */
+    static double niceHoursAxis(double peakSeconds, int steps) {
+        double raw = Math.max(peakSeconds, 3600.0) / steps;
+        long[] candidates = { 900, 1800, 3600, 7200, 10800, 14400, 21600, 28800, 43200 };
+        for (long step : candidates) {
+            if (step >= raw) return step * (double) steps;
+        }
+        return Math.ceil(raw / 3600.0) * 3600.0 * steps;
     }
 
     // --- DASHBOARD DE MÚSICA ---
@@ -1173,7 +1509,8 @@ public class SvgService {
         String iconColor = colors.getOrDefault("icon_color", "1DB954");
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
-        String badgeColor = "39d353";
+        String badgeColor = colors.getOrDefault("badge_color", "39d353");
+        String dividerColor = colors.getOrDefault("divider_color", textColor);
 
         int dividerX = 340;
         int col1X = dividerX + 30;
@@ -1263,7 +1600,7 @@ public class SvgService {
                 textX, escapeHtml(truncate(trackName, 16)),
                 textX, escapeHtml(truncate(data.currentTrack().artist(), 25)),
                 equalizer, playsBadge,
-                dividerX, dividerX, bottomY, textColor,
+                dividerX, dividerX, bottomY, dividerColor,
                 col1X + 90, artistsList,
                 col2X + 90, albumsList,
                 periodBadge);
@@ -1289,6 +1626,13 @@ public class SvgService {
 
     // --- HELPERS ---
     private String describeArc(double x, double y, double radius, double startAngle, double endAngle) {
+        // A single arc whose ends coincide is not rendered, so a full turn takes two halves.
+        if (endAngle - startAngle >= 359.99) {
+            return String.format(java.util.Locale.US,
+                    "M %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f A %.2f %.2f 0 1 1 %.2f %.2f",
+                    x, y - radius, radius, radius, x, y + radius, radius, radius, x, y - radius);
+        }
+
         double startRad = Math.toRadians(startAngle);
         double endRad = Math.toRadians(endAngle);
 
@@ -1310,58 +1654,8 @@ public class SvgService {
     // WEEKLY FOCUS — aliases, ignorados e redistribuição
     // =========================================================
 
-    /**
-     * Linguagens "irmãs" que devem ser somadas à principal.
-     * Ex: tempo escrevendo CSHTML/Razor é tempo de C#; TSX é TypeScript; JSX é JavaScript.
-     */
-    private static final java.util.Map<String, String> LANG_ALIASES = java.util.Map.ofEntries(
-            // .NET / Razor stack
-            java.util.Map.entry("CSHTML", "C#"),
-            java.util.Map.entry("Razor", "C#"),
-            java.util.Map.entry("Razor Component", "C#"),
-            java.util.Map.entry("ASP.NET", "C#"),
-            java.util.Map.entry("Blazor", "C#"),
-            java.util.Map.entry("XAML", "C#"),
-            // React / JS ecosystem
-            java.util.Map.entry("TSX", "TypeScript"),
-            java.util.Map.entry("JSX", "JavaScript"),
-            // Vue / Svelte (templates contam como a linguagem-mãe)
-            java.util.Map.entry("Vue.js", "Vue"),
-            java.util.Map.entry("Vue Component", "Vue"),
-            java.util.Map.entry("Svelte", "JavaScript"),
-            // CSS family (se você quiser que SCSS/SASS conte como CSS — já tem ignorado, então sem efeito padrão)
-            java.util.Map.entry("SCSS", "CSS"),
-            java.util.Map.entry("SASS", "CSS"),
-            java.util.Map.entry("LESS", "CSS"),
-            java.util.Map.entry("Stylus", "CSS"),
-            java.util.Map.entry("PostCSS", "CSS"),
-            // Backend stacks
-            java.util.Map.entry("Java Properties", "Java"),
-            java.util.Map.entry("Java Server Pages", "Java"),
-            java.util.Map.entry("Blade", "PHP"),
-            java.util.Map.entry("Twig", "PHP"),
-            java.util.Map.entry("ERB", "Ruby"),
-            // Mobile
-            java.util.Map.entry("Objective-C++", "Objective-C"),
-            // Templates HTML
-            java.util.Map.entry("Handlebars", "HTML"),
-            java.util.Map.entry("Pug", "HTML"),
-            java.util.Map.entry("EJS", "HTML"),
-            java.util.Map.entry("Jinja", "HTML"),
-            java.util.Map.entry("Thymeleaf", "HTML"));
-
-    /** Linguagens cujo tempo é 100% distribuído entre as outras (ruído, não trabalho real). */
-    private static final java.util.Set<String> REDISTRIBUTE_FULL = java.util.Set.of(
-            "Binary", "Image", "Images", "PDF", "Lock", "Unknown", "Plain Text", "GitIgnore File", "Gradle");
-
-    /** Linguagens que mantêm uma fração do tempo (resto é redistribuído). Valor = fração retida. */
-    private static final java.util.Map<String, Double> REDISTRIBUTE_PARTIAL = java.util.Map.of(
-            "Markdown", 0.30,        // doc real, mas exagera o card
-            "reStructuredText", 0.30,
-            "AsciiDoc", 0.30);
-
     private String aliasOf(String name) {
-        return LANG_ALIASES.getOrDefault(name, name);
+        return WeeklyFocus.aliasOf(name);
     }
 
     private List<com.n33miaz.stats.service.GithubService.LanguageStat> aggregateGhWithAliases(
@@ -1384,98 +1678,6 @@ public class SvgService {
                         e.getValue()[0],
                         (e.getValue()[0] * 100.0) / total))
                 .toList();
-    }
-
-    /**
-     * Pipeline:
-     * 1. alias rename
-     * 2. drop ignored
-     * 3. separa pool a redistribuir (Binary/Image = 100%, Markdown = 70%)
-     * 4. distribui o pool proporcional ao percent das linguagens restantes
-     * 5. ajusta texto de duração na mesma proporção
-     * 6. ordena desc + limit 6
-     */
-    private List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> processWakaLanguages(
-            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData, java.util.Set<String> ignored) {
-        if (wakaData == null || wakaData.languages() == null) return List.of();
-
-        record Accum(String name, double percent, double seconds) {}
-        java.util.Map<String, Accum> bucket = new java.util.LinkedHashMap<>();
-        for (var raw : wakaData.languages()) {
-            String name = aliasOf(raw.name());
-            if (ignored.contains(name)) continue;
-            double seconds = parseDurationToSeconds(raw.text());
-            bucket.merge(name, new Accum(name, raw.percent(), seconds),
-                    (a, b) -> new Accum(a.name, a.percent + b.percent, a.seconds + b.seconds));
-        }
-
-        double redistributePercent = 0.0;
-        double redistributeSeconds = 0.0;
-        java.util.Map<String, Accum> kept = new java.util.LinkedHashMap<>();
-        for (var e : bucket.entrySet()) {
-            String name = e.getKey();
-            Accum acc = e.getValue();
-            if (REDISTRIBUTE_FULL.contains(name)) {
-                redistributePercent += acc.percent;
-                redistributeSeconds += acc.seconds;
-                continue;
-            }
-            Double keepRatio = REDISTRIBUTE_PARTIAL.get(name);
-            if (keepRatio != null) {
-                double keptPercent = acc.percent * keepRatio;
-                double keptSeconds = acc.seconds * keepRatio;
-                redistributePercent += acc.percent - keptPercent;
-                redistributeSeconds += acc.seconds - keptSeconds;
-                kept.put(name, new Accum(name, keptPercent, keptSeconds));
-                continue;
-            }
-            kept.put(name, acc);
-        }
-
-        double sumKeptPercent = kept.values().stream().mapToDouble(Accum::percent).sum();
-        if (sumKeptPercent > 0 && redistributePercent > 0) {
-            java.util.Map<String, Accum> distributed = new java.util.LinkedHashMap<>();
-            for (var e : kept.entrySet()) {
-                Accum acc = e.getValue();
-                double share = acc.percent / sumKeptPercent;
-                distributed.put(e.getKey(), new Accum(
-                        acc.name,
-                        acc.percent + redistributePercent * share,
-                        acc.seconds + redistributeSeconds * share));
-            }
-            kept = distributed;
-        }
-
-        return kept.values().stream()
-                .sorted((a, b) -> Double.compare(b.percent, a.percent))
-                .limit(6)
-                .map(a -> new com.n33miaz.stats.dto.WakaTimeStatsResponse.Item(
-                        a.name, a.percent, formatDurationFromSeconds((long) a.seconds)))
-                .toList();
-    }
-
-    private double parseDurationToSeconds(String text) {
-        if (text == null || text.isBlank()) return 0;
-        double total = 0;
-        var matcher = java.util.regex.Pattern.compile("(\\d+)\\s*(h|m|s|hrs?|mins?|secs?)").matcher(text.toLowerCase());
-        while (matcher.find()) {
-            int value = Integer.parseInt(matcher.group(1));
-            String unit = matcher.group(2);
-            if (unit.startsWith("h")) total += value * 3600.0;
-            else if (unit.startsWith("m")) total += value * 60.0;
-            else if (unit.startsWith("s")) total += value;
-        }
-        return total;
-    }
-
-    private String formatDurationFromSeconds(long totalSeconds) {
-        if (totalSeconds <= 0) return "0 secs";
-        long hours = totalSeconds / 3600;
-        long minutes = (totalSeconds % 3600) / 60;
-        if (hours > 0 && minutes > 0) return hours + " hrs " + minutes + " mins";
-        if (hours > 0) return hours + " hrs";
-        if (minutes > 0) return minutes + " mins";
-        return totalSeconds + " secs";
     }
 
     private String getLangColor(String lang) {
@@ -1502,20 +1704,28 @@ public class SvgService {
         colors.put("Swift", "F05138");
         colors.put("Dart", "00B4AB");
         colors.put("Shell", "89e051");
+        // Groups of the grouped focus mode.
+        colors.put("Scripts", "89e051");
+        colors.put("Web", "ff8c00");
+        colors.put("Docs", "d946ef");
 
         return colors.getOrDefault(lang, "858585");
     }
 
-    private List<DailyStat> mergeData(
+    /** Show every n-th x-axis label so that at most about 15 fit the chart width. */
+    static int axisLabelStep(int points) {
+        return Math.max(1, (int) Math.ceil(points / 15.0));
+    }
+
+    List<DailyStat> mergeData(
             com.n33miaz.stats.dto.GithubContributionResponse gh,
             com.n33miaz.stats.dto.WakaTimeSummaryResponse wk,
-            int days) {
+            int days,
+            LocalDate end) {
 
         java.util.TreeMap<String, DailyStat> map = new java.util.TreeMap<>();
         java.time.format.DateTimeFormatter iso = java.time.format.DateTimeFormatter.ISO_DATE;
-        java.time.LocalDate end = java.time.LocalDate.now();
-
-        java.time.LocalDate start = end.minusDays(days - 1);
+        LocalDate start = end.minusDays(days - 1);
 
         start.datesUntil(end.plusDays(1)).forEach(d -> {
             map.put(d.format(iso), new DailyStat(d.format(iso), 0, 0.0));
@@ -1551,9 +1761,9 @@ public class SvgService {
         if (totalSeconds == 0)
             return "0m";
         long hours = totalSeconds / 3600;
-        if (hours > 0)
-            return hours + "h";
         long minutes = (totalSeconds % 3600) / 60;
+        if (hours > 0)
+            return minutes == 0 ? hours + "h" : hours + "h " + minutes + "m";
         return minutes + "m";
     }
 
@@ -1568,7 +1778,7 @@ public class SvgService {
         return minutes + "m";
     }
 
-    private record DailyStat(String date, int commits, double seconds) {
+    record DailyStat(String date, int commits, double seconds) {
     }
 
     private String formatDateDDMM(String isoDate) {
@@ -1621,7 +1831,7 @@ public class SvgService {
             String pointColor, String strokeColor,
             String commitTextColor, String wakaTextColor,
             int commits, String time, String date,
-            String anchor, boolean isMerged, double delaySeconds) {
+            String anchor, boolean isMerged, double delaySeconds, double hitRadius) {
 
         StringBuilder tooltipContent = new StringBuilder();
         int currentY = 18;
@@ -1655,7 +1865,7 @@ public class SvgService {
         return String.format(java.util.Locale.US,
                 """
                         <g class="point-group" transform="translate(%.2f, %.2f)">
-                            <circle cx="0" cy="0" r="15" fill="transparent" />
+                            <circle cx="0" cy="0" r="%.2f" fill="transparent" />
                             <circle cx="0" cy="0" r="5" fill="#%s" stroke="#%s" stroke-width="2" class="visible-point point-anim" style="animation-delay: %.2fs" />
                             <g class="tooltip-container" transform="translate(%d, %d)">
                                 <rect x="%d" y="0" width="%d" height="%d" class="tooltip-box" />
@@ -1663,7 +1873,7 @@ public class SvgService {
                             </g>
                         </g>
                         """,
-                x, y,
+                x, y, hitRadius,
                 pointColor, strokeColor, delaySeconds,
                 xOffset, boxY, -boxWidth / 2, boxWidth, boxHeight, tooltipContent.toString());
     }
@@ -1676,6 +1886,10 @@ public class SvgService {
 
     private String renderList(List<SimpleItem> items, int x, int yStart, boolean isCircle, String titleColor,
             String subColor, boolean showExtra) {
+        if (items.isEmpty()) {
+            return String.format("<text x=\"%d\" y=\"%d\" text-anchor=\"middle\" class=\"stat-sub\">No Data</text>",
+                    x + 90, yStart + 60);
+        }
         StringBuilder sb = new StringBuilder();
         int y = yStart;
 
@@ -1692,7 +1906,7 @@ public class SvgService {
                                     <circle cx='16' cy='16' r='16' fill='#%s' fill-opacity='0.5'/>
                                     <text x='16' y='21' text-anchor='middle' fill='#fff' font-weight='bold' font-size='14' font-family='Arial'>%s</text>
                                     """,
-                            color, initial);
+                            color, escapeHtml(String.valueOf(initial)));
                 } else {
                     imgContent = String.format(
                             "<image width='32' height='32' href='%s' clip-path='url(#%s)' preserveAspectRatio='xMidYMid slice' />",
@@ -1745,11 +1959,15 @@ public class SvgService {
 
     // --- UTILS ---
 
+    private static String colorAt(String[] overrides, int index, String fallback) {
+        return index < overrides.length && !overrides[index].isEmpty() ? "#" + overrides[index] : fallback;
+    }
+
     private String wrapWithLink(String content, String url) {
         if (url == null || url.isEmpty()) {
             return content;
         }
-        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", url, content);
+        return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", escapeHtml(url), content);
     }
 
     private String escapeHtml(String s) {

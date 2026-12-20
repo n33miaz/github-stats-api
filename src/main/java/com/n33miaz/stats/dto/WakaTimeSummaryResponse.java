@@ -15,7 +15,7 @@ public record WakaTimeSummaryResponse(List<Summary> data) {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record GrandTotal(
-            @JsonProperty("total_seconds") double totalSeconds,
+            @JsonProperty("total_seconds") Double totalSeconds,
             @JsonProperty("text") String text) {
     }
 

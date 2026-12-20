@@ -7,6 +7,9 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    ignore:
+      - dependency-name: org.springdoc:springdoc-openapi-starter-webmvc-ui
+        update-types: [version-update:semver-major]
     groups:
       maven-minor-patch:
         update-types: [minor, patch]

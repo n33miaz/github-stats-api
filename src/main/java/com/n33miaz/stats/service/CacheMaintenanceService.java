@@ -1,17 +1,24 @@
 package com.n33miaz.stats.service;
 
+import com.n33miaz.stats.limit.AllowedUsers;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class CacheMaintenanceService {
+
+        private static final Logger log = LoggerFactory.getLogger(CacheMaintenanceService.class);
 
         @Autowired
         private GithubService githubService;
@@ -20,13 +27,17 @@ public class CacheMaintenanceService {
         private WakaTimeService wakaTimeService;
 
         @Autowired
-        private LastFmService lastFmService;
+        private MusicService musicService;
 
-        private static final String MY_USER = "n33miaz";
+        @Autowired
+        private AllowedUsers allowedUsers;
+
+        @Autowired
+        private ShowcaseCatalog showcaseCatalog;
 
         @EventListener(ApplicationReadyEvent.class)
         public void onStartup() {
-                System.out.println(
+                log.info(
                                 "--- [Startup] Iniciando aquecimento inicial de cache (com delay) ---");
 
                 Mono.delay(Duration.ofSeconds(5))
@@ -36,80 +47,90 @@ public class CacheMaintenanceService {
 
         @Scheduled(cron = "0 0 */4 * * *", zone = "America/Sao_Paulo")
         public void scheduledRefresh() {
-                System.out.println("--- [Maintenance] Iniciando atualização agendada: " + LocalDateTime.now() + " ---");
+                log.info("--- [Maintenance] Iniciando atualização agendada: {} ---", LocalDateTime.now());
                 executeRefreshChain().subscribe();
         }
 
-        private Mono<Void> executeRefreshChain() {
+        Mono<Void> refreshPins() {
+                List<ShowcaseCatalog.RepoRef> repositories = showcaseCatalog.warmupRepositories();
+                if (repositories.isEmpty()) {
+                        log.info("- [Maintenance] No showcase repositories configured; skipping pin refresh");
+                        return Mono.empty();
+                }
+                return Flux.range(0, repositories.size())
+                                .concatMap(i -> {
+                                        ShowcaseCatalog.RepoRef repo = repositories.get(i);
+                                        Duration pause = Duration.ofSeconds(i == repositories.size() - 1 ? 2 : 1);
+                                        return githubService.refreshRepository(repo.owner(), repo.name())
+                                                        .doOnSuccess(v -> log
+                                                                        .info("✓ Pin {} atualizado", repo.name()))
+                                                        .then(Mono.delay(pause));
+                                })
+                                .then();
+        }
+
+        /** Refreshes the owner's cards; runs outside any request, so no usage limit applies. */
+        Mono<Void> executeRefreshChain() {
+                String owner = allowedUsers.owner();
                 return Mono.empty()
                                 // ==========================================
                                 // GITHUB
                                 // ==========================================
-                                .then(githubService.refreshUserStats(MY_USER)
-                                                .doOnSuccess(v -> System.out.println("✓ Stats Github atualizados")))
+                                .then(githubService.refreshUserStats(owner)
+                                                .doOnSuccess(v -> log.info("✓ Stats Github atualizados")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(githubService.refreshStreakStats(MY_USER)
-                                                .doOnSuccess(v -> System.out.println("✓ Streak Github atualizado")))
+                                .then(githubService.refreshStreakStats(owner)
+                                                .doOnSuccess(v -> log.info("✓ Streak Github atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(githubService.refreshTopLanguages(MY_USER)
-                                                .doOnSuccess(v -> System.out.println("✓ Top Langs Github atualizadas")))
+                                .then(githubService.refreshTopLanguages(owner)
+                                                .doOnSuccess(v -> log.info("✓ Top Langs Github atualizadas")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(githubService.refreshContributions(MY_USER)
-                                                .doOnSuccess(v -> System.out
-                                                                .println("✓ Contributions Graph atualizado")))
+                                .then(githubService.refreshContributions(owner)
+                                                .doOnSuccess(v -> log
+                                                                .info("✓ Contributions Graph atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
                                 // Atualiza os Pins
-                                .then(githubService.refreshRepository(MY_USER, "lumilivre-web")
-                                                .doOnSuccess(v -> System.out.println("✓ Pin lumilivre-web atualizado")))
-                                .then(Mono.delay(Duration.ofSeconds(1)))
-
-                                .then(githubService.refreshRepository(MY_USER, "lumilivre-app")
-                                                .doOnSuccess(v -> System.out.println("✓ Pin lumilivre-app atualizado")))
-                                .then(Mono.delay(Duration.ofSeconds(1)))
-
-                                .then(githubService.refreshRepository(MY_USER, "lumilivre-api")
-                                                .doOnSuccess(v -> System.out.println("✓ Pin lumilivre-api atualizado")))
-                                .then(Mono.delay(Duration.ofSeconds(2)))
+                                .then(Mono.defer(this::refreshPins))
 
                                 // ==========================================
                                 // WAKATIME
                                 // ==========================================
-                                .then(wakaTimeService.refreshAllTimeStats(MY_USER)
-                                                .doOnSuccess(v -> System.out.println("✓ Stats WakaTime atualizados")))
+                                .then(wakaTimeService.refreshAllTimeStats(owner)
+                                                .doOnSuccess(v -> log.info("✓ Stats WakaTime atualizados")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshDailySummaries(MY_USER, 0)
-                                                .doOnSuccess(v -> System.out
-                                                                .println("✓ WakaTime Daily (Streak) atualizado")))
+                                .then(wakaTimeService.refreshDailySummaries(owner, 0)
+                                                .doOnSuccess(v -> log
+                                                                .info("✓ WakaTime Daily (Streak) atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshDailySummaries(MY_USER, 7)
-                                                .doOnSuccess(v -> System.out
-                                                                .println("✓ WakaTime 7 Days (Graph) atualizado")))
+                                .then(wakaTimeService.refreshDailySummaries(owner, 7)
+                                                .doOnSuccess(v -> log
+                                                                .info("✓ WakaTime 7 Days (Graph) atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshWeeklyStats(MY_USER)
-                                                .doOnSuccess(v -> System.out.println("✓ Weekly WakaTime atualizado")))
+                                .then(wakaTimeService.refreshWeeklyStats(owner)
+                                                .doOnSuccess(v -> log.info("✓ Weekly WakaTime atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(2)))
 
                                 // ==========================================
-                                // LAST.FM
+                                // MÚSICA (ListenBrainz ou Last.fm)
                                 // ==========================================
-                                .then(lastFmService.refreshDashboardData(MY_USER, "7day")
-                                                .doOnSuccess(v -> System.out.println("✓ LastFM Dashboard atualizado")))
+                                .then(musicService.refreshDashboardData(owner, "7day")
+                                                .doOnSuccess(v -> log.info("✓ Music Dashboard atualizado")))
 
                                 // ==========================================
                                 // FINALIZAÇÃO
                                 // ==========================================
-                                .doOnSuccess(v -> System.out.println(
+                                .doOnSuccess(v -> log.info(
                                                 "--- [Maintenance] Ciclo de atualização finalizado com sucesso. ---"))
-                                .doOnError(error -> System.err
-                                                .println("--- [Maintenance] Erro crítico durante atualização: "
-                                                                + error.getMessage() + " ---"))
+                                .doOnError(error -> log
+                                                .error("--- [Maintenance] Erro crítico durante atualização: {} ---",
+                                                                error.getMessage()))
                                 .then();
         }
 }
