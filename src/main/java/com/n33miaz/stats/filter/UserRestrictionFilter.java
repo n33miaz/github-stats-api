@@ -33,8 +33,10 @@ public class UserRestrictionFilter implements Filter {
             return;
         }
 
+        // the container hides the body of a non form-data multipart request from this filter while
+        // the MVC layer still binds its parts; the API takes no uploads, so refuse every multipart body
         // the controllers receive repeated values joined together ("a,a"), which names no user
-        boolean isRestricted = AllowedUsers.USER_PARAMS.stream()
+        boolean isRestricted = isMultipart(req) || AllowedUsers.USER_PARAMS.stream()
                 .map(param -> AllowedUsers.requestValues(req, param))
                 .anyMatch(values -> values.size() > 1
                         || values.stream().anyMatch(value -> !allowedUsers.isAllowed(value)));
@@ -45,6 +47,12 @@ public class UserRestrictionFilter implements Filter {
         }
 
         chain.doFilter(request, response);
+    }
+
+    private static boolean isMultipart(HttpServletRequest request) {
+        String contentType = request.getContentType();
+        return contentType != null
+                && contentType.strip().toLowerCase(Locale.ROOT).startsWith("multipart/");
     }
 
     private void writeAccessDeniedSvg(HttpServletResponse response) throws IOException {
