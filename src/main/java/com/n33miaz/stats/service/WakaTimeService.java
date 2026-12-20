@@ -4,6 +4,7 @@ import com.n33miaz.stats.config.CacheConfig;
 import com.n33miaz.stats.dto.WakaTimeAllTimeResponse;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse;
 import com.n33miaz.stats.dto.WakaTimeSummaryResponse;
+import com.n33miaz.stats.limit.AllowedUsers;
 import com.n33miaz.stats.limit.UpstreamBudget;
 import com.n33miaz.stats.limit.UsageGuard;
 import com.n33miaz.stats.filter.UserRestrictionFilter;
@@ -290,7 +291,8 @@ public class WakaTimeService {
      * profile publishes the requested range, and a key from another account never matches it.
      */
     private String apiUser(String username) {
-        return StringUtils.hasText(keyOwner) && keyOwner.strip().equalsIgnoreCase(username) ? "current" : username;
+        return StringUtils.hasText(keyOwner)
+                && AllowedUsers.fold(keyOwner.strip()).equals(AllowedUsers.fold(username)) ? "current" : username;
     }
 
     private String authorizationHeader() {
