@@ -1,5 +1,6 @@
 package com.n33miaz.stats.limit;
 
+import jakarta.servlet.ServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,12 @@ public class AllowedUsers {
 
     /** Request parameters that name the user a card is for. */
     public static final List<String> USER_PARAMS = List.of("username", "user", "login", WAKA_PARAM);
+
+    /**
+     * Suffix of the second name MVC binds to a request parameter: {@code @RequestParam} reads
+     * {@code name[]} when {@code name} is absent.
+     */
+    static final String ARRAY_SUFFIX = "[]";
 
     /** WakaTime alias for the owner of the API key, never accepted from a caller. */
     private static final String RESERVED_USER = "current";
@@ -95,6 +102,21 @@ public class AllowedUsers {
         }
         String name = value.toLowerCase(Locale.ROOT);
         return owner().equals(name) || WAKA_PARAM.equals(param) && wakaOwner.equals(name);
+    }
+
+    /**
+     * Every value a controller may receive for the user parameter {@code param}, under each name
+     * MVC binds to it. Access checks must read user names only through this method.
+     */
+    public static List<String> requestValues(ServletRequest request, String param) {
+        List<String> values = new ArrayList<>();
+        for (String name : List.of(param, param + ARRAY_SUFFIX)) {
+            String[] found = request.getParameterValues(name);
+            if (found != null) {
+                values.addAll(Arrays.asList(found));
+            }
+        }
+        return values;
     }
 
     private static String normalize(String user) {

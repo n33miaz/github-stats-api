@@ -3,6 +3,7 @@ package com.n33miaz.stats.limit;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -10,7 +11,9 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Decides, on a cache miss, whether the current request may call an upstream API. A request is
@@ -25,6 +28,10 @@ public class UsageGuard {
 
     static final String ADMITTED_ATTRIBUTE = UsageGuard.class.getName() + ".admitted";
     private static final long MINUTE_MILLIS = 60_000L;
+    private static final int DEFAULT_CALLS_PER_FETCH = 12;
+
+    @Value("${stats.limits.calls-per-fetch:12}")
+    private int callsPerFetch = DEFAULT_CALLS_PER_FETCH;
 
     private final AllowedUsers users;
     private final UpstreamBudget budget;
@@ -86,8 +93,26 @@ public class UsageGuard {
         if (!guard.admit(provider)) {
             return Mono.error(skippedCall());
         }
-        return guard.guestRequest() ? fetch.contextWrite(context -> context.put(UpstreamBudget.GUEST_CALL, true))
-                : fetch;
+        return UpstreamBudget.attribute(fetch, guard.guestRequest());
+    }
+
+    /** An independent call allowance for a single multi-call upstream fetch. */
+    public static FetchBudget newFetch(UsageGuard guard) {
+        return new FetchBudget(guard == null ? DEFAULT_CALLS_PER_FETCH : Math.max(1, guard.callsPerFetch));
+    }
+
+    public static final class FetchBudget {
+        private final int limit;
+        private final AtomicInteger calls = new AtomicInteger();
+
+        private FetchBudget(int limit) {
+            this.limit = limit;
+        }
+
+        /** Skip further calls when exhausted, keeping results already collected. */
+        public <T> Mono<T> call(Mono<T> fetch) {
+            return Mono.defer(() -> calls.getAndIncrement() < limit ? fetch : Mono.empty());
+        }
     }
 
     static RuntimeException skippedCall() {
@@ -137,17 +162,25 @@ public class UsageGuard {
 
     /** The first user this request names that is not the owner, or null for an owner request. */
     private String guest(HttpServletRequest request) {
+        String joined = null;
         for (String param : AllowedUsers.USER_PARAMS) {
-            String[] values = request.getParameterValues(param);
-            if (values == null) {
-                continue;
+            List<String> values = AllowedUsers.requestValues(request, param);
+            for (String value : values) {
+                if (!users.isOwner(param, value)) {
+                    return value.toLowerCase(Locale.ROOT);
+                }
             }
-            // a repeated parameter reaches the controller joined, which is not the owner's name
-            if (values.length > 1 || !users.isOwner(param, values[0])) {
-                return values[0].toLowerCase(Locale.ROOT);
+            // a repeated parameter reaches the controller joined, which is not the owner's name;
+            // MVC binds the plain spelling when present and the bracketed one only otherwise
+            String[] bound = request.getParameterValues(param);
+            if (bound == null) {
+                bound = request.getParameterValues(param + AllowedUsers.ARRAY_SUFFIX);
+            }
+            if (joined == null && bound != null && bound.length > 1) {
+                joined = String.join(",", bound).toLowerCase(Locale.ROOT);
             }
         }
-        return null;
+        return joined;
     }
 
     private String clientAddress(HttpServletRequest request) {

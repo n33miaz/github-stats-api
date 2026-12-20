@@ -1,5 +1,14 @@
 package com.n33miaz.stats.service;
 
+import static com.n33miaz.stats.service.SvgText.escapeHtml;
+import static com.n33miaz.stats.service.SvgText.truncate;
+import static com.n33miaz.stats.service.SvgText.kFormatter;
+import static com.n33miaz.stats.service.SvgText.wrapText;
+import static com.n33miaz.stats.service.SvgText.estimateTextWidth;
+import static com.n33miaz.stats.service.SvgText.capitalizeTitle;
+import static com.n33miaz.stats.service.SvgText.formatDurationShort;
+import static com.n33miaz.stats.service.SvgText.formatDurationFull;
+import static com.n33miaz.stats.service.SvgText.formatDateDDMM;
 import com.n33miaz.stats.dto.GithubResponse;
 import com.n33miaz.stats.service.LastFmService.MusicDashboardData;
 import com.n33miaz.stats.service.LastFmService.SimpleItem;
@@ -1081,6 +1090,20 @@ public class SvgService {
             WeeklyFocus.Mode focus,
             java.util.Set<String> handedOver,
             int focusTop) {
+        return generateLanguageCard(ghLangs, wakaData, colors, hideBorder, linkUrl, focus, handedOver, focusTop,
+                Map.of());
+    }
+
+    public String generateLanguageCard(
+            List<com.n33miaz.stats.service.GithubService.LanguageStat> ghLangs,
+            com.n33miaz.stats.dto.WakaTimeStatsResponse.Data wakaData,
+            Map<String, String> colors,
+            boolean hideBorder,
+            String linkUrl,
+            WeeklyFocus.Mode focus,
+            java.util.Set<String> handedOver,
+            int focusTop,
+            Map<String, Long> codeBytes) {
 
         String titleColor = colors.getOrDefault("title_color", "762075");
         String textColor = colors.getOrDefault("text_color", "c9d1d9");
@@ -1149,7 +1172,7 @@ public class SvgService {
 
         // WakaTime: aliases, redistribution and focus mode
         List<com.n33miaz.stats.dto.WakaTimeStatsResponse.Item> filteredWaka =
-                WeeklyFocus.compute(wakaData, handedOver, focus, focusTop);
+                WeeklyFocus.compute(wakaData, handedOver, focus, focusTop, codeBytes);
         double totalPercentWaka = Math.max(
                 filteredWaka.stream().mapToDouble(com.n33miaz.stats.dto.WakaTimeStatsResponse.Item::percent).sum(), 1);
 
@@ -1757,37 +1780,7 @@ public class SvgService {
         return new ArrayList<>(map.values());
     }
 
-    private String formatDurationShort(long totalSeconds) {
-        if (totalSeconds == 0)
-            return "0m";
-        long hours = totalSeconds / 3600;
-        long minutes = (totalSeconds % 3600) / 60;
-        if (hours > 0)
-            return minutes == 0 ? hours + "h" : hours + "h " + minutes + "m";
-        return minutes + "m";
-    }
-
-    private String formatDurationFull(long totalSeconds) {
-        if (totalSeconds == 0)
-            return "0m";
-        long hours = totalSeconds / 3600;
-        long minutes = (totalSeconds % 3600) / 60;
-        if (hours > 0) {
-            return String.format("%dh %02dm", hours, minutes);
-        }
-        return minutes + "m";
-    }
-
     record DailyStat(String date, int commits, double seconds) {
-    }
-
-    private String formatDateDDMM(String isoDate) {
-        try {
-            java.time.LocalDate date = java.time.LocalDate.parse(isoDate);
-            return String.format("%02d/%02d", date.getDayOfMonth(), date.getMonthValue());
-        } catch (Exception e) {
-            return isoDate;
-        }
     }
 
     private record Point(double x, double y) {
@@ -1878,12 +1871,6 @@ public class SvgService {
                 xOffset, boxY, -boxWidth / 2, boxWidth, boxHeight, tooltipContent.toString());
     }
 
-    private String capitalizeTitle(String text) {
-        if (text == null || text.isEmpty())
-            return "";
-        return text.substring(0, 1).toUpperCase() + text.substring(1);
-    }
-
     private String renderList(List<SimpleItem> items, int x, int yStart, boolean isCircle, String titleColor,
             String subColor, boolean showExtra) {
         if (items.isEmpty()) {
@@ -1970,66 +1957,4 @@ public class SvgService {
         return String.format("<a href=\"%s\" target=\"_blank\" style=\"cursor: pointer;\">%s</a>", escapeHtml(url), content);
     }
 
-    private String escapeHtml(String s) {
-        if (s == null)
-            return "";
-        return s.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;");
-    }
-
-    private String truncate(String text, int max) {
-        if (text == null)
-            return "";
-        return text.length() > max ? text.substring(0, max) + "..." : text;
-    }
-
-    private String kFormatter(int num) {
-        if (num > 999) {
-            return String.format("%.1fk", num / 1000.0);
-        }
-        return String.valueOf(num);
-    }
-
-    private List<String> wrapText(String text, int lineLimit, int maxLines) {
-        List<String> lines = new ArrayList<>();
-        String[] words = text.split(" ");
-        StringBuilder currentLine = new StringBuilder();
-        for (String word : words) {
-            if (currentLine.length() + word.length() + 1 > lineLimit) {
-                lines.add(currentLine.toString());
-                currentLine = new StringBuilder();
-                if (lines.size() >= maxLines) {
-                    String lastLine = lines.get(lines.size() - 1);
-                    if (lastLine.length() > 3)
-                        lines.set(lines.size() - 1, lastLine.substring(0, lastLine.length() - 3) + "...");
-                    return lines;
-                }
-            }
-            if (!currentLine.isEmpty())
-                currentLine.append(" ");
-            currentLine.append(word);
-        }
-        if (!currentLine.isEmpty())
-            lines.add(currentLine.toString());
-        return lines;
-    }
-
-    private int estimateTextWidth(String text) {
-        if (text == null)
-            return 0;
-        int width = 0;
-        for (char c : text.toCharArray()) {
-            if (Character.isUpperCase(c)) {
-                width += 9;
-            } else if (c == 'i' || c == 'l' || c == 't' || c == ' ' || c == '.' || c == '-') {
-                width += 4;
-            } else {
-                width += 7;
-            }
-        }
-        return width;
-    }
 }

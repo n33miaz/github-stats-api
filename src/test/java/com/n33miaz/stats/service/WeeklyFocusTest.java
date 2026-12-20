@@ -7,6 +7,7 @@ import com.n33miaz.stats.dto.WakaTimeStatsResponse.Data;
 import com.n33miaz.stats.dto.WakaTimeStatsResponse.Item;
 import com.n33miaz.stats.service.WeeklyFocus.Mode;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -121,6 +122,36 @@ class WeeklyFocusTest {
         assertEquals(
                 WeeklyFocus.compute(markdownHeavy(), Set.of(), Mode.TIME),
                 WeeklyFocus.compute(markdownHeavy(), Set.of(), Mode.HYBRID));
+    }
+
+    @Test
+    void codeModeShowsLanguagesWithoutRecordedTime() {
+        List<Item> out = WeeklyFocus.compute(markdownHeavy(), Set.of("Markdown"), Mode.CODE, 5,
+                Map.of("Rust", 750L, "Java", 250L, "Markdown", 9000L));
+        assertEquals(75.0, percentOf(out, "Rust"), 1e-9);
+        assertEquals(25.0, percentOf(out, "Java"), 1e-9);
+        assertEquals(2, out.size());
+        assertEquals(100.0, sum(out), 1e-9);
+    }
+
+    @Test
+    void hybridModeMixesTimeAndCodeAndKeepsAllTime() {
+        Data d = data(new Item("Java", 100, "10 hrs"));
+        List<Item> out = WeeklyFocus.compute(d, Set.of(), Mode.HYBRID, 5, Map.of("Rust", 1L));
+        assertEquals(50.0, percentOf(out, "Rust"), 1e-9);
+        assertEquals(50.0, percentOf(out, "Java"), 1e-9);
+        assertEquals("5 hrs", out.get(0).text());
+        assertEquals("5 hrs", out.get(1).text());
+    }
+
+    @Test
+    void hybridModeRedistributesHiddenLanguagesInBothSplits() {
+        Data d = data(new Item("Java", 50, "5 hrs"), new Item("PowerShell", 50, "5 hrs"));
+        List<Item> out = WeeklyFocus.compute(d, Set.of("PowerShell"), Mode.HYBRID, 5,
+                Map.of("Rust", 100L, "PowerShell", 900L));
+        assertEquals(50.0, percentOf(out, "Rust"), 1e-9);
+        assertEquals(50.0, percentOf(out, "Java"), 1e-9);
+        assertEquals(2, out.size());
     }
 
     @Test

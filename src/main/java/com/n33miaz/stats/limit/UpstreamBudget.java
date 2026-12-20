@@ -3,6 +3,7 @@ package com.n33miaz.stats.limit;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import reactor.core.publisher.Mono;
+import reactor.util.context.ContextView;
 
 import java.time.Clock;
 
@@ -32,6 +33,19 @@ public class UpstreamBudget {
         this.clock = clock;
     }
 
+    /** Whether the current upstream call is subject to the guest budget reserve. */
+    public static boolean isGuestCall(ContextView context) {
+        return context.hasKey(GUEST_CALL);
+    }
+
+    /**
+     * Marks the calls of {@code fetch} as guest calls when {@code guest} is set. Apply it inside a
+     * cached or shared publisher, whose upstream may outlive its subscribers and their context.
+     */
+    public static <T> Mono<T> attribute(Mono<T> fetch, boolean guest) {
+        return guest ? fetch.contextWrite(context -> context.put(GUEST_CALL, true)) : fetch;
+    }
+
     /**
      * Counts every request of the client whose URL starts with {@code baseUrl}, and skips those
      * of a guest once only the owner's reserve is left.
@@ -42,7 +56,7 @@ public class UpstreamBudget {
                 return next.exchange(request);
             }
             return Mono.deferContextual(context -> {
-                if (!context.hasKey(GUEST_CALL)) {
+                if (!isGuestCall(context)) {
                     record(provider);
                 } else if (!recordForGuest(provider)) {
                     return Mono.error(UsageGuard.skippedCall());
