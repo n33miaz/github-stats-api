@@ -274,12 +274,34 @@ class UsageGuardTest {
     }
 
     @Test
+    void clientAddressIsTheLastHopAcrossMultipleForwardedHeaders() {
+        UsageLimitProperties properties = limits(0, 1, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        bind("guest-demo", "192.0.2.1").addHeader("X-Forwarded-For", "10.0.0.1");
+        assertThat(guard.admit(GITHUB)).isTrue();
+
+        bind("guest-demo", "192.0.2.2").addHeader("X-Forwarded-For", "10.0.0.1");
+        assertThatThrownBy(() -> guard.admit(GITHUB)).isInstanceOf(UsageLimitExceededException.class);
+    }
+
+    @Test
     void forwardedHeaderWithoutAUsableHopFallsBackToThePeerAddress() {
         UsageLimitProperties properties = limits(0, 1, Map.of());
         UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
 
         assertThat(admit(guard, "guest-demo", ",")).isTrue();
         assertThatThrownBy(() -> admit(guard, "guest-demo", "192.0.2.1, "))
+                .isInstanceOf(UsageLimitExceededException.class);
+    }
+
+    @Test
+    void emptyLastForwardedHopFallsBackToThePeerAddress() {
+        UsageLimitProperties properties = limits(0, 1, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        assertThat(admit(guard, "guest-demo", "192.0.2.1,")).isTrue();
+        assertThatThrownBy(() -> admit(guard, "guest-demo", "192.0.2.2,"))
                 .isInstanceOf(UsageLimitExceededException.class);
     }
 

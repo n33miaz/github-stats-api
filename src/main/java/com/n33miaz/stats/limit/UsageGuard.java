@@ -11,6 +11,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -184,10 +185,15 @@ public class UsageGuard {
 
     private String clientAddress(HttpServletRequest request) {
         String header = properties.clientIpHeader();
-        String forwarded = header == null || header.isBlank() ? null : request.getHeader(header);
+        String forwarded = null;
+        if (header != null && !header.isBlank()) {
+            Enumeration<String> values = request.getHeaders(header);
+            while (values != null && values.hasMoreElements()) {
+                forwarded = values.nextElement();
+            }
+        }
         if (forwarded != null) {
-            String[] hops = forwarded.split(",");
-            String last = hops.length == 0 ? "" : hops[hops.length - 1].strip();
+            String last = forwarded.substring(forwarded.lastIndexOf(',') + 1).strip();
             if (!last.isEmpty()) {
                 return last;
             }
