@@ -91,7 +91,8 @@ public class WakaTimeTokenProvider {
                     markFailure(e);
                     return Mono.empty();
                 })
-                .doFinally(signal -> clearInFlight())
+                // Before the result is delivered, so a caller that calls again at once starts a new exchange.
+                .doOnTerminate(this::clearInFlight)
                 .cache();
         inFlight = exchange;
         exchange.subscribe();
