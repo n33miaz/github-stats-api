@@ -7,7 +7,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Sinks;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -145,6 +148,39 @@ class WakaTimeTokenRotationTest {
         assertNextExchangeSendsTheRotatedToken(provider);
     }
 
+    /** The second call runs inside the completion signal of the first, so no scheduling is involved. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"access_token\":\"a1\","})
+    void callMadeOnCompletionStartsANewExchange(String accessToken) {
+        List<Sinks.One<ClientResponse>> exchanges = new CopyOnWriteArrayList<>();
+        WakaTimeTokenProvider provider = provider(WebClient.builder().exchangeFunction(request -> {
+            Sinks.One<ClientResponse> response = Sinks.one();
+            exchanges.add(response);
+            return response.asMono();
+        }));
+        AtomicReference<String> renewed = new AtomicReference<>();
+        provider.accessToken().subscribe(token -> { }, error -> { }, () -> {
+            advance(Duration.ofHours(2));
+            provider.accessToken().subscribe(renewed::set);
+        });
+        assertThat(exchanges).hasSize(1);
+
+        exchanges.get(0).tryEmitValue(tokenResponse(
+                accessToken + "\"refresh_token\":\"rotated\",\"expires_in\":3600"));
+        assertThat(exchanges).hasSize(2);
+
+        exchanges.get(1).tryEmitValue(tokenResponse(
+                "\"access_token\":\"a2\",\"refresh_token\":\"rotated-2\",\"expires_in\":3600"));
+        assertThat(renewed.get()).isEqualTo("a2");
+    }
+
+    private static ClientResponse tokenResponse(String jsonFields) {
+        return ClientResponse.create(HttpStatus.OK)
+                .header("Content-Type", "application/json")
+                .body("{" + jsonFields + "}")
+                .build();
+    }
+
     private void assertNextExchangeSendsTheRotatedToken(WakaTimeTokenProvider provider) {
         respondWith("\"access_token\":\"a2\",\"refresh_token\":\"rotated-2\",\"expires_in\":3600");
         assertThat(token(provider)).isEqualTo("a2");
@@ -165,6 +201,10 @@ class WakaTimeTokenRotationTest {
     }
 
     private WakaTimeTokenProvider provider() {
+        return provider(WebClient.builder());
+    }
+
+    private WakaTimeTokenProvider provider(WebClient.Builder webClientBuilder) {
         properties.setClientId("fake-client");
         properties.setClientSecret("fake-secret");
         properties.setRefreshToken("initial");
@@ -175,6 +215,6 @@ class WakaTimeTokenRotationTest {
             @Override public Clock withZone(java.time.ZoneId zone) { return this; }
             @Override public Instant instant() { return now.get(); }
         };
-        return new WakaTimeTokenProvider(properties, WebClient.builder(), clock);
+        return new WakaTimeTokenProvider(properties, webClientBuilder, clock);
     }
 }
