@@ -80,7 +80,8 @@ public class LastFmService implements MusicSource {
     // MÉTODO PRINCIPAL — Dashboard
     // =========================================================
     @Override
-    public Mono<MusicDashboardData> getDashboardData(String username, String period) {
+    public Mono<MusicDashboardData> getDashboardData(String username, String rawPeriod) {
+        String period = normalizePeriod(rawPeriod);
         Mono<StaticDashboardData> staticDataMono = getCachedStaticData(username, period);
 
         Mono<TrackInfo> recentTrackMono = getRecentTrackWithFallback(username);
@@ -131,6 +132,11 @@ public class LastFmService implements MusicSource {
         if (fresh != null) fresh.put(username, track);
         if (shadow != null) shadow.put(username, track);
         if (sourceHealth.isOwner(username)) sourceHealth.success(CacheConfig.LASTFM_RECENT);
+    }
+
+    /** Unknown periods use the 7-day window, so they must also share its cache entry. */
+    private static String normalizePeriod(String period) {
+        return period != null && KNOWN_PERIODS.contains(period) ? period : "7day";
     }
 
     private boolean isTrackedStatic(String username, String period) {
@@ -429,7 +435,8 @@ public class LastFmService implements MusicSource {
 
     // --- REFRESH ---
     @Override
-    public Mono<Void> refreshDashboardData(String username, String period) {
+    public Mono<Void> refreshDashboardData(String username, String rawPeriod) {
+        String period = normalizePeriod(rawPeriod);
         return fetchStaticDataFromApi(username, period)
                 .doOnError(e -> recordStaticFailure(username, period, e))
                 .then(getRecentTrack(username)

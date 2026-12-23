@@ -128,6 +128,18 @@ class LastFmServiceTests {
                 .allSatisfy(item -> assertThat(item.imageBase64()).startsWith("data:image/svg+xml;base64,"));
     }
 
+    @Test
+    void unknownPeriodSharesTheSevenDayCacheEntry() {
+        LastFmService service = createService(() -> ClientResponse.create(HttpStatus.NOT_FOUND).build());
+
+        service.getDashboardData(USER, "arbitrary-period-1").block(TIMEOUT);
+
+        var cache = ((SimpleCacheManager) ReflectionTestUtils.getField(service, "cacheManager"))
+                .getCache(CacheConfig.LASTFM_STATIC);
+        assertThat(cache.get(USER + "_arbitrary-period-1")).isNull();
+        assertThat(cache.get(USER + "_7day")).isNotNull();
+    }
+
     private LastFmService createService(Supplier<ClientResponse> coverResponse) {
         WebClient.Builder builder = WebClient.builder().exchangeFunction(request -> {
             if ("covers.example.test".equals(request.url().getHost())) {
