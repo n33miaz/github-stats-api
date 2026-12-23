@@ -72,6 +72,13 @@ class CoverImageLoaderListsTest {
     }
 
     @Test
+    void initialsSkipCharactersIllegalInXml() {
+        assertThat(CoverImageLoader.initials("\uD83D\u0001abc \uFFFEdef")).isEqualTo("AD");
+        assertThat(CoverImageLoader.initials("\uDE00\u0000")).isEqualTo("?");
+        assertThat(CoverImageLoader.initials("\uD801\uDC28bc <x>")).isEqualTo("\uD801\uDC00X");
+    }
+
+    @Test
     void resubscribingDoesNotReuseTheExclusionSets() {
         CoverImageLoader loader = loader(Duration.ZERO);
         var lists = loader.resolveLists(List.of(album("Al", "Ar", "https://c.test/a1")),

@@ -45,7 +45,7 @@ public class TypingService {
         List<String> lines = new ArrayList<>();
         if (raw != null) {
             for (String part : raw.split(";")) {
-                String line = sanitize(part).strip();
+                String line = SvgText.stripInvalidXml(part).strip();
                 if (line.isEmpty()) {
                     continue;
                 }
@@ -470,21 +470,6 @@ public class TypingService {
                 default -> out.append(c);
             }
         }
-        return out.toString();
-    }
-
-    /** Drops characters that are not allowed in XML 1.0 documents. */
-    private static String sanitize(String s) {
-        StringBuilder out = new StringBuilder(s.length());
-        s.codePoints().forEach(cp -> {
-            boolean ok = cp == 0x9 || cp == 0xA || cp == 0xD
-                    || (cp >= 0x20 && cp <= 0xD7FF)
-                    || (cp >= 0xE000 && cp <= 0xFFFD && cp != 0xFFFE)
-                    || (cp >= 0x10000 && cp <= 0x10FFFF);
-            if (ok) {
-                out.appendCodePoint(cp);
-            }
-        });
         return out.toString();
     }
 

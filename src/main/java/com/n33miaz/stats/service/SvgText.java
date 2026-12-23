@@ -12,20 +12,43 @@ final class SvgText {
     private SvgText() {
     }
 
+    /** Escapes markup and drops characters that would make the document invalid. */
     static String escapeHtml(String s) {
         if (s == null)
             return "";
-        return s.replace("&", "&amp;")
+        return stripInvalidXml(s).replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\"", "&quot;")
                 .replace("'", "&apos;");
     }
 
+    /** Drops characters that are not allowed in XML 1.0 documents, lone surrogates included. */
+    static String stripInvalidXml(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        s.codePoints().forEach(cp -> {
+            boolean ok = cp == 0x9 || cp == 0xA || cp == 0xD
+                    || (cp >= 0x20 && cp <= 0xD7FF)
+                    || (cp >= 0xE000 && cp <= 0xFFFD)
+                    || cp >= 0x10000;
+            if (ok) {
+                out.appendCodePoint(cp);
+            }
+        });
+        return out.toString();
+    }
+
     static String truncate(String text, int max) {
         if (text == null)
             return "";
-        return text.length() > max ? text.substring(0, max) + "..." : text;
+        return text.length() > max ? prefix(text, max) + "..." : text;
+    }
+
+    /** First {@code end} chars, or one less when the cut would split a surrogate pair. */
+    private static String prefix(String text, int end) {
+        boolean splitsPair = end > 0 && end < text.length()
+                && Character.isSurrogatePair(text.charAt(end - 1), text.charAt(end));
+        return text.substring(0, splitsPair ? end - 1 : end);
     }
 
     static String kFormatter(int num) {
@@ -46,7 +69,7 @@ final class SvgText {
                 if (lines.size() >= maxLines) {
                     String lastLine = lines.get(lines.size() - 1);
                     if (lastLine.length() > 3)
-                        lines.set(lines.size() - 1, lastLine.substring(0, lastLine.length() - 3) + "...");
+                        lines.set(lines.size() - 1, prefix(lastLine, lastLine.length() - 3) + "...");
                     return lines;
                 }
             }
@@ -78,7 +101,8 @@ final class SvgText {
     static String capitalizeTitle(String text) {
         if (text == null || text.isEmpty())
             return "";
-        return text.substring(0, 1).toUpperCase() + text.substring(1);
+        int first = text.offsetByCodePoints(0, 1);
+        return text.substring(0, first).toUpperCase() + text.substring(first);
     }
 
     static String formatDurationShort(long totalSeconds) {
