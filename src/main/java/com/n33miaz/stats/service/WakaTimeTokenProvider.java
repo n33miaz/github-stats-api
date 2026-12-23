@@ -159,16 +159,20 @@ public class WakaTimeTokenProvider {
             throw new IllegalStateException("token response without access_token");
         }
         Instant now = clock.instant();
-        current = new AccessToken(response.accessToken(), now, expiry(response, now));
         if (StringUtils.hasText(response.refreshToken())) {
             refreshToken = response.refreshToken();
         }
+        current = new AccessToken(response.accessToken(), now, expiry(response, now));
         return current.value();
     }
 
     private Instant expiry(TokenResponse response, Instant now) {
         if (response.expiresIn() != null && response.expiresIn() > 0) {
-            return now.plusSeconds(response.expiresIn());
+            try {
+                return now.plusSeconds(response.expiresIn());
+            } catch (RuntimeException ignored) {
+                // out of range: fall through to the configured default
+            }
         }
         if (StringUtils.hasText(response.expiresAt())) {
             try {
