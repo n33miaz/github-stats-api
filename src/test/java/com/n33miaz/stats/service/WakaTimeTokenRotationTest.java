@@ -55,7 +55,12 @@ class WakaTimeTokenRotationTest {
     void rotatedRefreshTokenSurvivesAnOutOfRangeExpiry() {
         WakaTimeTokenProvider provider = provider();
         responseJson.set("{\"access_token\":\"a1\",\"refresh_token\":\"rotated\",\"expires_in\":9223372036854775807}");
-        provider.accessToken().block(Duration.ofSeconds(10));
+        assertThat(provider.accessToken().block(Duration.ofSeconds(10))).isEqualTo("a1");
+        assertThat(requestBodies).hasSize(1);
+
+        now.set(now.get().plus(Duration.ofMinutes(30)));
+        assertThat(provider.accessToken().block(Duration.ofSeconds(10))).isEqualTo("a1");
+        assertThat(requestBodies).hasSize(1);
 
         now.set(now.get().plus(Duration.ofHours(1)));
         responseJson.set("{\"access_token\":\"a2\",\"refresh_token\":\"rotated-2\",\"expires_in\":3600}");
