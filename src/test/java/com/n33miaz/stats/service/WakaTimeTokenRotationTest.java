@@ -5,6 +5,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import java.io.IOException;
@@ -27,6 +29,12 @@ class WakaTimeTokenRotationTest {
     private final List<String> requestBodies = new CopyOnWriteArrayList<>();
     private final AtomicReference<String> responseJson = new AtomicReference<>();
     private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+    private final WakaTimeOAuthProperties properties = new WakaTimeOAuthProperties() {
+        @Override
+        public boolean isConfigured() {
+            return true;
+        }
+    };
     private HttpServer server;
 
     @BeforeEach
@@ -70,13 +78,93 @@ class WakaTimeTokenRotationTest {
         assertThat(requestBodies.get(1)).contains("refresh_token=rotated");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"expires_in\":\"soon\"",
+            "\"expires_in\":99999999999999999999",
+            "\"expires_in\":{}",
+            "\"expires_at\":{}"})
+    void rotatedRefreshTokenSurvivesAnUnreadableLifetime(String lifetime) {
+        WakaTimeTokenProvider provider = provider();
+        respondWith("\"access_token\":\"a1\",\"refresh_token\":\"rotated\"," + lifetime);
+        assertThat(token(provider)).isEqualTo("a1");
+
+        advance(properties.getDefaultTokenTtl());
+        assertNextExchangeSendsTheRotatedToken(provider);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"access_token\":\"\",", "\"access_token\":{},"})
+    void rotatedRefreshTokenSurvivesAnInvalidAccessToken(String accessToken) {
+        WakaTimeTokenProvider provider = provider();
+        respondWith(accessToken + "\"refresh_token\":\"rotated\",\"expires_in\":3600");
+        assertThat(token(provider)).isNull();
+
+        advance(properties.getRetryAfterFailure());
+        assertNextExchangeSendsTheRotatedToken(provider);
+    }
+
+    @Test
+    void refreshTokenIsStoredBeforeTheExpiryIsComputed() {
+        properties.setDefaultTokenTtl(Duration.ofSeconds(Long.MAX_VALUE));
+        WakaTimeTokenProvider provider = provider();
+        respondWith("\"access_token\":\"a1\",\"refresh_token\":\"rotated\"");
+        assertThat(token(provider)).isNull();
+
+        advance(properties.getRetryAfterFailure());
+        assertNextExchangeSendsTheRotatedToken(provider);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"expires_in\":31000000000000000", "\"expires_at\":\"9999-12-31T23:59:59Z\""})
+    void reportedLifetimeIsCapped(String lifetime) {
+        WakaTimeTokenProvider provider = provider();
+        respondWith("\"access_token\":\"a1\",\"refresh_token\":\"rotated\"," + lifetime);
+        assertThat(token(provider)).isEqualTo("a1");
+
+        advance(Duration.ofDays(364));
+        assertThat(token(provider)).isEqualTo("a1");
+        assertThat(requestBodies).hasSize(1);
+
+        advance(Duration.ofDays(1));
+        assertNextExchangeSendsTheRotatedToken(provider);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"7200", "\"7200\"", "7200.5"})
+    void readableLifetimeIsHonored(String expiresIn) {
+        WakaTimeTokenProvider provider = provider();
+        respondWith("\"access_token\":\"a1\",\"refresh_token\":\"rotated\",\"expires_in\":" + expiresIn);
+        assertThat(token(provider)).isEqualTo("a1");
+
+        advance(Duration.ofMinutes(118));
+        assertThat(token(provider)).isEqualTo("a1");
+        assertThat(requestBodies).hasSize(1);
+
+        advance(Duration.ofMinutes(2));
+        assertNextExchangeSendsTheRotatedToken(provider);
+    }
+
+    private void assertNextExchangeSendsTheRotatedToken(WakaTimeTokenProvider provider) {
+        respondWith("\"access_token\":\"a2\",\"refresh_token\":\"rotated-2\",\"expires_in\":3600");
+        assertThat(token(provider)).isEqualTo("a2");
+        assertThat(requestBodies).hasSize(2);
+        assertThat(requestBodies.get(1)).endsWith("&refresh_token=rotated");
+    }
+
+    private void respondWith(String jsonFields) {
+        responseJson.set("{" + jsonFields + "}");
+    }
+
+    private void advance(Duration duration) {
+        now.set(now.get().plus(duration));
+    }
+
+    private static String token(WakaTimeTokenProvider provider) {
+        return provider.accessToken().block(Duration.ofSeconds(10));
+    }
+
     private WakaTimeTokenProvider provider() {
-        WakaTimeOAuthProperties properties = new WakaTimeOAuthProperties() {
-            @Override
-            public boolean isConfigured() {
-                return true;
-            }
-        };
         properties.setClientId("fake-client");
         properties.setClientSecret("fake-secret");
         properties.setRefreshToken("initial");
