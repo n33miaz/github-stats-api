@@ -10,6 +10,7 @@ import com.n33miaz.stats.service.WakaTimeService;
 import com.n33miaz.stats.service.WakaTimeService.Timed;
 import com.n33miaz.stats.service.MusicService;
 import com.n33miaz.stats.service.ShowcaseCatalog;
+import com.n33miaz.stats.theme.BannerTheme;
 import com.n33miaz.stats.theme.ElementColors;
 import com.n33miaz.stats.theme.Themes;
 
@@ -58,7 +59,6 @@ public class StatsController {
     static final String DEFAULT_BANNER_TITLE = "Project Title";
     static final String DEFAULT_BANNER_SUBTITLE = "Project subtitle";
     static final String DEFAULT_BANNER_TAG = "Project";
-    static final String DEFAULT_BANNER_LINK = "https://github.com/TCC-DS-2025";
 
     private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)", Pattern.CASE_INSENSITIVE);
     private static final Set<String> TIME_ZONES = ZoneId.getAvailableZoneIds();
@@ -268,15 +268,17 @@ public class StatsController {
     private Mono<SvgService.SvgMergeItem> showcaseBanner(ShowcaseCatalog.RepoRef repo, String icon,
             Map<String, String> colors, AtomicBoolean degraded) {
         if (repo == null) {
-            return bannerIcon(icon, SvgService.BANNER_ICON_BOOK, degraded)
+            BannerTheme neutral = BannerTheme.NEUTRAL;
+            return bannerIcon(icon, neutral, degraded)
                     .map(resolved -> new SvgService.SvgMergeItem(
                             svgService.generateProjectBanner(DEFAULT_BANNER_TITLE, DEFAULT_BANNER_SUBTITLE,
-                                    DEFAULT_BANNER_TAG, colors, DEFAULT_BANNER_LINK, resolved),
-                            DEFAULT_BANNER_LINK));
+                                    DEFAULT_BANNER_TAG, neutral.withDefaults(colors), neutral.link(), resolved),
+                            neutral.link()));
         }
+        BannerTheme bannerTheme = BannerTheme.of(repo.name());
         String url = "https://github.com/" + repo.owner() + "/" + repo.name();
         return githubService.fetchRepository(repo.owner(), repo.name())
-                .flatMap(r -> bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM, degraded)
+                .flatMap(r -> bannerIcon(icon, bannerTheme, degraded)
                         .map(resolved -> new SvgService.SvgMergeItem(
                                 svgService.generateProjectBanner(
                                         r.name(),
@@ -284,7 +286,7 @@ public class StatsController {
                                                 : r.description(),
                                         r.primaryLanguage() == null ? DEFAULT_BANNER_TAG
                                                 : r.primaryLanguage().name(),
-                                        colors, url, resolved),
+                                        bannerTheme.withDefaults(colors), url, resolved),
                                 url)))
                 .switchIfEmpty(Mono.defer(() -> plainBanner(repo, icon, url, colors, degraded)))
                 .onErrorResume(e -> plainBanner(repo, icon, url, colors, degraded));
@@ -293,24 +295,26 @@ public class StatsController {
     private Mono<SvgService.SvgMergeItem> plainBanner(ShowcaseCatalog.RepoRef repo, String icon, String url,
             Map<String, String> colors, AtomicBoolean degraded) {
         degraded.set(true);
-        return bannerIcon(icon, SvgService.BANNER_ICON_MONOGRAM, degraded)
+        BannerTheme bannerTheme = BannerTheme.of(repo.name());
+        return bannerIcon(icon, bannerTheme, degraded)
                 .map(resolved -> new SvgService.SvgMergeItem(
                         svgService.generateProjectBanner(repo.name(), DEFAULT_BANNER_SUBTITLE, DEFAULT_BANNER_TAG,
-                                colors, url, resolved),
+                                bannerTheme.withDefaults(colors), url, resolved),
                         url));
     }
 
     /**
-     * Resolves a requested banner icon: none, book and monogram pass through, any other value is a
-     * badge icon name (same pipeline and fallbacks as the badges). An unknown icon draws none.
+     * Resolves a requested banner icon: none and monogram pass through, any other value is a badge
+     * icon name (same pipeline and fallbacks as the badges). An unknown icon draws none. The book
+     * belongs to the lumilivre theme; asked for elsewhere, the theme's own symbol is drawn.
      */
-    private Mono<String> bannerIcon(String requested, String defaultIcon, AtomicBoolean degraded) {
-        if (requested == null || requested.isBlank()) {
-            return Mono.just(defaultIcon);
+    private Mono<String> bannerIcon(String requested, BannerTheme bannerTheme, AtomicBoolean degraded) {
+        if (requested == null || requested.isBlank()
+                || SvgService.BANNER_ICON_BOOK.equalsIgnoreCase(requested.trim())) {
+            return Mono.just(bannerTheme.icon());
         }
         String name = requested.trim();
-        for (String keyword : List.of(SvgService.BANNER_ICON_NONE, SvgService.BANNER_ICON_BOOK,
-                SvgService.BANNER_ICON_MONOGRAM)) {
+        for (String keyword : List.of(SvgService.BANNER_ICON_NONE, SvgService.BANNER_ICON_MONOGRAM)) {
             if (keyword.equalsIgnoreCase(name)) {
                 return Mono.just(keyword);
             }
@@ -354,18 +358,20 @@ public class StatsController {
             @Parameter(description = "Cor do título") @RequestParam(required = false) String title_color,
             @Parameter(description = "Cor do texto") @RequestParam(required = false) String text_color,
             @Parameter(description = "Color preset: n33miaz, light, tokyonight, dracula, nord") @RequestParam(required = false) String theme,
-            @Parameter(description = "Icon: none, book (default), monogram or a badge icon name; an unknown name draws none") @RequestParam(required = false) String icon,
+            @Parameter(description = "Symbol: monogram (default), none or a badge icon name; an unknown name draws none. book is the default of repositories named lumilivre* and only available to them") @RequestParam(required = false) String icon,
             @Parameter(description = BORDER_DESCRIPTION) @RequestParam(required = false) Boolean border,
             @Parameter(description = "Border colour (hex)") @RequestParam(required = false) String border_color,
+            @Parameter(description = "Repository the banner is for, name or owner/name; it selects the banner theme (default: the title)") @RequestParam(required = false) String repo,
             @Parameter(hidden = true) @RequestParam Map<String, String> query) {
         boolean noBorder = borders.hide(border, null, border_color);
         String frameColor = requestColors(query, theme, null, null, null, null, border_color).getOrDefault("border_color", "30363d");
 
-        Map<String, String> colors = requestColors(query, theme, title_color, null, text_color, null, null);
+        BannerTheme bannerTheme = BannerTheme.of(repo == null || repo.isBlank() ? title : repo);
+        Map<String, String> colors = bannerTheme.withDefaults(
+                requestColors(query, theme, title_color, null, text_color, null, null));
+        String linkUrl = bannerTheme.link();
 
-        String linkUrl = DEFAULT_BANNER_LINK;
-
-        return bannerIcon(icon, SvgService.BANNER_ICON_BOOK, new AtomicBoolean()).map(resolved -> createSvgResponse(
+        return bannerIcon(icon, bannerTheme, new AtomicBoolean()).map(resolved -> createSvgResponse(
                 noBorder ? svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl, resolved)
                         : svgService.withFrame(svgService.generateProjectBanner(title, subtitle, tag, colors, linkUrl,
                                 resolved), frameColor, 12),

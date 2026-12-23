@@ -12,7 +12,8 @@ import java.util.List;
  * {@code name} belongs to the profile owner. One request renders at most
  * {@code showcase.max-pins} pins of a preset (default 6). The optional
  * {@code icon} is {@code none}, {@code book}, {@code monogram} or a badge icon
- * name; without it a repository banner uses the monogram.
+ * name; without it the banner uses the monogram. The book is the default of
+ * repositories named {@code lumilivre*} and is only drawn for them.
  *
  * <pre>
  * showcase.default-preset=featured
