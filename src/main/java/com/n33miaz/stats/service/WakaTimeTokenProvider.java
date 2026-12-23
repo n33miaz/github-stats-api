@@ -38,6 +38,9 @@ public class WakaTimeTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(WakaTimeTokenProvider.class);
 
+    /** Longest time a token is reused, whatever lifetime the token endpoint reports. */
+    private static final Duration MAX_REPORTED_LIFETIME = Duration.ofDays(365);
+
     private final WakaTimeOAuthProperties properties;
     private final WebClient webClient;
     private final Clock clock;
@@ -155,33 +158,44 @@ public class WakaTimeTokenProvider {
     }
 
     private synchronized String store(TokenResponse response) {
-        if (!StringUtils.hasText(response.accessToken())) {
-            throw new IllegalStateException("token response without access_token");
-        }
-        Instant now = clock.instant();
+        // The previous refresh token may already be retired, so keep the new one before anything can fail.
         if (StringUtils.hasText(response.refreshToken())) {
             refreshToken = response.refreshToken();
         }
-        current = new AccessToken(response.accessToken(), now, expiry(response, now));
+        String accessToken = text(response.accessToken());
+        if (!StringUtils.hasText(accessToken)) {
+            throw new IllegalStateException("token response without access_token");
+        }
+        Instant now = clock.instant();
+        current = new AccessToken(accessToken, now, expiry(response, now));
         return current.value();
     }
 
     private Instant expiry(TokenResponse response, Instant now) {
-        if (response.expiresIn() != null && response.expiresIn() > 0) {
-            try {
-                return now.plusSeconds(response.expiresIn());
-            } catch (RuntimeException ignored) {
-                // out of range: fall through to the configured default
-            }
+        Instant reported = reportedExpiry(response, now);
+        if (reported == null) return now.plus(properties.getDefaultTokenTtl());
+        Instant latest = now.plus(MAX_REPORTED_LIFETIME);
+        return reported.isBefore(latest) ? reported : latest;
+    }
+
+    /** Returns null when the response carries no usable lifetime. */
+    private static Instant reportedExpiry(TokenResponse response, Instant now) {
+        try {
+            long seconds = (long) Double.parseDouble(text(response.expiresIn()));
+            if (seconds > 0) return now.plusSeconds(seconds);
+        } catch (RuntimeException ignored) {
+            // missing, unreadable or out of range: fall through to expires_at
         }
-        if (StringUtils.hasText(response.expiresAt())) {
-            try {
-                return OffsetDateTime.parse(response.expiresAt()).toInstant();
-            } catch (RuntimeException ignored) {
-                // fall through to the configured default
-            }
+        try {
+            return OffsetDateTime.parse(text(response.expiresAt())).toInstant();
+        } catch (RuntimeException ignored) {
+            return null;
         }
-        return now.plus(properties.getDefaultTokenTtl());
+    }
+
+    /** Text of a JSON string or number; empty for a missing or any other value. */
+    private static String text(Object value) {
+        return value instanceof String || value instanceof Number ? value.toString() : "";
     }
 
     private synchronized void markFailure(Throwable e) {
@@ -202,11 +216,12 @@ public class WakaTimeTokenProvider {
     private record AccessToken(String value, Instant issuedAt, Instant expiresAt) {
     }
 
+    /** Loosely typed so that an unexpected value elsewhere never discards the refresh token. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     record TokenResponse(
-            @JsonProperty("access_token") String accessToken,
+            @JsonProperty("access_token") Object accessToken,
             @JsonProperty("refresh_token") String refreshToken,
-            @JsonProperty("expires_in") Long expiresIn,
-            @JsonProperty("expires_at") String expiresAt) {
+            @JsonProperty("expires_in") Object expiresIn,
+            @JsonProperty("expires_at") Object expiresAt) {
     }
 }
