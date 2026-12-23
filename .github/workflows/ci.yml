@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -27,6 +28,48 @@ jobs:
           cache: maven
       - name: Build and test
         run: ./mvnw -B verify
+      - name: Compare profile cards with the base branch
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          APPROVAL_PREFIX: visual-aprovado-
+          APPROVAL_SHA_LENGTH: "12"
+        run: bash .github/scripts/compare-profile-cards.sh
+      - name: Render before and after images
+        if: always() && hashFiles('target/visual-diff/*.html') != ''
+        shell: bash
+        run: |
+          if ! command -v google-chrome >/dev/null; then
+            echo "::error::google-chrome is not available; the artifact has no before and after images."
+            exit 1
+          fi
+          rm -f target/visual-diff/*.png
+          failed=0
+          for page in target/visual-diff/*.html; do
+            png="${page%.html}.png"
+            chrome_status=0
+            rendered=$(google-chrome --headless=new --no-sandbox --disable-gpu --allow-file-access-from-files --hide-scrollbars \
+              --timeout=10000 --window-size=960,1200 --dump-dom --screenshot="$PWD/$png" "file://$PWD/$page") \
+              || chrome_status=$?
+            if [ "$chrome_status" -ne 0 ] || [ ! -s "$png" ] || [ "$(head -c 8 "$png" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+              echo "::error file=$page::no PNG image was rendered for $page (google-chrome exit $chrome_status)"
+              failed=$((failed + 1))
+            elif ! grep -Fq '<body data-render-status="ready">' <<< "$rendered"; then
+              echo "::error file=$page::the visual comparison did not finish successfully. See the decode or rendering error in the artifact."
+              failed=$((failed + 1))
+            fi
+          done
+          if [ "$failed" -gt 0 ]; then exit 1; fi
+      - name: Upload before and after images
+        if: always() && hashFiles('target/visual-diff/*.svg') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profile-visual-diff
+          path: target/visual-diff/
+          retention-days: 14
 
   secrets-scan:
     name: secrets-scan

@@ -2,3 +2,4 @@
 *.cmd text eol=crlf
 /src/test/resources/snapshots/** text eol=lf
 /src/test/resources/typing/** text eol=lf
+/src/test/resources/visual/** -text
