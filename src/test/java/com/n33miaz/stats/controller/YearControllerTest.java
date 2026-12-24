@@ -125,6 +125,21 @@ class YearControllerTest {
     }
 
     @Test
+    void onlyAValidBorderColourTurnsTheBorderOn() throws Exception {
+        for (String invalid : List.of("invalid", "#12", " ", "\"/><script>")) {
+            assertThat(perform(year().param("border_color", invalid)).getContentAsString()).as(invalid)
+                    .isEqualTo(perform(year()).getContentAsString()).doesNotContain(BORDER_SHOWN);
+        }
+        assertThat(perform(year().param("border_color", "#fedcba")).getContentAsString()).contains(BORDER_SHOWN);
+        assertThat(perform(year().param("border_color", "invalid").param("border", "true")).getContentAsString())
+                .contains(BORDER_SHOWN);
+        assertThat(perform(year().param("border_color", "invalid").param("hide_border", "false")).getContentAsString())
+                .contains(BORDER_SHOWN);
+        assertThat(perform(year().param("border_color", "fedcba").param("hide_border", "true")).getContentAsString())
+                .doesNotContain(BORDER_SHOWN);
+    }
+
+    @Test
     void theUtcDayAheadOfTheLocalDateIsCounted() throws Exception {
         when(clock.instant()).thenReturn(Instant.parse("2026-12-01T01:00:00Z"));
         when(githubService.fetchContributions(anyString())).thenReturn(Mono.just(calendar("2026-12-01", 7)));
@@ -154,6 +169,22 @@ class YearControllerTest {
 
             assertThat(response.getContentAsString()).contains("Loading Year in Review...");
             assertThat(response.getHeader("Cache-Control")).isEqualTo("public, max-age=5");
+        }
+    }
+
+    @Test
+    void loadingCardHonoursTheMotionOptions() throws Exception {
+        for (Mono<GithubContributionResponse> failure : List.of(Mono.<GithubContributionResponse>empty(),
+                Mono.<GithubContributionResponse>error(new IllegalStateException("down")))) {
+            when(githubService.fetchContributions(anyString())).thenReturn(failure);
+
+            MockHttpServletResponse still = perform(year().param("animation", "none"));
+            assertThat(still.getContentAsString()).contains("Loading Year in Review...")
+                    .doesNotContain("animation", "@keyframes");
+            assertThat(still.getHeader("Cache-Control")).isEqualTo("public, max-age=5");
+
+            assertThat(perform(year()).getContentAsString()).contains("animation: pulse",
+                    "@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }");
         }
     }
 }

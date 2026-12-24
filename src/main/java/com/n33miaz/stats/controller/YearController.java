@@ -90,7 +90,7 @@ public class YearController {
                 seconds(duration), custom_title, color(bg_color, preset, "bg_color"), title,
                 color(text_color, preset, "text_color"), color(bar_color, preset, "icon_color"),
                 hexOr(best_color, title), color(border_color, preset, "border_color"),
-                borders.hide(flag(border), flag(hide_border), border_color));
+                borders.hide(flag(border), flag(hide_border), hexOr(border_color, null)));
 
         if (username == null || username.isBlank()) {
             return Mono.just(svgResponse(yearService.renderNotice("Missing parameter: username", options),
@@ -117,7 +117,9 @@ public class YearController {
         Map<String, String> colors = Map.of("bg_color", o.bg(), "text_color", o.text(), "border_color", o.border(),
                 "title_color", o.titleColor());
         return svgResponse(svgService.generateLoadingCard("Loading Year in Review...", YearService.WIDTH,
-                YearService.HEIGHT, colors, o.hideBorder()), RETRY_SECONDS);
+                YearService.HEIGHT, colors, o.hideBorder(),
+                o.animation() == YearService.Animation.NONE ? SvgService.LoadingMotion.NONE
+                        : SvgService.LoadingMotion.REDUCIBLE), RETRY_SECONDS);
     }
 
     private static String color(String requested, Map<String, String> preset, String name) {
