@@ -17,6 +17,17 @@ A Java service that turns GitHub, WakaTime and music data into SVG cards, for de
 
 **Status:** running at [github-stats-api-rfi2.onrender.com](https://github-stats-api-rfi2.onrender.com/swagger-ui/index.html). That instance is on a free plan and serves only the profile [`@n33miaz`](https://github.com/n33miaz); other user names get a card that explains the limit. To use it for another profile, [run your own](#quick-start).
 
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.svg">
+  <img width="800" alt="An image link in a README turns into a card with GitHub stats and a rank ring" src=".github/assets/demo-light.svg">
+</picture>
+
+<sub>Drawing with sample numbers.</sub>
+
+</div>
+
 ## Gallery
 
 Every image below is the answer of an endpoint. The data cards use sample data, and the test suite compares them with the output of the service.
