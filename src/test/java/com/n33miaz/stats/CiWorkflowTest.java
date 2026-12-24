@@ -40,6 +40,17 @@ class CiWorkflowTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void gatesCiOkOnAnImageBuildThatAlwaysRuns() throws IOException {
+        Map<String, Map<String, Object>> jobs = (Map<String, Map<String, Object>>) workflow().get("jobs");
+        assertThat((List<String>) jobs.get("ci-ok").get("needs")).contains("image");
+        Map<String, Object> image = jobs.get("image");
+        assertThat(image).doesNotContainKeys("if", "needs", "continue-on-error");
+        assertThat((List<Map<String, Object>>) image.get("steps"))
+                .anySatisfy(s -> assertThat(String.valueOf(s.get("run"))).startsWith("docker build "));
+    }
+
+    @Test
     void passesEventDataToScriptsOnlyThroughTheEnvironment() throws IOException {
         for (Map<String, Object> step : buildSteps()) {
             assertThat(String.valueOf(step.getOrDefault("run", ""))).as("run of %s", step.get("name"))
