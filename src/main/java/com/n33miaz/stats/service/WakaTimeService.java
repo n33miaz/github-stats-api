@@ -42,8 +42,16 @@ public class WakaTimeService {
 
     private static final Logger log = LoggerFactory.getLogger(WakaTimeService.class);
 
-    /** A WakaTime payload together with the moment it was fetched. */
-    public record Timed<T>(T data, Instant fetchedAt) {
+    /**
+     * A WakaTime payload together with the moment it was fetched.
+     *
+     * @param retryAt when to ask again for data that could not be read (then {@code data} is
+     *        null), or null when the data is known
+     */
+    public record Timed<T>(T data, Instant fetchedAt, Instant retryAt) {
+        public Timed(T data, Instant fetchedAt) {
+            this(data, fetchedAt, null);
+        }
     }
 
     @Value("${wakatime.api-key}")
@@ -58,6 +66,9 @@ public class WakaTimeService {
 
     @Value("${wakatime.stale-after:24h}")
     private Duration staleAfter = Duration.ofHours(24);
+
+    @Value("${wakatime.missing-data-retry:1m}")
+    private Duration missingDataRetry = Duration.ofMinutes(1);
 
     @Value("${wakatime.notice-zone:${app.timezone:America/Sao_Paulo}}")
     private ZoneId noticeZone = ZoneId.of("America/Sao_Paulo");
@@ -144,12 +155,15 @@ public class WakaTimeService {
 
     /** "data from &lt;date&gt;" when the payload is older than the threshold, null when fresh. */
     public String dataAgeNotice(Timed<?> timed) {
+        if (timed == null || timed.fetchedAt() == null) return null;
         Duration timeUntilStale = timeUntilStale(timed);
         if (timeUntilStale == null || !timeUntilStale.isNegative()) return null;
         return "data from " + DateTimeFormatter.ISO_LOCAL_DATE.format(timed.fetchedAt().atZone(noticeZone));
     }
 
+    /** How long a card drawn from {@code timed} stays valid; missing data only until the next try. */
     public Duration timeUntilStale(Timed<?> timed) {
+        if (timed != null && timed.retryAt() != null) return Duration.between(clock.instant(), timed.retryAt());
         if (timed == null || timed.fetchedAt() == null) return null;
         return Duration.between(clock.instant(), timed.fetchedAt().plus(staleAfter));
     }
@@ -158,6 +172,7 @@ public class WakaTimeService {
      * 1. Fresh cache hit → retorna direto.
      * 2. Tenta fetch real (com timeout curto).
      * 3. Em erro: cai no shadow cache (mesmo que stale).
+     * 4. Without a shadow copy: empty when the profile has no data to show, else a value with {@code retryAt}.
      */
     private <T> Mono<Timed<T>> readThrough(String freshName, String shadowName, String key, boolean tracked,
                                            Predicate<Object> usable, Mono<Timed<T>> fetcher) {
@@ -170,20 +185,30 @@ public class WakaTimeService {
         if (cached != null) return Mono.just(cached);
 
         return UsageGuard.gate(guard, UpstreamBudget.Provider.WAKATIME, fetcher)
+                .switchIfEmpty(Mono.defer(() -> fallback(shadowName, shadowKey, usable, false)))
                 .onErrorResume(err -> {
                     log.warn("WakaTime fetch failed ({}/{}): {} — tentando shadow cache",
                             freshName, key, err.getMessage());
                     if (tracked && !UsageGuard.skipped(err)) sourceHealth.failure(freshName, shadowKey, err);
-                    return Mono.empty();
-                })
-                .switchIfEmpty(Mono.defer(() -> {
-                    Timed<T> stale = lookup(shadowName, shadowKey, usable);
-                    if (stale != null) {
-                        log.info("    ↳ servindo dado stale de {}", shadowName);
-                        return Mono.just(stale);
-                    }
-                    return Mono.empty();
-                }));
+                    return fallback(shadowName, shadowKey, usable, isWithoutData(err));
+                });
+    }
+
+    private <T> Mono<Timed<T>> fallback(String shadowName, String shadowKey, Predicate<Object> usable,
+                                        boolean withoutData) {
+        Timed<T> stale = lookup(shadowName, shadowKey, usable);
+        if (stale != null) {
+            log.info("    ↳ servindo dado stale de {}", shadowName);
+            return Mono.just(stale);
+        }
+        return withoutData ? Mono.empty() : Mono.just(new Timed<>(null, null, clock.instant().plus(missingDataRetry)));
+    }
+
+    /** WakaTime answered that the profile does not exist or does not publish this data; asking again soon is useless. */
+    private static boolean isWithoutData(Throwable error) {
+        return error instanceof WebClientResponseException.NotFound
+                || error instanceof WebClientResponseException.Forbidden
+                || error instanceof WebClientResponseException.BadRequest;
     }
 
     @SuppressWarnings("unchecked")

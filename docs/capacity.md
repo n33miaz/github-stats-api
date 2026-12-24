@@ -158,6 +158,7 @@ Defaults come from the numbers above; each is a property. 0 disables a per-minut
 | `stats.limits.calls-per-fetch` | 12 | upstream calls allowed within one weekly code fetch (minimum 1) |
 | `stats.limits.weekly-code-failure-minutes` | 10 | cache lifetime for failed or timed-out weekly code fetches |
 | `stats.limits.reject-owner-over-limit` | `false` | anyone can name the owner in a URL, so over the limit the owner gets cached cards instead of `429` |
+| `wakatime.missing-data-retry` | `1m` | `Cache-Control` lifetime of a card whose WakaTime data could not be read and has no cached copy, so proxies ask again soon |
 
 Above the per-address limit the answer is `429` with `Retry-After`. Above the per-user limit, or
 when only the owner's reserve is left for other users, the answer is the cached card (or the
