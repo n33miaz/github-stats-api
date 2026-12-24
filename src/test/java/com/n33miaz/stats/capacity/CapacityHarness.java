@@ -26,11 +26,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -39,6 +40,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 /**
  * Local capacity measurement. Starts a stub of the GitHub, WakaTime, ListenBrainz and Last.fm APIs on
@@ -48,11 +50,23 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@code limit.user}, {@code limit.ip} and {@code limit.reserve} system properties set them.
  * {@code music.source} picks listenbrainz (default) or lastfm.
  * <p>
+ * Complete, degraded, refused and failed responses are counted apart, and the latency covers
+ * complete cards only. The run exits with 1 after the report when any response was not a
+ * complete card; {@code -Dincomplete.allowed=true} accepts them, for runs that measure the limits.
+ * <p>
  * Not a test: run it with {@code main} (see docs/capacity.md). Argument: number of users.
  */
 public final class CapacityHarness {
 
     private static final String OWNER = "owner-demo";
+    /** Values the stub returns and the cards show, so that a card without them is known to be degraded. */
+    static final int COMMITS = 1234;
+    static final String ALL_TIME = "1,234 hrs 5 mins";
+    static final String DAY_TIME = "4 hrs";
+    static final int REPO_COMMITS = 321;
+    /** Repositories in the pins card of {@link #cardSet}. */
+    static final int PINS = 3;
+
     private static final int CLIENT_CONCURRENCY = 32;
     private static final int WARM_ROUNDS = 3;
     private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(3);
@@ -134,14 +148,14 @@ public final class CapacityHarness {
         }
     }
 
-    /** Opens when the application prints the last line of its refresh chain. */
-    private static CountDownLatch watchStartupRefresh() {
+    /** Opens when the application logs the last line of its refresh chain; each log event is one write. */
+    static CountDownLatch watchStartupRefresh() {
         CountDownLatch finished = new CountDownLatch(1);
         System.setOut(new PrintStream(System.out, true) {
             @Override
-            public void println(String line) {
-                super.println(line);
-                if (line != null && line.startsWith("--- [Maintenance] Ciclo")) {
+            public void write(byte[] bytes, int offset, int length) {
+                super.write(bytes, offset, length);
+                if (new String(bytes, offset, length, StandardCharsets.UTF_8).contains("--- [Maintenance] Ciclo")) {
                     finished.countDown();
                 }
             }
@@ -157,12 +171,7 @@ public final class CapacityHarness {
         reset();
         long idleHeap = heapAfterGc();
         CacheManager caches = app.getBean(CacheManager.class);
-        List<String> ownerCaches = new ArrayList<>();
-        for (String name : caches.getCacheNames()) {
-            if (nativeCache(caches, name).asMap().keySet().stream().anyMatch(k -> k.toString().contains(OWNER))) {
-                ownerCaches.add(name);
-            }
-        }
+        Map<String, Set<String>> ownerBefore = ownerKeys(caches);
 
         HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .executor(clientThreads).build();
@@ -175,34 +184,29 @@ public final class CapacityHarness {
 
         var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
         long cpu0 = os.getProcessCpuTime();
-        List<Long> cold = load(client, requests);
+        LoadResult cold = load(client, requests);
         long cpu1 = os.getProcessCpuTime();
         long coldCalls = total();
         Map<String, Long> coldByEndpoint = snapshot();
         reset();
 
-        List<Long> warm = new ArrayList<>();
+        LoadResult warm = new LoadResult(List.of());
         for (int i = 0; i < WARM_ROUNDS; i++) {
-            warm.addAll(load(client, requests));
+            warm = warm.plus(load(client, requests));
         }
         long cpu2 = os.getProcessCpuTime();
         long warmCalls = total();
 
         long entries = 0;
         Map<String, Long> perCache = new TreeMap<>();
-        List<String> ownerMissing = new ArrayList<>();
         for (String name : caches.getCacheNames()) {
             Cache<Object, Object> nativeCache = nativeCache(caches, name);
             nativeCache.cleanUp();
             long size = nativeCache.estimatedSize();
             entries += size;
             perCache.put(name, size);
-            boolean ownerPresent = nativeCache.asMap().keySet().stream()
-                    .anyMatch(k -> k.toString().contains(OWNER));
-            if (ownerCaches.contains(name) && !ownerPresent) {
-                ownerMissing.add(name);
-            }
         }
+        Map<String, Set<String>> ownerLost = lostKeys(ownerBefore, ownerKeys(caches));
         long heap = heapAfterGc();
         long nonHeap = ManagementFactory.getMemoryMXBean().getNonHeapMemoryUsage().getUsed();
         long direct = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
@@ -215,14 +219,15 @@ public final class CapacityHarness {
                 mb(idleHeap), mb(heap), mb(nonHeap), mb(direct),
                 ManagementFactory.getThreadMXBean().getThreadCount(), workingSetMb());
         System.out.printf("cache entries=%d %s%n", entries, perCache);
-        System.out.println("caches that lost the owner's entries: " + ownerMissing);
-        System.out.printf("latency cold p50=%d p95=%d max=%d ms; warm p50=%d p95=%d max=%d ms%n",
-                pct(cold, 50), pct(cold, 95), pct(cold, 100), pct(warm, 50), pct(warm, 95), pct(warm, 100));
-        System.out.printf("cpu ms per request cold=%.1f warm=%.1f%n",
+        System.out.println("owner's cache entries lost: " + describeLoss(ownerBefore, ownerLost));
+        System.out.println("responses cold " + cold.counts() + "; warm " + warm.counts());
+        System.out.println("latency of complete cards cold " + cold.latency() + "; warm " + warm.latency());
+        System.out.printf("cpu ms per request (any outcome) cold=%.1f warm=%.1f%n",
                 (cpu1 - cpu0) / 1e6 / requests.size(), (cpu2 - cpu1) / 1e6 / (requests.size() * WARM_ROUNDS));
         System.out.println("upstream calls startup warm-up=" + warmupCalls + " " + warmupByEndpoint);
         System.out.println("upstream calls cold pass=" + coldCalls + " " + coldByEndpoint);
         System.out.println("upstream calls warm passes=" + warmCalls);
+        cold.plus(warm).requireComplete(Boolean.getBoolean("incomplete.allowed"));
     }
 
     /** A typical profile README: stats, streak, languages, graph, contributions, music and three pins. */
@@ -237,25 +242,27 @@ public final class CapacityHarness {
                 "/api/layout/pins?username=" + user + "&repo1=alpha&repo2=beta&repo3=gamma");
     }
 
-    private List<Long> load(HttpClient client, List<URI> uris) {
+    static LoadResult load(HttpClient client, List<URI> uris) {
         Semaphore inFlight = new Semaphore(CLIENT_CONCURRENCY);
-        List<Long> latencies = Collections.synchronizedList(new ArrayList<>());
-        List<CompletableFuture<?>> futures = new ArrayList<>();
+        List<CompletableFuture<LoadResult.Response>> futures = new ArrayList<>();
         for (URI uri : uris) {
             inFlight.acquireUninterruptibly();
             long start = System.nanoTime();
             futures.add(client.sendAsync(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(60)).build(),
-                    HttpResponse.BodyHandlers.discarding())
-                    .whenComplete((r, e) -> {
-                        latencies.add((System.nanoTime() - start) / 1_000_000);
-                        if (e != null || r.statusCode() != 200) {
-                            System.out.println("request failed: " + uri + " " + (e != null ? e : r.statusCode()));
-                        }
+                    HttpResponse.BodyHandlers.ofString())
+                    .handle((r, e) -> {
+                        long millis = (System.nanoTime() - start) / 1_000_000;
                         inFlight.release();
+                        LoadResult.Outcome outcome = e != null ? LoadResult.Outcome.FAILED
+                                : LoadResult.outcome(uri.getPath(), r.statusCode(), r.body());
+                        if (outcome != LoadResult.Outcome.COMPLETE) {
+                            System.out.println("no complete card: " + outcome + " " + uri + " "
+                                    + (e != null ? e : r.statusCode()));
+                        }
+                        return new LoadResult.Response(outcome, millis);
                     }));
         }
-        CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
-        return new ArrayList<>(latencies);
+        return new LoadResult(futures.stream().map(CompletableFuture::join).toList());
     }
 
     // ---------------------------------------------------------------- stub
@@ -284,7 +291,7 @@ public final class CapacityHarness {
                 endpoint = "github graphql repository";
                 json = "{\"data\":{\"repository\":{\"name\":\"alpha\",\"description\":\"Sample project\","
                         + "\"stargazerCount\":12,\"forkCount\":3,\"primaryLanguage\":{\"name\":\"Java\","
-                        + "\"color\":\"#b07219\"},\"object\":{\"history\":{\"totalCount\":321}}}}}";
+                        + "\"color\":\"#b07219\"},\"object\":{\"history\":{\"totalCount\":" + REPO_COMMITS + "}}}}}";
                 latency = 300;
             } else {
                 endpoint = "github graphql stats";
@@ -293,7 +300,7 @@ public final class CapacityHarness {
             }
         } else if (path.startsWith("/search/commits")) {
             endpoint = "github rest search";
-            json = "{\"total_count\":1234,\"incomplete_results\":false,\"items\":[]}";
+            json = "{\"total_count\":" + COMMITS + ",\"incomplete_results\":false,\"items\":[]}";
             latency = 400;
         } else if (path.startsWith("/waka/")) {
             if (path.endsWith("/summaries")) {
@@ -302,7 +309,7 @@ public final class CapacityHarness {
                 latency = 450;
             } else if (path.endsWith("/all_time_since_today")) {
                 endpoint = "wakatime all_time";
-                json = "{\"data\":{\"text\":\"1,234 hrs 5 mins\",\"total_seconds\":4442700.0,"
+                json = "{\"data\":{\"text\":\"" + ALL_TIME + "\",\"total_seconds\":4442700.0,"
                         + "\"is_up_to_date\":true,\"percent_calculated\":100}}";
                 latency = 300;
             } else {
@@ -405,7 +412,7 @@ public final class CapacityHarness {
         StringBuilder days = new StringBuilder();
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
             days.append(days.isEmpty() ? "" : ",").append("{\"grand_total\":{\"total_seconds\":14400.0,"
-                    + "\"text\":\"4 hrs\",\"digital\":\"4:00\",\"hours\":4,\"minutes\":0},\"range\":{\"date\":\"")
+                    + "\"text\":\"" + DAY_TIME + "\",\"digital\":\"4:00\",\"hours\":4,\"minutes\":0},\"range\":{\"date\":\"")
                     .append(d).append("\",\"start\":\"").append(d).append("T00:00:00Z\",\"end\":\"").append(d)
                     .append("T23:59:59Z\"},\"languages\":").append(items(10)).append(",\"editors\":")
                     .append(items(2)).append(",\"projects\":").append(items(6)).append(",\"categories\":")
@@ -511,6 +518,41 @@ public final class CapacityHarness {
         return (Cache<Object, Object>) manager.getCache(name).getNativeCache();
     }
 
+    /** The owner's keys in each cache that holds any. */
+    static Map<String, Set<String>> ownerKeys(CacheManager caches) {
+        Map<String, Set<String>> keys = new TreeMap<>();
+        for (String name : caches.getCacheNames()) {
+            Cache<Object, Object> nativeCache = nativeCache(caches, name);
+            nativeCache.cleanUp();
+            Set<String> owned = nativeCache.asMap().keySet().stream().map(Object::toString)
+                    .filter(key -> key.contains(OWNER)).collect(Collectors.toCollection(TreeSet::new));
+            if (!owned.isEmpty()) {
+                keys.put(name, owned);
+            }
+        }
+        return keys;
+    }
+
+    /** The keys of each cache that were there before and are gone, without the caches that kept all. */
+    static Map<String, Set<String>> lostKeys(Map<String, Set<String>> before, Map<String, Set<String>> after) {
+        Map<String, Set<String>> lost = new TreeMap<>();
+        before.forEach((name, keys) -> {
+            Set<String> gone = new TreeSet<>(keys);
+            gone.removeAll(after.getOrDefault(name, Set.of()));
+            if (!gone.isEmpty()) {
+                lost.put(name, gone);
+            }
+        });
+        return lost;
+    }
+
+    /** How many of its owner keys each cache lost, such as {@code {wakatime_summary=1 of 2}}. */
+    private static Map<String, String> describeLoss(Map<String, Set<String>> before, Map<String, Set<String>> lost) {
+        Map<String, String> text = new TreeMap<>();
+        lost.forEach((name, keys) -> text.put(name, keys.size() + " of " + before.get(name).size()));
+        return text;
+    }
+
     private long total() {
         return calls.values().stream().mapToLong(AtomicLong::get).sum();
     }
@@ -546,13 +588,6 @@ public final class CapacityHarness {
 
     private static double mb(long bytes) {
         return bytes / 1048576.0;
-    }
-
-    private static long pct(List<Long> values, int percentile) {
-        List<Long> sorted = new ArrayList<>(values);
-        Collections.sort(sorted);
-        int index = (int) Math.ceil(percentile / 100.0 * sorted.size()) - 1;
-        return sorted.get(Math.max(0, Math.min(index, sorted.size() - 1)));
     }
 
     private static void sleep(long millis) {
