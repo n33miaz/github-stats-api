@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -72,6 +73,42 @@ class CacheMaintenanceServiceTest {
         verify(github, never()).refreshUserStats("guest-demo");
         verify(waka, never()).refreshAllTimeStats("guest-demo");
         verify(lastFm, never()).refreshDashboardData(eq("guest-demo"), anyString());
+    }
+
+    @Test
+    void warmUpReadsWakaTimeAsTheKeyOwner() {
+        when(catalog.warmupRepositories()).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "allowedUsers",
+                new AllowedUsers("owner-demo,owner-waka", "owner-demo", 10, "Owner-Waka"));
+
+        StepVerifier.withVirtualTime(() -> service.executeRefreshChain())
+                .thenAwait(Duration.ofMinutes(1))
+                .verifyComplete();
+
+        verify(waka).refreshAllTimeStats("owner-waka");
+        verify(waka).refreshDailySummaries("owner-waka", 0);
+        verify(waka).refreshDailySummaries("owner-waka", 7);
+        verify(waka).refreshWeeklyStats("owner-waka");
+        verifyNoMoreInteractions(waka);
+        verify(github).refreshUserStats("owner-demo");
+        verify(github).refreshStreakStats("owner-demo");
+        verify(github).refreshTopLanguages("owner-demo");
+        verify(github).refreshContributions("owner-demo");
+        verify(lastFm).refreshDashboardData("owner-demo", "7day");
+    }
+
+    @Test
+    void warmUpKeepsTheOwnerWhenTheKeyOwnerIsNotServed() {
+        when(catalog.warmupRepositories()).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "allowedUsers",
+                new AllowedUsers("owner-demo,guest-demo", "", 10, "owner-waka"));
+
+        StepVerifier.withVirtualTime(() -> service.executeRefreshChain())
+                .thenAwait(Duration.ofMinutes(1))
+                .verifyComplete();
+
+        verify(waka).refreshAllTimeStats("owner-demo");
+        verify(waka, never()).refreshAllTimeStats("owner-waka");
     }
 
     @Test

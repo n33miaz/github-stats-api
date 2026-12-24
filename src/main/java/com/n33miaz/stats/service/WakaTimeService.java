@@ -129,7 +129,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_ALL_TIME,
                 CacheConfig.WAKATIME_ALL_TIME_FALLBACK,
                 username,
-                sourceHealth.isOwner(username),
+                isTrackedUser(username),
                 WakaTimeService::isUsableStats, fetchAllTimeStatsFromApi(username));
     }
 
@@ -138,7 +138,7 @@ public class WakaTimeService {
                 CacheConfig.WAKATIME_STATS,
                 CacheConfig.WAKATIME_STATS_FALLBACK,
                 username,
-                sourceHealth.isOwner(username),
+                isTrackedUser(username),
                 WakaTimeService::isUsableStats, fetchWeeklyStatsFromApi(username));
     }
 
@@ -218,14 +218,14 @@ public class WakaTimeService {
         return fetch(uri -> uri.path("/users/{user}/all_time_since_today").build(apiUser(username)),
                 WakaTimeAllTimeResponse.class, WakaTimeService::isUsableStats,
                 CacheConfig.WAKATIME_ALL_TIME, CacheConfig.WAKATIME_ALL_TIME_FALLBACK, username, username,
-                sourceHealth.isOwner(username));
+                isTrackedUser(username));
     }
 
     private Mono<Timed<WakaTimeStatsResponse>> fetchWeeklyStatsFromApi(String username) {
         return fetch(uri -> uri.path("/users/{user}/stats/last_7_days").build(apiUser(username)),
                 WakaTimeStatsResponse.class, WakaTimeService::isUsableStats,
                 CacheConfig.WAKATIME_STATS, CacheConfig.WAKATIME_STATS_FALLBACK, username, username,
-                sourceHealth.isOwner(username));
+                isTrackedUser(username));
     }
 
     /** OAuth first when configured; the API key request otherwise or on any OAuth failure. */
@@ -300,9 +300,13 @@ public class WakaTimeService {
         return "Basic " + Base64.getEncoder().encodeToString(key.getBytes(StandardCharsets.UTF_8));
     }
 
+    private boolean isTrackedUser(String username) {
+        return sourceHealth.isOwner(UpstreamBudget.Provider.WAKATIME, username);
+    }
+
     /** Only the windows warmed up by maintenance; the others are chosen by the visitor. */
     private boolean isTrackedSummary(String username, int days) {
-        return (days == 0 || days == 7) && sourceHealth.isOwner(username);
+        return (days == 0 || days == 7) && isTrackedUser(username);
     }
 
     private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value,
@@ -339,7 +343,7 @@ public class WakaTimeService {
     public Mono<Void> refreshAllTimeStats(String username) {
         return fetchAllTimeStatsFromApi(username)
                 .doOnError(e -> {
-                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME, e);
+                    if (isTrackedUser(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME, username, e);
                 })
                 .then()
                 .onErrorResume(e -> {
@@ -351,7 +355,7 @@ public class WakaTimeService {
     public Mono<Void> refreshWeeklyStats(String username) {
         return fetchWeeklyStatsFromApi(username)
                 .doOnError(e -> {
-                    if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS, e);
+                    if (isTrackedUser(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS, username, e);
                 })
                 .then()
                 .onErrorResume(e -> {
