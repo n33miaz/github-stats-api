@@ -45,13 +45,13 @@ class StatsControllerDataAgeTest {
     private final Clock wakaClock = mock(Clock.class);
     private final WakaTimeService wakaTimeService = new WakaTimeService(
             org.springframework.web.reactive.function.client.WebClient.builder(), wakaClock);
+    private final GithubService githubService = mock(GithubService.class);
     private WakaTimeService wakaMock;
     private StatsController controller;
 
     @BeforeEach
     void setUp() {
         when(wakaClock.instant()).thenReturn(NOW);
-        GithubService githubService = mock(GithubService.class);
         when(githubService.fetchUserStats(anyString())).thenReturn(Mono.just(STATS));
         when(githubService.fetchStreakStats(anyString(), any()))
                 .thenReturn(Mono.just(new StreakStatsDto(35, 2, "May 31 - Jun 1", 4, "May 1 - May 4")));
@@ -142,6 +142,39 @@ class StatsControllerDataAgeTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains(COMMITS_VALUE, "12 hrs 34 mins", "3 hrs").doesNotContain("data-age");
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("public, max-age=15");
+    }
+
+    @Test
+    void statsCardWithoutCommitCountExpiresAtTheNextTry() {
+        commitCountMissingUntil(NOW.plusSeconds(60));
+        var response = statsCard(NOW.minus(Duration.ofMinutes(10)));
+        assertThat(response.getBody()).contains("class=\"stat-value\">0</text>");
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("public, max-age=60");
+
+        commitCountMissingUntil(NOW.minusSeconds(1));
+        assertThat(statsCard(NOW).getHeaders().getCacheControl()).isEqualTo("public, max-age=0");
+
+        commitCountMissingUntil(NOW.plusSeconds(60));
+        assertThat(statsCard(NOW.minus(Duration.ofDays(1)).plusSeconds(15)).getHeaders().getCacheControl())
+                .as("the earliest expiry wins").isEqualTo("public, max-age=15");
+    }
+
+    @Test
+    void combinedCardWithoutCommitCountExpiresAtTheNextTry() {
+        commitCountMissingUntil(NOW.plusSeconds(60));
+        when(wakaMock.getAllTimeStats(anyString())).thenReturn(Mono.empty());
+        when(wakaMock.getDailySummaries(eq("someuser"), eq(0), any())).thenReturn(Mono.empty());
+
+        var response = controller.getCombinedStats(null, "someuser", null, null, null, null, null, null, false, null, null, java.util.Map.of()).block();
+
+        assertThat(response).isNotNull();
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("public, max-age=60");
+    }
+
+    private void commitCountMissingUntil(Instant retryAt) {
+        when(githubService.fetchUserStats(anyString())).thenReturn(Mono.just(
+                new GithubService.StatsData(0, 150, 8, 30, 5, new GithubService.Rank("B", 60), retryAt)));
     }
 
     @Test

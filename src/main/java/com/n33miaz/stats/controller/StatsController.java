@@ -443,7 +443,7 @@ public class StatsController {
                     String svg = svgService.withFootnote(
                             svgService.generateStatsCard(stats, colors, noBorder, time.value()),
                             notice.text(), colors);
-                    return createStatsResponse(svg, notice);
+                    return createStatsResponse(svg, stats, notice);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 450, 220, colors,
@@ -576,7 +576,7 @@ public class StatsController {
                     String merged = svgService.mergeSvgsHorizontal(List.of(
                             new SvgService.SvgMergeItem(stats, null),
                             new SvgService.SvgMergeItem(streak, null)), 5);
-                    return createStatsResponse(merged, allTimeNotice, todayNotice);
+                    return createStatsResponse(merged, tuple.getT1(), allTimeNotice, todayNotice);
                 })
                 .switchIfEmpty(Mono.defer(() -> {
                     String loadingSvg = svgService.generateLoadingCard("Loading Stats...", 905, 220, colors,
@@ -920,7 +920,16 @@ public class StatsController {
     }
 
     private ResponseEntity<String> createStatsResponse(String svg, WakaNotice... notices) {
+        return createStatsResponse(svg, null, notices);
+    }
+
+    /** A card drawn without its commit count expires when the count is due to be asked for again. */
+    private ResponseEntity<String> createStatsResponse(String svg, GithubService.StatsData stats, WakaNotice... notices) {
         long maxAge = cardCache.maxAgeFor(CardCacheProperties.STATS);
+        if (stats != null && stats.retryCommitsAt() != null) {
+            Duration remaining = Duration.between(clock.instant(), stats.retryCommitsAt());
+            maxAge = Math.min(maxAge, Math.max(0, remaining.toSeconds()));
+        }
         for (WakaNotice notice : notices) {
             if (notice.freshData() == null) continue;
             Duration remaining = wakaTimeService.timeUntilStale(notice.freshData());
