@@ -12,7 +12,9 @@ import reactor.core.publisher.Mono;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Enumeration;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -53,7 +55,7 @@ public class UsageGuard {
     /**
      * @return false when the call must be skipped so that the caller serves its cached or
      *         placeholder output: the remaining budget of {@code provider} is the owner's, or
-     *         the named user is over the per-minute limit
+     *         a named user is over the per-minute limit
      * @throws UsageLimitExceededException when the client address of a non-owner request is over
      *         its per-minute limit, or the owner is and {@code reject-owner-over-limit} is set
      */
@@ -62,23 +64,25 @@ public class UsageGuard {
             return true;
         }
         HttpServletRequest request = attributes.getRequest();
-        String guest = guest(request);
-        if (guest != null && budget.reservedForOwner(provider)) {
+        Set<String> guests = guests(request);
+        if (!guests.isEmpty() && budget.reservedForOwner(provider)) {
             return false;
         }
         if (request.getAttribute(ADMITTED_ATTRIBUTE) instanceof Boolean admitted) {
             return admitted;
         }
-        if (guest != null) {
+        if (!guests.isEmpty()) {
             long addressWait = acquire("ip:" + clientAddress(request), properties.ipRequestsPerMinute());
             if (addressWait > 0) {
                 throw new UsageLimitExceededException(addressWait);
             }
         }
         // anyone can name a user in a URL, so that user's limit must not break the user's images
-        String key = guest == null ? users.owner() : guest;
-        long userWait = acquire("user:" + key, properties.userRequestsPerMinute());
-        if (userWait > 0 && guest == null && properties.rejectOwnerOverLimit()) {
+        long userWait = 0;
+        for (String user : guests.isEmpty() ? Set.of(users.owner()) : guests) {
+            userWait = Math.max(userWait, acquire("user:" + user, properties.userRequestsPerMinute()));
+        }
+        if (userWait > 0 && guests.isEmpty() && properties.rejectOwnerOverLimit()) {
             throw new UsageLimitExceededException(userWait);
         }
         request.setAttribute(ADMITTED_ATTRIBUTE, userWait == 0);
@@ -121,7 +125,7 @@ public class UsageGuard {
 
     private boolean guestRequest() {
         return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-                && guest(attributes.getRequest()) != null;
+                && !guests(attributes.getRequest()).isEmpty();
     }
 
     /** True for the error of a call that was never made, which says nothing about the source. */
@@ -160,14 +164,15 @@ public class UsageGuard {
         }
     }
 
-    /** The first user this request names that is not the owner, or null for an owner request. */
-    private String guest(HttpServletRequest request) {
+    /** The distinct users this request names that are not the owner; empty for an owner request. */
+    private Set<String> guests(HttpServletRequest request) {
+        Set<String> guests = new LinkedHashSet<>();
         String joined = null;
         for (String param : AllowedUsers.USER_PARAMS) {
             List<String> values = AllowedUsers.requestValues(request, param);
             for (String value : values) {
                 if (!users.isOwner(param, value)) {
-                    return AllowedUsers.fold(value);
+                    guests.add(AllowedUsers.fold(value));
                 }
             }
             // a repeated parameter reaches the controller joined, which is not the owner's name;
@@ -180,7 +185,10 @@ public class UsageGuard {
                 joined = AllowedUsers.fold(String.join(",", bound));
             }
         }
-        return joined;
+        if (guests.isEmpty() && joined != null) {
+            guests.add(joined);
+        }
+        return guests;
     }
 
     private String clientAddress(HttpServletRequest request) {
