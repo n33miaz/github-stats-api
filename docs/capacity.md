@@ -149,7 +149,7 @@ Defaults come from the numbers above; each is a property. 0 disables a per-minut
 |---|---|---|
 | `stats.owner` | first of `stats.allowed-users` | always served fresh; the only user warmed every 4 hours. WakaTime is warmed and tracked by `/api/status` for `wakatime.key-owner` instead when that user is served |
 | `stats.limits.max-users` | 10 | 2.5x below the 25 supported users and below the cache caps for the card set above; extra users are refused |
-| `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants). Above it the user gets cached cards, as anyone can name a user in a URL |
+| `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants). Above it the user gets cached cards, as anyone can name a user in a URL. A request naming several non-owner users counts once for each, and gets cached cards when any of them is above it |
 | `stats.limits.ip-requests-per-minute` | 60 | cache-missing requests per client address (last `X-Forwarded-For` entry); never the owner, as GitHub's image proxy uses few addresses |
 | `stats.limits.owner-reserve` | 0.5 | share of each hourly budget only the owner may spend |
 | `stats.limits.upstream-per-hour.{github,wakatime,lastfm,listenbrainz}` | 2500 / 18000 / 1800 / 1800 | half of each limit above |

@@ -196,6 +196,42 @@ class UsageGuardTest {
     }
 
     @Test
+    void everyGuestNamedByARequestIsHeldToItsOwnLimit() {
+        UsageLimitProperties properties = limits(1, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-a,guest-b", properties, budget(properties));
+        assertThat(admit(guard, "guest-b", "10.0.0.1")).isTrue();
+
+        bind("guest-a", "10.0.0.2").addParameter("waka_user", "guest-b");
+        assertThat(guard.admit(UpstreamBudget.Provider.WAKATIME)).isFalse();
+        assertThat(guard.admit(GITHUB)).as("same request, same answer").isFalse();
+    }
+
+    @Test
+    void aRequestNamingTwoGuestsChargesEachGuestAndTheAddressOnce() {
+        UsageLimitProperties properties = limits(2, 2, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-a,guest-b", properties, budget(properties));
+
+        bind("guest-a", "10.0.0.1").addParameter("waka_user", "guest-b");
+        assertThat(guard.admit(GITHUB)).isTrue();
+        assertThat(guard.admit(UpstreamBudget.Provider.WAKATIME)).isTrue();
+        assertThat(admit(guard, "guest-demo", "10.0.0.1")).as("address charged once").isTrue();
+
+        for (String user : new String[] { "guest-a", "guest-b" }) {
+            assertThat(admit(guard, user, "10.0.0.2")).as(user + " charged once").isTrue();
+            assertThat(admit(guard, user, "10.0.0.3")).as(user + " at its limit").isFalse();
+        }
+    }
+
+    @Test
+    void aGuestNamedByTwoParametersIsChargedOnce() {
+        UsageLimitProperties properties = limits(1, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
+
+        bind("guest-demo", "10.0.0.1").addParameter("waka_user", "Guest-Demo");
+        assertThat(guard.admit(GITHUB)).isTrue();
+    }
+
+    @Test
     void ownerNamedUnderBothSpellingsStaysTheOwner() {
         UsageLimitProperties properties = limits(30, 60, Map.of());
         UpstreamBudget budget = budget(properties);
