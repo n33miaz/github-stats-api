@@ -90,6 +90,14 @@ public class AllowedUsers {
         return users.get(0);
     }
 
+    /**
+     * The owner's login at {@code provider}. WakaTime uses {@code wakatime.key-owner} when that user
+     * is served; a key owner that is not served can never be requested, so {@link #owner()} applies.
+     */
+    public String owner(UpstreamBudget.Provider provider) {
+        return provider == UpstreamBudget.Provider.WAKATIME && users.contains(wakaOwner) ? wakaOwner : owner();
+    }
+
     public boolean isAllowed(String user) {
         return user != null && users.contains(fold(user));
     }

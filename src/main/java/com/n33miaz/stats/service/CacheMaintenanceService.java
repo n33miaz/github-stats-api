@@ -1,6 +1,7 @@
 package com.n33miaz.stats.service;
 
 import com.n33miaz.stats.limit.AllowedUsers;
+import com.n33miaz.stats.limit.UpstreamBudget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,6 +73,7 @@ public class CacheMaintenanceService {
         /** Refreshes the owner's cards; runs outside any request, so no usage limit applies. */
         Mono<Void> executeRefreshChain() {
                 String owner = allowedUsers.owner();
+                String wakaOwner = allowedUsers.owner(UpstreamBudget.Provider.WAKATIME);
                 return Mono.empty()
                                 // ==========================================
                                 // GITHUB
@@ -99,21 +101,21 @@ public class CacheMaintenanceService {
                                 // ==========================================
                                 // WAKATIME
                                 // ==========================================
-                                .then(wakaTimeService.refreshAllTimeStats(owner)
+                                .then(wakaTimeService.refreshAllTimeStats(wakaOwner)
                                                 .doOnSuccess(v -> log.info("✓ Stats WakaTime atualizados")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshDailySummaries(owner, 0)
+                                .then(wakaTimeService.refreshDailySummaries(wakaOwner, 0)
                                                 .doOnSuccess(v -> log
                                                                 .info("✓ WakaTime Daily (Streak) atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshDailySummaries(owner, 7)
+                                .then(wakaTimeService.refreshDailySummaries(wakaOwner, 7)
                                                 .doOnSuccess(v -> log
                                                                 .info("✓ WakaTime 7 Days (Graph) atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(1)))
 
-                                .then(wakaTimeService.refreshWeeklyStats(owner)
+                                .then(wakaTimeService.refreshWeeklyStats(wakaOwner)
                                                 .doOnSuccess(v -> log.info("✓ Weekly WakaTime atualizado")))
                                 .then(Mono.delay(Duration.ofSeconds(2)))
 

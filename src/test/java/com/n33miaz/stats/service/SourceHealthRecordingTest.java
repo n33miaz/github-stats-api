@@ -101,6 +101,30 @@ class SourceHealthRecordingTest {
     }
 
     @Test
+    void wakaTimeRecordsTheKeyOwnerWhenItDiffersFromTheOwner() {
+        SourceHealthTracker separate = new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
+                new AllowedUsers("owner-demo,owner-waka", "owner-demo", 10, "owner-waka"));
+        WakaTimeService service = wakaTime();
+        ReflectionTestUtils.setField(service, "sourceHealth", separate);
+        body = "{\"data\":{\"languages\":[]}}";
+        service.refreshWeeklyStats("owner-waka").block(TIMEOUT);
+        assertThat(separate.report().sources().get("wakatime").status()).isEqualTo("ok");
+
+        status = HttpStatus.BAD_GATEWAY;
+        service.refreshAllTimeStats("owner-demo").block(TIMEOUT);
+        assertThat(separate.report().sources().get("wakatime").status()).isEqualTo("ok");
+        service.refreshAllTimeStats("owner-waka").block(TIMEOUT);
+        assertThat(separate.report().sources().get("wakatime").status()).isEqualTo("failing");
+
+        GithubService github = github();
+        ReflectionTestUtils.setField(github, "sourceHealth", separate);
+        github.refreshContributions("owner-waka").block(TIMEOUT);
+        assertThat(separate.report().sources().get("github").lastFailureAt()).isNull();
+        github.refreshContributions("owner-demo").block(TIMEOUT);
+        assertThat(separate.report().sources().get("github").status()).isEqualTo("failing");
+    }
+
+    @Test
     void visitorChosenWakaTimeInputIsIgnored() {
         status = HttpStatus.NOT_FOUND;
         WakaTimeService service = wakaTime();

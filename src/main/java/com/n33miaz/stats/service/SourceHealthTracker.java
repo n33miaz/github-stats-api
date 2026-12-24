@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.n33miaz.stats.config.StatusProperties;
 import com.n33miaz.stats.limit.AllowedUsers;
+import com.n33miaz.stats.limit.UpstreamBudget;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -68,13 +69,13 @@ public class SourceHealthTracker {
     private final Map<String, Outcome> outcomes = new ConcurrentHashMap<>();
     private final Clock clock;
     private final StatusProperties staleAfter;
-    private final String owner;
+    private final AllowedUsers users;
 
     @Autowired
     public SourceHealthTracker(Clock clock, StatusProperties staleAfter, AllowedUsers users) {
         this.clock = clock;
         this.staleAfter = staleAfter;
-        this.owner = users.owner();
+        this.users = users;
     }
 
     /** Stand-in for services built outside the application context. */
@@ -85,7 +86,12 @@ public class SourceHealthTracker {
 
     /** Exact match on purpose: upstream APIs may reject other spellings of the owner. */
     boolean isOwner(String user) {
-        return owner.equals(user);
+        return users.owner().equals(user);
+    }
+
+    /** Same exact match, against the owner's login at {@code provider}. */
+    boolean isOwner(UpstreamBudget.Provider provider, String user) {
+        return users.owner(provider).equals(user);
     }
 
     /** Identity of one tracked request: the cache plus what distinguishes it (user, period, window). */

@@ -147,7 +147,7 @@ Defaults come from the numbers above; each is a property. 0 disables a per-minut
 
 | Property | Default | Why |
 |---|---|---|
-| `stats.owner` | first of `stats.allowed-users` | always served fresh; the only user warmed every 4 hours |
+| `stats.owner` | first of `stats.allowed-users` | always served fresh; the only user warmed every 4 hours. WakaTime is warmed and tracked by `/api/status` for `wakatime.key-owner` instead when that user is served |
 | `stats.limits.max-users` | 10 | 2.5x below the 25 supported users and below the cache caps for the card set above; extra users are refused |
 | `stats.limits.user-requests-per-minute` | 30 | cache-missing requests per user; a cold README is 6 (12 with light and dark variants). Above it the user gets cached cards, as anyone can name a user in a URL |
 | `stats.limits.ip-requests-per-minute` | 60 | cache-missing requests per client address (last `X-Forwarded-For` entry); never the owner, as GitHub's image proxy uses few addresses |
