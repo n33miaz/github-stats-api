@@ -135,7 +135,7 @@ class StatsControllerTimeZoneTest {
         assertThat(waka.getDailySummaries("demo-user", 7, tomorrow).block()).isEqualTo(summary);
         assertThat(github.fetchStreakStats("demo-user", tomorrow).block()).isEqualTo(streak);
         var otherZone = today.withZoneSameInstant(ZoneId.of("UTC"));
-        assertThat(waka.getDailySummaries("demo-user", 7, otherZone).block()).isNull();
+        assertThat(waka.getDailySummaries("demo-user", 7, otherZone).block().data()).isNull();
         assertThat(github.fetchStreakStats("demo-user", otherZone).block()).isNull();
     }
 

@@ -700,12 +700,14 @@ public class StatsController {
         boolean usesCode = focusMode == WeeklyFocus.Mode.CODE || focusMode == WeeklyFocus.Mode.HYBRID;
         Mono<Map<String, Long>> codeBytes = usesCode ? weeklyCodeBytes(username) : Mono.just(Map.of());
 
+        var noFocus = new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
+                Collections.emptyList(), Collections.emptyList(), null);
+
         return Mono.zip(
                 githubService.fetchTopLanguages(username),
                 wakaTimeService.getWeeklyStats(finalWakaUser)
-                        .map(timed -> new WakaValue<>(timed.data().data(), timed))
-                        .defaultIfEmpty(new WakaValue<>(new com.n33miaz.stats.dto.WakaTimeStatsResponse.Data(
-                                Collections.emptyList(), Collections.emptyList(), null), null)),
+                        .map(timed -> new WakaValue<>(timed.data() == null ? noFocus : timed.data().data(), timed))
+                        .defaultIfEmpty(new WakaValue<>(noFocus, null)),
                 codeBytes)
                 .map(tuple -> {
                     var ghLangs = tuple.getT1();
@@ -767,7 +769,7 @@ public class StatsController {
         var noHours = new WakaValue<>(new com.n33miaz.stats.dto.WakaTimeSummaryResponse(Collections.emptyList()), null);
         var codingHours = show_hours
                 ? wakaTimeService.getDailySummaries(finalWakaUser, window, requestTime)
-                        .map(timed -> new WakaValue<>(timed.data(), timed))
+                        .map(timed -> new WakaValue<>(timed.data() == null ? noHours.value() : timed.data(), timed))
                         .defaultIfEmpty(noHours)
                 : Mono.just(noHours);
 

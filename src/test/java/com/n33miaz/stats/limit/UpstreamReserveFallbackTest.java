@@ -119,7 +119,10 @@ class UpstreamReserveFallbackTest {
 
         as("guest-demo");
 
-        assertThat(service.getAllTimeStats("guest-demo").blockOptional()).isEmpty();
+        var served = service.getAllTimeStats("guest-demo").block();
+
+        assertThat(served.data()).isNull();
+        assertThat(served.retryAt()).isNotNull();
         assertThat(upstreamCalls).hasValue(0);
     }
 
