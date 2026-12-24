@@ -97,6 +97,13 @@ public class GithubService {
 
   private <T> Mono<T> readThrough(String freshName, String shadowName, String key, String shadowKey,
                                   Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
+    return readThrough(freshName, shadowName, key, shadowKey, type, fetcher, usable, err -> true);
+  }
+
+  /** @param staleAllowed whether the fallback cache may answer after the given error */
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key, String shadowKey,
+                                  Class<T> type, Mono<T> fetcher, Predicate<T> usable,
+                                  Predicate<Throwable> staleAllowed) {
     T cached = cachedValue(freshName, key, type, usable);
     if (cached != null) return Mono.just(cached);
     // Admit each request on the servlet thread, then share only subscribed, equally budgeted calls.
@@ -107,7 +114,7 @@ public class GithubService {
               freshName, key, err.getMessage());
           // Repository keys never match: any visitor can choose which repository is requested.
           if (isOwnerKey(key) && !UsageGuard.skipped(err)) sourceHealth.failure(freshName);
-          T stale = cachedValue(shadowName, shadowKey, type, usable);
+          T stale = staleAllowed.test(err) ? cachedValue(shadowName, shadowKey, type, usable) : null;
           if (stale != null) {
             log.info("    ↳ servindo dado stale de {}", shadowName);
             return Mono.just(stale);
@@ -175,6 +182,23 @@ public class GithubService {
         cacheKey,
         GithubResponse.Repository.class,
         fetchRepositoryFromApi(owner, name, cacheKey));
+  }
+
+  /**
+   * Like {@link #fetchRepository}, but empty when GitHub answers that the repository cannot be read,
+   * even if an older answer is kept. The older answer still covers outages.
+   */
+  public Mono<GithubResponse.Repository> fetchReadableRepository(String owner, String name) {
+    String cacheKey = owner + "/" + name;
+    return readThrough(
+        CacheConfig.GITHUB_REPO,
+        CacheConfig.GITHUB_REPO_FALLBACK,
+        cacheKey,
+        cacheKey,
+        GithubResponse.Repository.class,
+        fetchRepositoryFromApi(owner, name, cacheKey),
+        repository -> true,
+        err -> !(err instanceof RepositoryNotFoundException));
   }
 
   private Mono<GithubResponse.Repository> fetchRepositoryFromApi(String owner, String name, String cacheKey) {
