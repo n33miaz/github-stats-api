@@ -46,7 +46,8 @@ class RepoCardControllerTest {
 
     @BeforeEach
     void stubRepository() {
-        when(githubService.fetchRepository("demo-user", "sample")).thenReturn(Mono.just(new GithubResponse.Repository(
+        when(githubService.fetchReadableRepository("demo-user", "sample"))
+                .thenReturn(Mono.just(new GithubResponse.Repository(
                 "sample", "A sample repository", 1284, 97, new GithubResponse.PrimaryLanguage("Java", "#b07219"),
                 null)));
     }
@@ -112,8 +113,8 @@ class RepoCardControllerTest {
 
     @Test
     void unavailableRepositoriesShareOneNeutralCard() throws Exception {
-        when(githubService.fetchRepository("demo-user", "hidden")).thenReturn(Mono.empty());
-        when(githubService.fetchRepository("demo-user", "failing"))
+        when(githubService.fetchReadableRepository("demo-user", "hidden")).thenReturn(Mono.empty());
+        when(githubService.fetchReadableRepository("demo-user", "failing"))
                 .thenReturn(Mono.error(new IllegalStateException("secret detail")));
 
         MockHttpServletResponse hidden = perform(repo("hidden"));
@@ -131,7 +132,7 @@ class RepoCardControllerTest {
             assertThat(perform(repo(name)).getContentAsString()).as(name).contains(NEUTRAL)
                     .doesNotContain("<script");
         }
-        verify(githubService, never()).fetchRepository(anyString(), anyString());
+        verify(githubService, never()).fetchReadableRepository(anyString(), anyString());
     }
 
     @Test
@@ -139,14 +140,14 @@ class RepoCardControllerTest {
         assertThat(perform(get("/api/repo")).getContentAsString()).contains("Missing parameter: username");
         assertThat(perform(get("/api/repo").param("username", "demo-user").param("repo", " ")).getContentAsString())
                 .contains("Missing parameter: repo");
-        verify(githubService, never()).fetchRepository(anyString(), anyString());
+        verify(githubService, never()).fetchReadableRepository(anyString(), anyString());
     }
 
     @Test
     void unlistedUsersAreRefused() throws Exception {
         assertThat(perform(get("/api/repo").param("username", "someone-else").param("repo", "sample"))
                 .getContentAsString()).contains("Access Restricted");
-        verify(githubService, never()).fetchRepository(anyString(), anyString());
+        verify(githubService, never()).fetchReadableRepository(anyString(), anyString());
     }
 
     private static MockHttpServletRequestBuilder repo(String name) {

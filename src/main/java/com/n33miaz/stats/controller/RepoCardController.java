@@ -94,7 +94,7 @@ public class RepoCardController {
         if (!REPOSITORY_NAME.matcher(name).matches()) {
             return Mono.just(unavailable(options));
         }
-        return githubService.fetchRepository(username, name)
+        return githubService.fetchReadableRepository(username, name)
                 .map(repository -> svgResponse(repoCardService.render(repository, options),
                         cardCache.maxAgeFor(CardCacheProperties.OTHERS)))
                 .switchIfEmpty(Mono.fromSupplier(() -> unavailable(options)))
