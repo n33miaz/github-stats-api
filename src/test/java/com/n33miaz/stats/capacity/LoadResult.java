@@ -2,8 +2,10 @@ package com.n33miaz.stats.capacity;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** What the load passes got back, one entry per request. Percentiles cover complete cards only. */
@@ -23,19 +25,26 @@ record LoadResult(List<Response> responses) {
     record Response(Outcome outcome, long millis) {
     }
 
-    /** Text the card shows only when the data the stub always returns has reached it. */
+    /**
+     * Text the card shows only when the data the stub always returns has reached it, once per part.
+     * The contribution grid and the languages card also print a zero, see {@link #DEGRADED_MARKS}.
+     */
     private static List<String> expected(String path) {
         return switch (path) {
             case "/api/stats" -> List.of(">" + CapacityHarness.COMMITS + "<", ">" + CapacityHarness.ALL_TIME + "<");
             case "/api/streak" -> List.of(">" + CapacityHarness.DAY_TIME + "<");
             case "/api/graph" -> List.of(">Time: ");
             case "/api/music" -> List.of(">NOW PLAYING<");
-            default -> List.of();
+            case "/api/contrib" -> List.of(" contributions in the last year<");
+            case "/api/langs" -> List.of(">Most Used<", ">Weekly Focus<");
+            case "/api/layout/pins" -> Collections.nCopies(CapacityHarness.PINS, ">" + CapacityHarness.REPO_COMMITS + "<");
+            default -> throw new IllegalArgumentException("no data check for " + path);
         };
     }
 
-    /** Loading and not found placeholders, empty lists and the age note of stale data. */
-    private static final List<String> DEGRADED_MARKS = List.of("Refresh later.", ">No Data<", "class=\"data-age\"");
+    /** Loading and not found placeholders, empty lists, zero totals and the age note of stale data. */
+    private static final List<String> DEGRADED_MARKS = List.of("Refresh later.", ">No Data<", "class=\"data-age\"",
+            ">0 contributions in the last year<", "class=\"center-txt\">0<");
 
     private static final String ACCESS_DENIED_MARK = "Access Restricted";
 
@@ -47,8 +56,14 @@ record LoadResult(List<Response> responses) {
             return Outcome.FAILED;
         }
         boolean degraded = DEGRADED_MARKS.stream().anyMatch(body::contains)
-                || !expected(path).stream().allMatch(body::contains);
+                || !containsAll(body, expected(path));
         return degraded ? Outcome.DEGRADED : Outcome.COMPLETE;
+    }
+
+    /** Whether the body has every text, a repeated one as many times as it is listed. */
+    private static boolean containsAll(String body, List<String> texts) {
+        return texts.stream().distinct()
+                .allMatch(text -> body.split(Pattern.quote(text), -1).length - 1 >= Collections.frequency(texts, text));
     }
 
     LoadResult plus(LoadResult other) {

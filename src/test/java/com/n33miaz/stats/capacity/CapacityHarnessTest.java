@@ -28,7 +28,7 @@ class CapacityHarnessTest {
         String loading = new SvgService(Clock.systemUTC())
                 .generateLoadingCard("Loading Langs...", 800, 215, Map.of(), false);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        respond(server, "/api/contrib", 200, "<svg></svg>");
+        respond(server, "/api/contrib", 200, LoadResultTest.contribCard(987));
         respond(server, "/api/langs", 200, loading);
         respond(server, "/api/stats", 429, "Too many requests");
         server.start();

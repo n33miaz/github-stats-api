@@ -63,6 +63,9 @@ public final class CapacityHarness {
     static final int COMMITS = 1234;
     static final String ALL_TIME = "1,234 hrs 5 mins";
     static final String DAY_TIME = "4 hrs";
+    static final int REPO_COMMITS = 321;
+    /** Repositories in the pins card of {@link #cardSet}. */
+    static final int PINS = 3;
 
     private static final int CLIENT_CONCURRENCY = 32;
     private static final int WARM_ROUNDS = 3;
@@ -288,7 +291,7 @@ public final class CapacityHarness {
                 endpoint = "github graphql repository";
                 json = "{\"data\":{\"repository\":{\"name\":\"alpha\",\"description\":\"Sample project\","
                         + "\"stargazerCount\":12,\"forkCount\":3,\"primaryLanguage\":{\"name\":\"Java\","
-                        + "\"color\":\"#b07219\"},\"object\":{\"history\":{\"totalCount\":321}}}}}";
+                        + "\"color\":\"#b07219\"},\"object\":{\"history\":{\"totalCount\":" + REPO_COMMITS + "}}}}}";
                 latency = 300;
             } else {
                 endpoint = "github graphql stats";
