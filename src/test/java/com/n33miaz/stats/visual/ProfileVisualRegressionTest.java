@@ -32,6 +32,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
@@ -95,7 +96,8 @@ import reactor.core.publisher.Mono;
 /**
  * Renders every card URL used on the owner's GitHub profile through the running service, with fixed data, a fixed
  * clock and recorded icon downloads, and compares each response byte for byte with the approved snapshot in
- * {@code src/test/resources/visual/profile}. Any change in what the profile shows fails here; on failure the expected
+ * {@code src/test/resources/visual/profile}. Each URL is also compared with the approved {@code urls.txt}, because the
+ * fixed data ignores some parameters. Any change in what the profile shows fails here; on failure the expected
  * and actual SVGs and a side-by-side page are written to {@code target/visual-diff} for the CI artifact.
  * Run with {@code -Dvisual.update=true} to rewrite the snapshots (the change then needs the owner's approval).
  * The CI gate in {@code .github/scripts/compare-profile-cards.sh} reads the markers written to {@code target/visual-gate}.
@@ -217,7 +219,8 @@ class ProfileVisualRegressionTest {
                 new GithubService.LanguageStat("Rust", "#dea584", 118_000, 11.8),
                 new GithubService.LanguageStat("Dart", "#00B4AB", 23_000, 2.3))));
         when(githubService.fetchContributions(anyString())).thenReturn(Mono.just(contributions()));
-        when(githubService.fetchRepository(eq("n33miaz"), anyString())).thenAnswer(inv -> Mono.just(repository(inv.getArgument(1))));
+        when(githubService.fetchRepository(eq("n33miaz"), anyString())).thenAnswer(
+                inv -> Mono.fromCallable(() -> repository(inv.getArgument(1))));
 
         Instant fetched = NOW.minusSeconds(600);
         when(wakaTimeService.getWeeklyStats(anyString())).thenReturn(Mono.just(new WakaTimeService.Timed<>(
@@ -269,17 +272,39 @@ class ProfileVisualRegressionTest {
             return;
         }
         String approved = approvedSnapshot(url.name());
-        String beforeBackground = approvedBackground(url.name(), url.background());
-        if (approved == null) {
-            writeDiff(DIFF_DIR, url.name(), null, actual, url.background(), url.background());
-            divergence(url.name(), url.name() + ": no approved snapshot. Render it with -Dvisual.update=true; "
-                    + "the owner approves the new image.");
-        } else if (!normalize(approved).equals(actual) || !beforeBackground.equals(url.background())) {
-            writeDiff(DIFF_DIR, url.name(), normalize(approved), actual, beforeBackground, url.background());
-            divergence(url.name(), url.name() + ": the card the profile shows changed. Before/after images: "
-                    + "target/visual-diff/" + url.name() + ".html. A visible change needs the owner's approval.");
+        String change = cardChange(url, approved, actual);
+        if (change != null) {
+            writeDiff(DIFF_DIR, url.name(), approved, actual,
+                    approvedBackground(url.name(), url.background()), url.background());
+            divergence(url.name(), change);
         }
         mark("compared", url.name());
+    }
+
+    /** What differs from the approved card, or null when its URL, image and background are the approved ones. */
+    static String cardChange(ProfileUrl url, String approved, String actual) throws IOException {
+        if (approved == null) {
+            return url.name() + ": no approved snapshot. Render it with -Dvisual.update=true; "
+                    + "the owner approves the new image.";
+        }
+        String approvedPath = approvedUrl(url.name()).map(ProfileUrl::path).orElse("(not listed)");
+        if (!approvedPath.equals(url.path())) {
+            return url.name() + ": the card URL changed from " + approvedPath + " to " + url.path()
+                    + ". A new URL needs the owner's approval, even when the image is the same.";
+        }
+        if (!approved.equals(actual) || !approvedBackground(url.name(), url.background()).equals(url.background())) {
+            return url.name() + ": the card the profile shows changed. Before/after images: "
+                    + "target/visual-diff/" + url.name() + ".html. A visible change needs the owner's approval.";
+        }
+        return null;
+    }
+
+    @Test
+    void unknownRepositoryIsNotRendered() throws Exception {
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(requestUri(port, "/api/pin?username=n33miaz&repo=example-ap1")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, response.statusCode(), response.body());
     }
 
     /**
@@ -431,10 +456,15 @@ class ProfileVisualRegressionTest {
     }
 
     static String approvedBackground(String name, String fallback) throws IOException {
+        return approvedUrl(name).map(ProfileUrl::background).orElse(fallback);
+    }
+
+    /** The card's line in the approved inventory: the urls.txt next to the snapshots it is compared with. */
+    static Optional<ProfileUrl> approvedUrl(String name) throws IOException {
         Path baseline = baselineDir();
         Path urls = (baseline == null ? SOURCE_DIR : baseline).resolve("urls.txt");
         return Files.exists(urls) ? parseProfileUrls(Files.readString(urls)).stream()
-                .filter(url -> url.name().equals(name)).map(ProfileUrl::background).findFirst().orElse(fallback) : fallback;
+                .filter(url -> url.name().equals(name)).findFirst() : Optional.empty();
     }
 
     static void writeDiff(Path dir, String name, String expected, String actual,
@@ -488,9 +518,10 @@ class ProfileVisualRegressionTest {
             case "example-app" -> new GithubResponse.Repository(name, "Sample management mobile app", 0, 0,
                     new GithubResponse.PrimaryLanguage("Dart", "#00B4AB"),
                     new GithubResponse.ObjectData(new GithubResponse.History(167)));
-            default -> new GithubResponse.Repository(name, "Sample management REST API", 0, 0,
+            case "example-api" -> new GithubResponse.Repository(name, "Sample management REST API", 0, 0,
                     new GithubResponse.PrimaryLanguage("Java", "#b07219"),
                     new GithubResponse.ObjectData(new GithubResponse.History(456)));
+            default -> throw new IllegalArgumentException("no fixture for repository " + name);
         };
     }
 
