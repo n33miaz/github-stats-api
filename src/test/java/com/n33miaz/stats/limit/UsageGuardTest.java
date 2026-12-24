@@ -223,6 +223,20 @@ class UsageGuardTest {
     }
 
     @Test
+    void aGuestNamedAfterADeniedOneIsStillCharged() {
+        UsageLimitProperties properties = limits(2, 60, Map.of());
+        UsageGuard guard = guard("owner-demo,guest-a,guest-b", properties, budget(properties));
+        assertThat(admit(guard, "guest-a", "10.0.0.1")).isTrue();
+        assertThat(admit(guard, "guest-a", "10.0.0.1")).isTrue();
+
+        bind("guest-a", "10.0.0.2").addParameter("waka_user", "guest-b");
+        assertThat(guard.admit(GITHUB)).as("guest-a over its limit").isFalse();
+
+        assertThat(admit(guard, "guest-b", "10.0.0.3")).as("one slot left").isTrue();
+        assertThat(admit(guard, "guest-b", "10.0.0.3")).as("denied request took the other").isFalse();
+    }
+
+    @Test
     void aGuestNamedByTwoParametersIsChargedOnce() {
         UsageLimitProperties properties = limits(1, 60, Map.of());
         UsageGuard guard = guard("owner-demo,guest-demo", properties, budget(properties));
