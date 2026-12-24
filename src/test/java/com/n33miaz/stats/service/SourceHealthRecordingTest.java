@@ -101,6 +101,32 @@ class SourceHealthRecordingTest {
     }
 
     @Test
+    void wakaTimeAllTimeRefreshRecoversAfterAFailure() {
+        WakaTimeService service = wakaTime();
+        status = HttpStatus.BAD_GATEWAY;
+        service.refreshAllTimeStats(OWNER).block(TIMEOUT);
+        assertThat(statusOf("wakatime")).isEqualTo("failing");
+
+        status = HttpStatus.OK;
+        body = "{\"data\":{\"text\":\"1 hr\"}}";
+        service.refreshAllTimeStats(OWNER).block(TIMEOUT);
+        assertThat(statusOf("wakatime")).isEqualTo("ok");
+    }
+
+    @Test
+    void wakaTimeWeeklyRefreshRecoversAfterAFailure() {
+        WakaTimeService service = wakaTime();
+        status = HttpStatus.BAD_GATEWAY;
+        service.refreshWeeklyStats(OWNER).block(TIMEOUT);
+        assertThat(statusOf("wakatime")).isEqualTo("failing");
+
+        status = HttpStatus.OK;
+        body = "{\"data\":{\"languages\":[]}}";
+        service.refreshWeeklyStats(OWNER).block(TIMEOUT);
+        assertThat(statusOf("wakatime")).isEqualTo("ok");
+    }
+
+    @Test
     void wakaTimeRecordsTheKeyOwnerWhenItDiffersFromTheOwner() {
         SourceHealthTracker separate = new SourceHealthTracker(Clock.systemUTC(), StatusProperties.defaults(),
                 new AllowedUsers("owner-demo,owner-waka", "owner-demo", 10, "owner-waka"));

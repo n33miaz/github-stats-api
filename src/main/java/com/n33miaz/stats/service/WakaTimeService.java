@@ -343,7 +343,7 @@ public class WakaTimeService {
     public Mono<Void> refreshAllTimeStats(String username) {
         return fetchAllTimeStatsFromApi(username)
                 .doOnError(e -> {
-                    if (isTrackedUser(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME, e);
+                    if (isTrackedUser(username)) sourceHealth.failure(CacheConfig.WAKATIME_ALL_TIME, username, e);
                 })
                 .then()
                 .onErrorResume(e -> {
@@ -355,7 +355,7 @@ public class WakaTimeService {
     public Mono<Void> refreshWeeklyStats(String username) {
         return fetchWeeklyStatsFromApi(username)
                 .doOnError(e -> {
-                    if (isTrackedUser(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS, e);
+                    if (isTrackedUser(username)) sourceHealth.failure(CacheConfig.WAKATIME_STATS, username, e);
                 })
                 .then()
                 .onErrorResume(e -> {
