@@ -83,8 +83,35 @@ public class SvgService {
     }
 
     // --- LOADING CARD ---
+    private static final String PULSE_CSS = """
+                    .pulse { animation: pulse 1.5s infinite ease-in-out; }
+                    @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+            """;
+
+    /** How the loading card moves. */
+    public enum LoadingMotion {
+        /** Always pulses. */
+        PULSE(PULSE_CSS),
+        /** Pulses, except for readers who prefer reduced motion. */
+        REDUCIBLE(PULSE_CSS
+                + "        @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }\n"),
+        /** Still. */
+        NONE("");
+
+        private final String css;
+
+        LoadingMotion(String css) {
+            this.css = css;
+        }
+    }
+
     public String generateLoadingCard(String message, int width, int height, Map<String, String> colors,
             boolean hideBorder) {
+        return generateLoadingCard(message, width, height, colors, hideBorder, LoadingMotion.PULSE);
+    }
+
+    public String generateLoadingCard(String message, int width, int height, Map<String, String> colors,
+            boolean hideBorder, LoadingMotion motion) {
         String textColor = colors.getOrDefault("text_color", "434d58");
         String bgColor = colors.getOrDefault("bg_color", "fffefe");
         String borderColor = colors.getOrDefault("border_color", "e4e2e2");
@@ -94,9 +121,7 @@ public class SvgService {
                 <svg width="%d" height="%d" viewBox="0 0 %d %d" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <style>
                         .text { font: 600 14px 'Segoe UI', Ubuntu, Sans-Serif; fill: #%s; }
-                        .pulse { animation: pulse 1.5s infinite ease-in-out; }
-                        @keyframes pulse { 0%% { opacity: 0.5; } 50%% { opacity: 1; } 100%% { opacity: 0.5; } }
-                    </style>
+                %s    </style>
                     <rect x="0.5" y="0.5" rx="10" height="99%%" width="%d" fill="#%s" stroke="#%s" stroke-opacity="%s" />
                     <g class="pulse">
                         <text x="50%%" y="50%%" text-anchor="middle" dominant-baseline="middle" class="text">
@@ -110,7 +135,7 @@ public class SvgService {
                 """
                 .formatted(
                         width, height, width, height,
-                        titleColor,
+                        titleColor, motion.css,
                         width - 1, bgColor, borderColor, hideBorder ? "0" : "1",
                         escapeHtml(message), textColor);
     }

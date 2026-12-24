@@ -124,11 +124,7 @@ final class CoverImageLoader {
                 if (letters.codePointCount(0, letters.length()) >= 2) break;
             }
         }
-        return letters.isEmpty() ? "?" : escape(letters.toString());
-    }
-
-    private static String escape(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return letters.isEmpty() ? "?" : SvgText.escapeHtml(letters.toString());
     }
 
     private final WebClient webClient;

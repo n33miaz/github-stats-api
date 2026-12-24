@@ -43,4 +43,35 @@ class SvgTextTest {
         assertEquals(9 + 4 + 4, SvgText.estimateTextWidth("A i"));
         assertEquals(0, SvgText.estimateTextWidth(null));
     }
+
+    @Test
+    void escapeDropsCharactersIllegalInXml() {
+        assertEquals("abcdefghi", SvgText.escapeHtml(
+                "a\u0000b\u0008c\u000Bd\u001Fe\uFFFEf\uFFFFg\uD83Dh\uDE00i"));
+    }
+
+    @Test
+    void escapeKeepsEveryLegalCharacter() {
+        String legal = "\t\n\r ~\u00E9\u4E16\uD7FF\uE000\uFFFD\uD83D\uDE00";
+        assertEquals(legal, SvgText.escapeHtml(legal));
+    }
+
+    @Test
+    void truncateNeverSplitsASurrogatePair() {
+        assertEquals("ab...", SvgText.truncate("ab\uD83D\uDE00cd", 3));
+        assertEquals("ab\uD83D\uDE00...", SvgText.truncate("ab\uD83D\uDE00cd", 4));
+        assertEquals("...", SvgText.truncate("\uD83D\uDE00cd", 1));
+    }
+
+    @Test
+    void wrapEllipsisNeverSplitsASurrogatePair() {
+        assertEquals(List.of("abcd..."), SvgText.wrapText("abcd\uD83D\uDE00xy tail", 10, 1));
+        assertEquals(List.of("abc\uD83D\uDE00..."), SvgText.wrapText("abc\uD83D\uDE00xyz tail", 10, 1));
+    }
+
+    @Test
+    void capitalizesTheFirstCodePoint() {
+        assertEquals("\uD801\uDC00bc", SvgText.capitalizeTitle("\uD801\uDC28bc"));
+        assertEquals("\uD83D\uDE00 song", SvgText.capitalizeTitle("\uD83D\uDE00 song"));
+    }
 }

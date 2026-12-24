@@ -7,6 +7,7 @@ import com.n33miaz.stats.limit.UsageGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -25,6 +27,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 @Service
@@ -40,6 +44,14 @@ public class GithubService {
 
   @Autowired
   private SourceHealthTracker sourceHealth = SourceHealthTracker.detached();
+
+  /** Below the limit of the whole fetch, so a slow search does not discard the other numbers. */
+  @Value("${github.commit-search-timeout:6s}")
+  private Duration commitSearchTimeout = Duration.ofSeconds(6);
+
+  /** How long statistics without a commit count are reused before the next try. */
+  @Value("${github.commit-search-retry:1m}")
+  private Duration commitSearchRetry = Duration.ofMinutes(1);
 
   private final WebClient restWebClient;
   private final Clock clock;
@@ -85,28 +97,52 @@ public class GithubService {
 
   private <T> Mono<T> readThrough(String freshName, String shadowName, String key, String shadowKey,
                                   Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
-    Cache fresh = cacheManager.getCache(freshName);
-    if (fresh != null) {
-      T cached = fresh.get(key, type);
-      if (cached != null && usable.test(cached)) return Mono.just(cached);
-    }
-    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, fetcher)
-        .timeout(Duration.ofSeconds(8))
+    return readThrough(freshName, shadowName, key, shadowKey, type, fetcher, usable, err -> true);
+  }
+
+  /** @param staleAllowed whether the fallback cache may answer after the given error */
+  private <T> Mono<T> readThrough(String freshName, String shadowName, String key, String shadowKey,
+                                  Class<T> type, Mono<T> fetcher, Predicate<T> usable,
+                                  Predicate<Throwable> staleAllowed) {
+    T cached = cachedValue(freshName, key, type, usable);
+    if (cached != null) return Mono.just(cached);
+    // Admit each request on the servlet thread, then share only subscribed, equally budgeted calls.
+    return UsageGuard.gate(guard, UpstreamBudget.Provider.GITHUB, Mono.deferContextual(context ->
+        sharedFetch(new SharedFetch(freshName, key, UpstreamBudget.isGuestCall(context)), type, fetcher, usable)))
         .onErrorResume(err -> {
           log.warn("GitHub fetch failed ({}/{}): {} — tentando shadow cache",
               freshName, key, err.getMessage());
           // Repository keys never match: any visitor can choose which repository is requested.
           if (isOwnerKey(key) && !UsageGuard.skipped(err)) sourceHealth.failure(freshName);
-          Cache shadow = cacheManager.getCache(shadowName);
-          if (shadow != null) {
-            T stale = shadow.get(shadowKey, type);
-            if (stale != null && usable.test(stale)) {
-              log.info("    ↳ servindo dado stale de {}", shadowName);
-              return Mono.just(stale);
-            }
+          T stale = staleAllowed.test(err) ? cachedValue(shadowName, shadowKey, type, usable) : null;
+          if (stale != null) {
+            log.info("    ↳ servindo dado stale de {}", shadowName);
+            return Mono.just(stale);
           }
           return Mono.empty();
         });
+  }
+
+  private record SharedFetch(String cacheName, String key, boolean guest) {}
+
+  private final ConcurrentHashMap<SharedFetch, Mono<?>> fetchesInFlight = new ConcurrentHashMap<>();
+
+  @SuppressWarnings("unchecked") // the cache name and key determine the type of the value
+  private <T> Mono<T> sharedFetch(SharedFetch request, Class<T> type, Mono<T> fetcher, Predicate<T> usable) {
+    return (Mono<T>) fetchesInFlight.computeIfAbsent(request, k -> Mono.defer(() -> {
+      // A fetch may have completed between the cache lookup and the subscription.
+      T latest = cachedValue(k.cacheName(), k.key(), type, usable);
+      return latest != null ? Mono.just(latest) : fetcher.timeout(Duration.ofSeconds(8));
+    }).doOnTerminate(() -> fetchesInFlight.remove(k))
+        // The shared fetch keeps running after its last subscriber cancels, without their context.
+        .transform(fetch -> UpstreamBudget.attribute(fetch, k.guest()))
+        .cache());
+  }
+
+  private <T> T cachedValue(String cacheName, String key, Class<T> type, Predicate<T> usable) {
+    Cache cache = cacheManager.getCache(cacheName);
+    T cached = cache == null ? null : cache.get(key, type);
+    return cached != null && usable.test(cached) ? cached : null;
   }
 
   private void storeBoth(String freshName, String shadowName, String key, Object value) {
@@ -114,10 +150,14 @@ public class GithubService {
   }
 
   private void storeBoth(String freshName, String shadowName, String key, String shadowKey, Object value) {
-    Cache fresh = cacheManager.getCache(freshName);
     Cache shadow = cacheManager.getCache(shadowName);
-    if (fresh != null) fresh.put(key, value);
     if (shadow != null) shadow.put(shadowKey, value);
+    storeFresh(freshName, key, value);
+  }
+
+  private void storeFresh(String freshName, String key, Object value) {
+    Cache fresh = cacheManager.getCache(freshName);
+    if (fresh != null) fresh.put(key, value);
     if (CacheConfig.GITHUB_REPO.equals(freshName) || isOwnerKey(key)) {
       sourceHealth.success(freshName);
     }
@@ -142,6 +182,23 @@ public class GithubService {
         cacheKey,
         GithubResponse.Repository.class,
         fetchRepositoryFromApi(owner, name, cacheKey));
+  }
+
+  /**
+   * Like {@link #fetchRepository}, but empty when GitHub answers that the repository cannot be read,
+   * even if an older answer is kept. The older answer still covers outages.
+   */
+  public Mono<GithubResponse.Repository> fetchReadableRepository(String owner, String name) {
+    String cacheKey = owner + "/" + name;
+    return readThrough(
+        CacheConfig.GITHUB_REPO,
+        CacheConfig.GITHUB_REPO_FALLBACK,
+        cacheKey,
+        cacheKey,
+        GithubResponse.Repository.class,
+        fetchRepositoryFromApi(owner, name, cacheKey),
+        repository -> true,
+        err -> !(err instanceof RepositoryNotFoundException));
   }
 
   private Mono<GithubResponse.Repository> fetchRepositoryFromApi(String owner, String name, String cacheKey) {
@@ -235,17 +292,19 @@ public class GithubService {
         CacheConfig.GITHUB_STATS_FALLBACK,
         username,
         StatsData.class,
-        fetchUserStatsFromApi(username));
+        fetchUserStatsFromApi(username),
+        stats -> stats.retryCommitsAt() == null || clock.instant().isBefore(stats.retryCommitsAt()));
   }
 
   private Mono<StatsData> fetchUserStatsFromApi(String username) {
     Mono<GithubStatsDto> graphQlData = fetchGraphQlStats(username);
-    Mono<Integer> totalCommitsData = fetchTotalCommits(username);
+    Mono<Optional<Integer>> totalCommitsData = fetchTotalCommits(username);
 
     return Mono.zip(graphQlData, totalCommitsData)
         .map(tuple -> {
           var user = tuple.getT1().data().user();
-          int totalCommits = tuple.getT2();
+          Optional<Integer> knownCommits = tuple.getT2().or(() -> lastCommitCount(username));
+          int totalCommits = knownCommits.orElse(0);
           int totalContributions = user.contributionsCollection().contributionCalendar().totalContributions();
           int totalStars = user.repositories().nodes().stream().mapToInt(n -> n.stargazers().totalCount()).sum();
 
@@ -254,12 +313,22 @@ public class GithubService {
               totalStars, user.followers().totalCount());
 
           return new StatsData(totalCommits, totalContributions, user.repositoriesContributedTo().totalCount(),
-              user.pullRequests().totalCount(), user.issues().totalCount(), rank);
+              user.pullRequests().totalCount(), user.issues().totalCount(), rank,
+              knownCommits.isPresent() ? null : clock.instant().plus(commitSearchRetry));
         })
-        .doOnNext(stats -> storeBoth(
-            CacheConfig.GITHUB_STATS,
-            CacheConfig.GITHUB_STATS_FALLBACK,
-            username, stats));
+        .doOnNext(stats -> {
+          if (stats.retryCommitsAt() == null) {
+            storeBoth(CacheConfig.GITHUB_STATS, CacheConfig.GITHUB_STATS_FALLBACK, username, stats);
+          } else {
+            storeFresh(CacheConfig.GITHUB_STATS, username, stats);
+          }
+        });
+  }
+
+  /** The fallback copy only ever holds counts that GitHub returned. */
+  private Optional<Integer> lastCommitCount(String username) {
+    return Optional.ofNullable(cachedValue(CacheConfig.GITHUB_STATS_FALLBACK, username, StatsData.class,
+        stats -> true)).map(StatsData::commits);
   }
 
   private Mono<GithubStatsDto> fetchGraphQlStats(String username) {
@@ -283,24 +352,34 @@ public class GithubService {
         .bodyToMono(GithubStatsDto.class);
   }
 
-  private Mono<Integer> fetchTotalCommits(String username) {
+  /** The number of commits, or an empty value when the search failed. */
+  private Mono<Optional<Integer>> fetchTotalCommits(String username) {
     return restWebClient.get()
         .uri("/search/commits?q=author:" + username)
         .retrieve()
         .bodyToMono(TotalCommitsDto.class)
-        .map(TotalCommitsDto::totalCount)
+        .timeout(commitSearchTimeout)
+        .map(found -> Optional.of(found.totalCount()))
         .doOnNext(count -> {
           if (sourceHealth.isOwner(username)) sourceHealth.success(CacheConfig.GITHUB_STATS, "commits");
         })
         .onErrorResume(UsageGuard::notSkipped, err -> {
-          // The card keeps rendering with 0 commits, but the failure stays visible in the status.
+          // The other numbers stay usable, and the failure stays visible in the status.
           if (sourceHealth.isOwner(username)) sourceHealth.failure(CacheConfig.GITHUB_STATS, "commits");
-          return Mono.just(0);
+          return Mono.just(Optional.empty());
         });
   }
 
   // --- LÓGICA DE RANK E RECORDS ---
-  public record StatsData(int commits, int totalContributions, int contributedTo, int prs, int issues, Rank rank) {
+  /**
+   * @param retryCommitsAt when to ask again for a commit count that is still unknown (then
+   *        {@code commits} is 0), or null when the count is known
+   */
+  public record StatsData(int commits, int totalContributions, int contributedTo, int prs, int issues, Rank rank,
+      Instant retryCommitsAt) {
+    public StatsData(int commits, int totalContributions, int contributedTo, int prs, int issues, Rank rank) {
+      this(commits, totalContributions, contributedTo, prs, issues, rank, null);
+    }
   }
 
   public record Rank(String level, double percentile) {
