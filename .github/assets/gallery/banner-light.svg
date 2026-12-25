@@ -1,0 +1,62 @@
+<svg width="800" height="280" viewBox="0 0 800 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <style>
+        .banner-title { font: 700 32px 'Segoe UI', Ubuntu, Sans-Serif; fill: #0969da; letter-spacing: -0.5px; }
+        .banner-sub { font: 400 18px 'Segoe UI', Ubuntu, Sans-Serif; fill: #59636e; opacity: 0.9; }
+        .banner-tag { font: 600 12px 'Segoe UI', Ubuntu, Sans-Serif; fill: #0969da; letter-spacing: 1.5px; text-transform: uppercase; }
+
+        .fade-in { animation: fadeIn 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; opacity: 0; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* setas */
+        .arrow-anim {
+            stroke: #39d353;
+            stroke-width: 4;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            fill: none;
+            opacity: 0;
+            animation: arrowFade 2s infinite ease-in-out;
+        }
+
+        @keyframes arrowFade {
+            0% { opacity: 0; transform: translateY(-3px); }
+            30% { opacity: 1; transform: translateY(0); }
+            100% { opacity: 0; transform: translateY(3px); }
+        }
+    </style>
+        <g class="fade-in">
+        <g class="banner-monogram">
+                    <rect x="346.0" y="20.0" width="108.0" height="108.0" rx="24" fill="#0969da" fill-opacity="0.15" stroke="#0969da" stroke-opacity="0.5" stroke-width="2" />
+                    <text x="400.0" y="74.0" text-anchor="middle" dominant-baseline="central" style="font: 700 44px 'Segoe UI', Ubuntu, Sans-Serif; fill: #0969da;">YP</text>
+                </g>
+        <text x="50%" y="168" text-anchor="middle" class="banner-title">Your Project</text>
+        <text x="50%" y="193" text-anchor="middle" class="banner-sub">One line that says what it is</text>
+        <rect x="367" y="228" width="66" height="26" rx="13" fill="#0969da" fill-opacity="0.1" stroke="#0969da" stroke-opacity="0.3" />
+        <text x="50%" y="242" text-anchor="middle" dominant-baseline="middle" class="banner-tag">v1.0</text>
+
+        <!-- Setas Esquerda -->
+        <g transform="translate(130, 173)">
+            <g class="arrow-group">
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0s" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.15s" transform="translate(0, 14)" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.30s" transform="translate(0, 28)" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.45s" transform="translate(0, 42)" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.60s" transform="translate(0, 56)" />
+</g>
+
+        </g>
+
+        <!-- Setas Direita -->
+        <g transform="translate(646, 173)">
+            <g class="arrow-group">
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0s" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.15s" transform="translate(0, 14)" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.30s" transform="translate(0, 28)" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.45s" transform="translate(0, 42)" />
+    <path d="M0 0 L12 12 L24 0" class="arrow-anim" style="animation-delay: 0.60s" transform="translate(0, 56)" />
+</g>
+
+        </g>
+    </g>
+
+</svg>
