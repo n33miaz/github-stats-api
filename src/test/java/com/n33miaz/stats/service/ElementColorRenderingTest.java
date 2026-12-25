@@ -129,11 +129,11 @@ class ElementColorRenderingTest {
     }
 
     @Test
-    void everyElementParameterIsInTheReadme() throws Exception {
-        String readme = Files.readString(Path.of("README.md"), StandardCharsets.UTF_8);
+    void everyElementParameterIsDocumented() throws Exception {
+        String docs = Files.readString(Path.of("docs/parameters.md"), StandardCharsets.UTF_8);
         List<String> missing = new ArrayList<>();
         ElementColors.all().forEach(e -> {
-            if (!readme.contains("| `" + e.name() + "` |")) {
+            if (!docs.contains("| `" + e.name() + "` |")) {
                 missing.add(e.name());
             }
         });

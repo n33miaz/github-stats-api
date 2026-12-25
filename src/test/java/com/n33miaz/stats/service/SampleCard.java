@@ -28,7 +28,8 @@ enum SampleCard {
             case PIN_NO_LANGUAGE -> s.generateRepoCard(
                     new GithubResponse.Repository("sample", null, 0, 0, null, null),
                     colors, false, false, null, null, 400, 800);
-            case BANNER -> s.generateProjectBanner("Title", "Subtitle", "Tag", colors, "https://example.com/project");
+            case BANNER -> s.generateProjectBanner("Title", "Subtitle", "Tag", colors,
+                    "https://example.com/project", SvgService.BANNER_ICON_BOOK);
             case BANNER_MONOGRAM -> s.generateProjectBanner("Title", "Subtitle", "Tag", colors,
                     "https://example.com/project", SvgService.BANNER_ICON_MONOGRAM);
             case STATS -> s.generateStatsCard(
