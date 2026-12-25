@@ -71,6 +71,19 @@ jobs:
           path: target/visual-diff/
           retention-days: 14
 
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build container image
+        run: docker build .
+
   secrets-scan:
     name: secrets-scan
     runs-on: ubuntu-latest
@@ -95,7 +108,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [build, secrets-scan]
+    needs: [build, image, secrets-scan]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
