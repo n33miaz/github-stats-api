@@ -10,8 +10,7 @@ public record LastFmResponse(
         TopArtists topartists,
         TopAlbums topalbums,
         TrackDetails track,
-        Integer error,
-        String message) {
+        Integer error) {
 
     /** Error code Last.fm sends for every non-scrobbling method when the key owner has no Pro subscription. */
     public static final int ERROR_PRO_REQUIRED = 33;
@@ -30,14 +29,7 @@ public record LastFmResponse(
     }
 
     public record TrackDetails(
-            String userplaycount,
-            @JsonProperty("toptags") TopTags topTags) {
-    }
-
-    public record TopTags(List<Tag> tag) {
-    }
-
-    public record Tag(String name) {
+            String userplaycount) {
     }
 
     // --- Top Artists ---
@@ -74,6 +66,6 @@ public record LastFmResponse(
     public record Attr(String nowplaying) {
     }
 
-    public record Date(String uts, @JsonProperty("#text") String text) {
+    public record Date(String uts) {
     }
 }

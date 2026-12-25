@@ -12,7 +12,7 @@ public record TopLanguageResponse(Data data) {
     public record Repositories(List<Node> nodes) {
     }
 
-    public record Node(String name, Languages languages) {
+    public record Node(Languages languages) {
     }
 
     public record Languages(List<Edge> edges) {

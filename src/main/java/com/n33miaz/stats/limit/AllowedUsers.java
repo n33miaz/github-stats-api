@@ -81,11 +81,6 @@ public class AllowedUsers {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    /** The users served, lower-cased, owner first. */
-    public List<String> served() {
-        return users;
-    }
-
     public String owner() {
         return users.get(0);
     }

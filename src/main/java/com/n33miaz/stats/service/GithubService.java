@@ -309,8 +309,7 @@ public class GithubService {
           int totalStars = user.repositories().nodes().stream().mapToInt(n -> n.stargazers().totalCount()).sum();
 
           Rank rank = calculateRank(true, totalCommits, user.pullRequests().totalCount(),
-              user.issues().totalCount(), 0, user.repositories().nodes().size(),
-              totalStars, user.followers().totalCount());
+              user.issues().totalCount(), 0, totalStars, user.followers().totalCount());
 
           return new StatsData(totalCommits, totalContributions, user.repositoriesContributedTo().totalCount(),
               user.pullRequests().totalCount(), user.issues().totalCount(), rank,
@@ -385,7 +384,7 @@ public class GithubService {
   public record Rank(String level, double percentile) {
   }
 
-  private Rank calculateRank(boolean allCommits, int commits, int prs, int issues, int reviews, int repos, int stars,
+  private Rank calculateRank(boolean allCommits, int commits, int prs, int issues, int reviews, int stars,
       int followers) {
 
     double COMMITS_MEDIAN = allCommits ? 100 : 50;
@@ -612,7 +611,6 @@ public class GithubService {
           user(login: $login) {
             repositories(ownerAffiliations: [OWNER, ORGANIZATION_MEMBER, COLLABORATOR], isFork: false, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
               nodes {
-                name
                 languages(first: 10, orderBy: {field: SIZE, direction: DESC}) {
                   edges { size node { name color } }
                 }
