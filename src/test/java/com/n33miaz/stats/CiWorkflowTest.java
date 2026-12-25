@@ -47,7 +47,10 @@ class CiWorkflowTest {
         Map<String, Object> image = jobs.get("image");
         assertThat(image).doesNotContainKeys("if", "needs", "continue-on-error");
         assertThat((List<Map<String, Object>>) image.get("steps"))
-                .anySatisfy(s -> assertThat(String.valueOf(s.get("run"))).startsWith("docker build "));
+                .anySatisfy(s -> {
+                    assertThat(s.get("run")).isEqualTo("docker build .");
+                    assertThat(s).doesNotContainKeys("if", "continue-on-error");
+                });
     }
 
     @Test
