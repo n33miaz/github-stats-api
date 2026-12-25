@@ -37,12 +37,9 @@ public class CacheConfig {
     public static final String WAKATIME_SUMMARY = "wakatime_summary";
     public static final String WAKATIME_STATS = "wakatime_stats";
     public static final String WAKATIME_ALL_TIME = "wakatime_all_time";
-    public static final String LASTFM_DATA = "lastfm_data";
-    public static final String LASTFM_DASHBOARD = "lastfm_dashboard";
     public static final String LASTFM_STATIC = "lastfm_static";
     public static final String LASTFM_RECENT = "lastfm_recent";
     public static final String IMAGES = "images";
-    public static final String BADGE_ICONS = "badge_icons";
 
     // --- Shadow / fallback caches (sem TTL — sobrevivem à expiração do fresh) ---
     public static final String GITHUB_REPO_FALLBACK = "github_repo_fallback";
@@ -80,12 +77,9 @@ public class CacheConfig {
                 // Last.fm: música atual rotaciona rápido, top é semanal/mensal
                 build(LASTFM_RECENT, Duration.ofSeconds(45), 50),
                 build(LASTFM_STATIC, Duration.ofMinutes(30), 100),
-                build(LASTFM_DATA, Duration.ofMinutes(5), 100),
-                build(LASTFM_DASHBOARD, Duration.ofMinutes(2), 100),
 
                 // Assets pesados: praticamente imutáveis
                 build(IMAGES, Duration.ofDays(7), 1000),
-                build(BADGE_ICONS, Duration.ofDays(30), 500),
 
                 // Fallback caches: SEM expiração — sobrevivem para uso em modo degradado
                 buildPersistent(GITHUB_REPO_FALLBACK, 200),

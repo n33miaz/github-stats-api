@@ -166,10 +166,6 @@ final class CoverImageLoader {
         return url == null || url.isEmpty();
     }
 
-    Mono<String> load(String url) {
-        return load(url, DEFAULT_LIST_SIZE);
-    }
-
     /**
      * Candidates are tried in order; the first that loads as a real image and is not in
      * {@code excludedImages} wins. Empty when none does.

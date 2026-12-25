@@ -28,7 +28,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * One fixed listening week, served both as Last.fm and as ListenBrainz responses, so the two
@@ -213,9 +212,5 @@ final class MusicFixtures {
         String mapping = cover == null ? "" : ",\"mbid_mapping\":{\"caa_id\":1,\"caa_release_mbid\":\"" + releaseId(cover) + "\"}";
         return "{\"listened_at\":" + at + ",\"track_metadata\":{\"artist_name\":\"" + artist
                 + "\",\"track_name\":\"" + track + "\"" + releaseField + mapping + "}}";
-    }
-
-    static Set<String> coverKeys() {
-        return COVERS.keySet();
     }
 }

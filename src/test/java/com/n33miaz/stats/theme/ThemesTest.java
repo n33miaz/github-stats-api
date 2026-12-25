@@ -44,10 +44,4 @@ class ThemesTest {
     void lookupIsCaseInsensitive() {
         assertEquals(Themes.colors("nord"), Themes.colors(" NORD "));
     }
-
-    @Test
-    void allFivePresetsExist() {
-        assertEquals(java.util.Set.of("n33miaz", "light", "tokyonight", "dracula", "nord"),
-                java.util.Set.copyOf(Themes.names()));
-    }
 }

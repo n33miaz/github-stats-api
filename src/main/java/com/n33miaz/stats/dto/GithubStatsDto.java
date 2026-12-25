@@ -7,8 +7,6 @@ public record GithubStatsDto(Data data) {
     }
 
     public record User(
-            String name,
-            String login,
             PullRequests pullRequests,
             Issues issues,
             RepositoriesContributedTo repositoriesContributedTo,

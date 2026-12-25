@@ -424,11 +424,7 @@ public class TypingService {
         return w == null ? null : (int) Math.round(clamp(w, MIN_WEIGHT, MAX_WEIGHT) / 100.0) * 100;
     }
 
-    /** Estimates rendered text width: wide glyphs take 1em, the rest take {@link #CHAR_RATIO} em. */
-    static double renderedWidth(String line, int fontSize) {
-        return renderedWidth(line, fontSize, CHAR_RATIO);
-    }
-
+    /** Estimates rendered text width: wide glyphs take 1em, the rest take {@code ratio} em. */
     static double renderedWidth(String line, int fontSize, double ratio) {
         double em = line.codePoints().mapToDouble(cp -> isWide(cp) ? 1.0 : ratio).sum();
         return em * fontSize;
@@ -445,16 +441,6 @@ public class TypingService {
                 || (cp >= 0x1F300 && cp <= 0x1F64F)
                 || (cp >= 0x1F900 && cp <= 0x1F9FF)
                 || (cp >= 0x20000 && cp <= 0x3FFFD);
-    }
-
-    static String normalizeColor(String color) {
-        if (color != null) {
-            var m = HEX.matcher(color.strip());
-            if (m.matches()) {
-                return m.group(1).toLowerCase(Locale.ROOT);
-            }
-        }
-        return DEFAULT_COLOR;
     }
 
     static String escapeXml(String s) {

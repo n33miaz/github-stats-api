@@ -40,11 +40,6 @@ public final class Themes {
                 "bg_color", bg, "border_color", border);
     }
 
-    /** Names of all available presets. */
-    public static java.util.Set<String> names() {
-        return PRESETS.keySet();
-    }
-
     /**
      * Colours of the given preset. A null, blank or unknown name yields no colours.
      */
