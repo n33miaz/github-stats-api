@@ -37,10 +37,10 @@ class StatsControllerThemeTest {
 
     @SuppressWarnings("unchecked")
     private Map<String, String> bannerColors(String titleColor, String textColor, String theme) {
-        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme, null, null, null, Map.of()).block();
+        controller.getProjectBanner("T", "S", "G", titleColor, textColor, theme, null, null, null, null, Map.of()).block();
         ArgumentCaptor<Map<String, String>> captor = ArgumentCaptor.forClass(Map.class);
         verify(svgService).generateProjectBanner(anyString(), anyString(), anyString(), captor.capture(),
-                anyString(), eq("book"));
+                anyString(), eq("monogram"));
         return captor.getValue();
     }
 
@@ -60,13 +60,13 @@ class StatsControllerThemeTest {
     }
 
     @Test
-    void noThemeAndNoColoursPassesAnEmptyMap() {
-        assertTrue(bannerColors(null, null, null).isEmpty());
+    void noThemeAndNoColoursPassTheBannerDefault() {
+        assertEquals(Map.of("title_color", "2f81f7"), bannerColors(null, null, null));
     }
 
     @Test
-    void defaultPresetPassesAnEmptyMap() {
-        assertTrue(bannerColors(null, null, "n33miaz").isEmpty());
+    void defaultPresetPassesTheBannerDefault() {
+        assertEquals(Map.of("title_color", "2f81f7"), bannerColors(null, null, "n33miaz"));
     }
 
     @Test
@@ -84,8 +84,9 @@ class StatsControllerThemeTest {
         String expected = new String(new ClassPathResource("snapshots/banner-default.svg").getInputStream()
                 .readAllBytes(), StandardCharsets.UTF_8);
         String url = "https://example.com/project";
-        assertEquals(expected, real.generateProjectBanner("Title", "Subtitle", "Tag", Map.of(), url));
+        assertEquals(expected, real.generateProjectBanner("Title", "Subtitle", "Tag", Map.of(), url, SvgService.BANNER_ICON_BOOK));
         assertEquals(expected, real.generateProjectBanner("Title", "Subtitle", "Tag",
-                new java.util.HashMap<>(com.n33miaz.stats.theme.Themes.colors("n33miaz")), url));
+                new java.util.HashMap<>(com.n33miaz.stats.theme.Themes.colors("n33miaz")), url,
+                SvgService.BANNER_ICON_BOOK));
     }
 }

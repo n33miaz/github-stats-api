@@ -600,7 +600,7 @@ public class SvgService {
     // --- PROJECT BANNER ---
     private String bannerIconMarkup(String icon, String title, String logoColor, double x, double y,
             double size, double scale, String bookPaths) {
-        String kind = icon == null || icon.isBlank() ? BANNER_ICON_BOOK : icon.trim();
+        String kind = icon == null || icon.isBlank() ? BANNER_ICON_MONOGRAM : icon.trim();
         if (kind.equalsIgnoreCase(BANNER_ICON_BOOK)) {
             return String.format(java.util.Locale.US, "<g transform=\"translate(%.1f, %.1f) scale(%.1f)\">%s</g>",
                     x, y, scale, bookPaths);
@@ -658,12 +658,12 @@ public class SvgService {
             String tag,
             Map<String, String> colors,
             String linkUrl) {
-        return generateProjectBanner(title, subtitle, tag, colors, linkUrl, BANNER_ICON_BOOK);
+        return generateProjectBanner(title, subtitle, tag, colors, linkUrl, BANNER_ICON_MONOGRAM);
     }
 
     /**
      * {@code icon} is {@code none}, {@code book}, {@code monogram} or an SVG data URI
-     * (a resolved badge icon). A missing value keeps the book; anything else draws no icon.
+     * (a resolved badge icon). A missing value draws the monogram; anything else draws no icon.
      */
     public String generateProjectBanner(
             String title,
