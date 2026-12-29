@@ -119,7 +119,7 @@ class StatsControllerElementColorTest {
             String out = body(get("/api/banner").param("theme", "custom").param("logo_color", "abcde3"));
 
             assertTrue(out.contains("stroke: #abcde1;"), out);
-            assertTrue(out.contains("<g fill=\"#abcde3\">"), out);
+            assertTrue(out.contains("fill=\"#abcde3\" fill-opacity=\"0.15\""), out);
             assertFalse(out.contains("abcde2"), out);
         }
     }

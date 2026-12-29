@@ -14,6 +14,8 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -94,8 +96,34 @@ class StatsControllerBannerIconTest {
     }
 
     @Test
-    void bannerWithoutIconKeepsTheBook() throws Exception {
-        assertTrue(body("/api/banner").contains("scale(0.5)"));
+    void bannerIsNeutralByDefault() throws Exception {
+        String out = body("/api/banner");
+        assertTrue(out.contains("banner-monogram") && out.contains(">PT</text>"), out);
+        assertTrue(out.contains("fill: #2f81f7;") && !out.contains("762075"), out);
+        assertTrue(!out.contains("scale(0.5)") && !out.contains("<a href"), out);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "title=LumiLivre", "title=lumilivre-web", "title=Library&repo=lumilivre-api",
+            "title=Library&repo=acme/LumiLivre-app", "title=LumiLivre&icon=book", "title=LumiLivre&theme=lumilivre" })
+    void lumilivreRepositoriesKeepTheirTheme(String query) throws Exception {
+        String out = body("/api/banner?" + query);
+        assertTrue(out.contains("scale(0.5)") && out.contains("fill: #762075;"), out);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "title=Demo&icon=book", "title=Demo&icon=BOOK", "title=Demo&theme=lumilivre",
+            "title=My-lumilivre", "title=LumiLivre&repo=demo-app", "title=Demo&repo=lumilivre/demo-app" })
+    void otherRepositoriesNeverGetTheBook(String query) throws Exception {
+        String out = body("/api/banner?" + query);
+        assertTrue(out.contains("banner-monogram") && !out.contains("scale(0.5)"), out);
+    }
+
+    @Test
+    void lumilivreThemeAcceptsOtherSymbolsAndColours() throws Exception {
+        String out = body("/api/banner?title=LumiLivre&icon=monogram");
+        assertTrue(out.contains("banner-monogram") && out.contains("fill: #762075;"), out);
+        assertTrue(body("/api/banner?title=LumiLivre&title_color=abcdef").contains("fill: #abcdef;"));
     }
 
     @Test
@@ -130,12 +158,21 @@ class StatsControllerBannerIconTest {
     @Test
     void showcasePresetIconIsUsed() throws Exception {
         assertTrue(body("/api/layout/showcase?project=iconic").contains("href=\"" + DATA_URI + "\""));
-        assertTrue(body("/api/layout/showcase?project=bookish").contains("scale(0.5)"));
+        assertTrue(body("/api/layout/showcase?project=bookish").contains("banner-monogram"));
     }
 
     @Test
-    void showcaseGenericBannerKeepsTheBook() throws Exception {
-        assertTrue(body("/api/layout/showcase?project=generic").contains("scale(0.5)"));
+    void showcaseGenericBannerIsNeutral() throws Exception {
+        assertTrue(body("/api/layout/showcase?project=generic").contains("banner-monogram"));
+    }
+
+    @Test
+    void showcaseLumilivreRepositoryUsesTheBookEvenWhenDegraded() throws Exception {
+        when(catalog.find("library")).thenReturn(Optional.of(
+                new Showcase("library", new RepoRef("acme", "lumilivre-web"), List.of())));
+        assertTrue(body("/api/layout/showcase?project=library").contains("scale(0.5)"));
+        when(github.fetchRepository("acme", "lumilivre-web")).thenReturn(Mono.empty());
+        assertTrue(body("/api/layout/showcase?project=library").contains("scale(0.5)"));
     }
 
     @Test

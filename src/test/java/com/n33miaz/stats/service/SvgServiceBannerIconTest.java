@@ -29,11 +29,12 @@ class SvgServiceBannerIconTest {
     }
 
     @Test
-    void withoutIconTheBookIsKept() {
-        String legacy = svg.generateProjectBanner("Demo", "Sub", "Tag", Map.of(), "https://example.test");
-        assertEquals(legacy, banner("Demo", "book"));
-        assertEquals(legacy, banner("Demo", null));
-        assertTrue(legacy.contains("scale(0.5)"));
+    void withoutIconTheMonogramIsDrawn() {
+        String neutral = svg.generateProjectBanner("Demo", "Sub", "Tag", Map.of(), "https://example.test");
+        assertEquals(neutral, banner("Demo", "monogram"));
+        assertEquals(neutral, banner("Demo", null));
+        assertFalse(neutral.contains("scale(0.5)"));
+        assertTrue(banner("Demo", "book").contains("scale(0.5)"));
     }
 
     @Test
