@@ -1,6 +1,8 @@
 package com.n33miaz.stats.visual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -12,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterAll;
@@ -85,6 +88,14 @@ class ProfileVisualContractTest {
     private static final String TRANSPARENT = """
             <svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>
             """;
+    /** Bars animated like the ones on the music card: their heights at 0 and 0.4 s differ unless the SVG is still. */
+    private static final String EQUALIZER = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="22">
+              <rect width="3" height="10"><animate attributeName="height" values="10;20;10" dur="0.8s" repeatCount="indefinite"/></rect>
+              <rect x="5" width="3" height="18"><animate attributeName="height" values="18;8;18" dur="0.8s" repeatCount="indefinite" begin="0.1s"/></rect>
+            </svg>
+            """;
+    private static final String DARK = ProfileVisualRegressionTest.DEFAULT_BACKGROUND;
     private static String capture;
 
     @Test
@@ -102,8 +113,33 @@ class ProfileVisualContractTest {
 
     @Test
     void lightThemeShowsAChangeFromTransparentToDark() throws Exception {
-        String page = previewResult("13-banner-light");
+        String page = previewResult("light-probe");
         assertTrue(page.contains("1 of 1 pixels changed") && page.contains("data-background=\"#ffffff\""), page);
+    }
+
+    @Test
+    void smallColorChangeIsCounted() throws Exception {
+        String page = previewResult("subtle-probe");
+        assertTrue(page.contains("1 of 1 pixels changed"), page);
+    }
+
+    @Test
+    void aCardUrlThatDiffersFromTheBaselineIsAChange(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("01-sample.svg"), "<svg/>");
+        Files.writeString(dir.resolve("urls.txt"), "01-sample /api/pin?repo=example-api&v=1 #ffffff\n");
+        withBaseline(dir, () -> {
+            assertNull(sampleChange("/api/pin?repo=example-api&v=1 #ffffff"));
+            for (String changed : List.of("/api/pin?repo=example-ap1&v=1 #ffffff", "/api/pins?repo=example-api&v=1 #ffffff",
+                    "/api/pin?repo=example-api #ffffff", "/api/pin?repo=example-api&v=1 #0d1117")) {
+                assertNotNull(sampleChange(changed), changed);
+            }
+            return null;
+        });
+    }
+
+    private static String sampleChange(String urlAndBackground) throws Exception {
+        return ProfileVisualRegressionTest.cardChange(
+                ProfileVisualRegressionTest.parseProfileUrls("01-sample " + urlAndBackground).getFirst(), "<svg/>", "<svg/>");
     }
 
     @Test
@@ -114,7 +150,7 @@ class ProfileVisualContractTest {
                 () -> "Time-dependent SVG elements remain: " + start + " " + end);
         String first = start.split(">", 2)[1];
         String later = end.split(">", 2)[1];
-        assertTrue(!first.isBlank(), "Chrome did not sample the music card");
+        assertTrue(!first.isBlank(), "Chrome did not sample the equalizer");
         assertEquals(first, later, "equalizer heights at 0 and 0.4 s");
     }
 
@@ -125,10 +161,12 @@ class ProfileVisualContractTest {
         return dom.substring(start, dom.indexOf("</output>", start));
     }
 
-    private static void writeProbe(Path dir, String name, String before, String after) throws Exception {
-        String background = ProfileVisualRegressionTest.approvedBackground(name,
-                ProfileVisualRegressionTest.DEFAULT_BACKGROUND);
+    private static void writeProbe(Path dir, String name, String before, String after, String background) throws Exception {
         ProfileVisualRegressionTest.writeDiff(dir, name, before, after, background, background);
+    }
+
+    private static String filled(String color) {
+        return TRANSPARENT.replace("</svg>", "<rect width=\"1\" height=\"1\" fill=\"" + color + "\"/></svg>");
     }
 
     private static synchronized String capturePreviews() throws Exception {
@@ -137,12 +175,17 @@ class ProfileVisualContractTest {
         }
         Path root = Files.createDirectories(Path.of("target", "visual-browser"));
         Path dir = Files.createTempDirectory(root, "capture-").toAbsolutePath();
-        writeProbe(dir, "removed-probe", TRANSPARENT, null);
-        writeProbe(dir, "decode-probe", "<svg", "");
-        String filled = TRANSPARENT.replace("</svg>", "<rect width=\"1\" height=\"1\" fill=\"#0d1117\"/></svg>");
-        writeProbe(dir, "13-banner-light", TRANSPARENT, filled);
-        String music = ProfileVisualRegressionTest.resource("/visual/profile/12-music.svg");
-        Files.writeString(dir.resolve("music.still.svg"), ProfileVisualRegressionTest.still(music));
+        // Another inventory is active here, so a probe that reads the compared snapshots instead of its own data fails.
+        Path otherInventory = Files.createDirectories(dir.resolve("other-inventory"));
+        Files.writeString(otherInventory.resolve("other.svg"), TRANSPARENT);
+        withBaseline(otherInventory, () -> {
+            writeProbe(dir, "removed-probe", TRANSPARENT, null, DARK);
+            writeProbe(dir, "decode-probe", "<svg", "", DARK);
+            writeProbe(dir, "light-probe", TRANSPARENT, filled(DARK), "#ffffff");
+            writeProbe(dir, "subtle-probe", filled("#000000"), filled("#080808"), DARK);
+            return null;
+        });
+        Files.writeString(dir.resolve("music.still.svg"), ProfileVisualRegressionTest.still(EQUALIZER));
         Path page = dir.resolve("probes.html");
         Files.writeString(page, """
                 <!doctype html><style>
@@ -182,7 +225,8 @@ class ProfileVisualContractTest {
                 <iframe class="music later" src="music.still.svg" onload="sample(this, 0.4, 'music-later')"></iframe>
                 <iframe class="probe" src="removed-probe.html" onload="preview(this, 'removed-probe')"></iframe>
                 <iframe class="probe" src="decode-probe.html" onload="preview(this, 'decode-probe')"></iframe>
-                <iframe class="probe" src="13-banner-light.html" onload="preview(this, '13-banner-light')"></iframe>
+                <iframe class="probe" src="light-probe.html" onload="preview(this, 'light-probe')"></iframe>
+                <iframe class="probe" src="subtle-probe.html" onload="preview(this, 'subtle-probe')"></iframe>
                 """);
         capture = browserPage(dir, page);
         return capture;
@@ -223,15 +267,20 @@ class ProfileVisualContractTest {
 
     @Test
     void aMissingOrEmptyBaselineIsAnOperationalError(@TempDir Path dir) throws Exception {
+        withBaseline(dir.resolve("absent"), () -> assertThrows(IllegalStateException.class,
+                () -> ProfileVisualRegressionTest.approvedSnapshot("01-sample")));
+        withBaseline(dir, () -> assertThrows(IllegalStateException.class,
+                () -> ProfileVisualRegressionTest.approvedSnapshot("01-sample")));
+        Files.writeString(dir.resolve("02-other.svg"), "<svg/>");
+        assertNull(withBaseline(dir, () -> ProfileVisualRegressionTest.approvedSnapshot("01-sample")));
+        assertEquals("<svg/>", withBaseline(dir, () -> ProfileVisualRegressionTest.approvedSnapshot("02-other")));
+    }
+
+    private static <T> T withBaseline(Path baseline, Callable<T> action) throws Exception {
         String previous = System.getProperty("visual.baseline");
+        System.setProperty("visual.baseline", baseline.toString());
         try {
-            System.setProperty("visual.baseline", dir.resolve("absent").toString());
-            assertThrows(IllegalStateException.class, () -> ProfileVisualRegressionTest.approvedSnapshot("01-sample"));
-            System.setProperty("visual.baseline", dir.toString());
-            assertThrows(IllegalStateException.class, () -> ProfileVisualRegressionTest.approvedSnapshot("01-sample"));
-            Files.writeString(dir.resolve("02-other.svg"), "<svg/>");
-            assertEquals(null, ProfileVisualRegressionTest.approvedSnapshot("01-sample"));
-            assertEquals("<svg/>", ProfileVisualRegressionTest.approvedSnapshot("02-other"));
+            return action.call();
         } finally {
             if (previous == null) {
                 System.clearProperty("visual.baseline");
